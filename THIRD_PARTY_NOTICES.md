@@ -1,8 +1,9 @@
 # Third-Party Notices
 
 This file records the third-party packages and reused source distributions
-currently used by the Apple Silicon Mac build. MIT and Apache-2.0 source
-notices used by the release are reproduced below.
+currently used by the shared macOS and Windows source tree. MIT, Apache-2.0
+and SIL Open Font License notices used by the release are reproduced below
+or included alongside the packaged assets.
 
 ## Runtime Dependencies
 
@@ -19,6 +20,9 @@ notices used by the release are reproduced below.
 | `websockets` | 17.4 | BSD-3-Clause | Uvicorn ASGI WebSocket protocol |
 | `React` / `React DOM` | 19.2.8 | MIT | React settings and monitor UI |
 | `Zustand` | 5.0.15 | MIT | Frontend settings state |
+| `@radix-ui/react-select` | 2.4.1 | MIT | Accessible language, display and appearance select controls |
+| `@radix-ui/react-tabs` | 1.2.1 | MIT | Accessible settings navigation tabs |
+| `@fontsource-variable/noto-sans-sc` | 5.3.1 | OFL-1.1 | Bundled variable Chinese UI font |
 | `Tailwind CSS` | 3.4.19 | MIT | Frontend build styling |
 | `Vite` | 8.3.8 | MIT | Locked frontend build tool |
 | `lucide-react` | 1.31.0 | ISC | UI icons |
@@ -30,6 +34,18 @@ notices used by the release are reproduced below.
 | `tauri-nspanel` | 2.1.1 | MIT OR Apache-2.0 | Persistent non-activating macOS `NSPanel` for the primary subtitle overlay |
 | `wry` | 0.55.x | MIT OR Apache-2.0 | macOS WKWebView integration |
 | `objc2` / `objc2-app-kit` / `objc2-foundation` | 0.6.x / 0.3.x | MIT | macOS AppKit / Foundation FFI bindings |
+
+## @fontsource-variable/noto-sans-sc
+
+The bundled Noto Sans SC variable font is licensed under the SIL Open Font
+License, Version 1.1. The package notice and upstream Adobe notice are
+distributed with the frontend under:
+
+- `frontend/public/assets/licenses/noto-sans-sc-fontsource-OFL.txt`
+- `frontend/public/assets/licenses/noto-sans-sc-upstream-OFL.txt`
+
+The font is loaded locally from the application bundle. No remote font service
+is required at runtime.
 
 ## Reused Source References
 

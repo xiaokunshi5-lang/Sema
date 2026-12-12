@@ -1,22 +1,29 @@
 # HARRY Translate V2
 
-HARRY Translate 是实时同传应用。macOS Apple Silicon 正式版已经验收发布；
-Windows 10/11 x64 正在按 R01-R17 七阶段建设，当前尚未交付 Windows 客户端。
-应用把会议或视频中的语音转成双语字幕，并提供热词、静默纠错和可选的重点
-总结。
+HARRY Translate 是一个本地桌面 AI 实时双语字幕与翻译工具，面向会议、
+演讲和视频场景。它将音频实时转成原文和译文，并提供精选热词、静默纠错、
+可选的隐藏式总结和单窗口大字幕体验。
 
-macOS 当前正式版为 **v2.0-r18.1-ready**，应用内部版本为 **0.2.1**，支持
-macOS 13 及以上。R18.1 于 2026-12-01 修复原生悬浮窗在历史
-`collapsed` 配置下无法调整大小的问题，并同步更新了实际安装包。R18-01 至
-R18-04 的既有验收结论保持不变：
-启动时不会自动采音或推流，实时翻译开关会显示真实状态，设置窗口可以随时
-唤回，退出应用会一并停止后台服务。打包脚本支持 Developer ID 签名和
-公证流程，但本次发布的 DMG 仍是 ad-hoc 包，没有经过 Apple 公证。
+仓库最终目标是使用同一源码树交付 Apple Silicon macOS 和 Windows 10/11
+x64 客户端。当前可以下载和验收的是 macOS 正式版；Windows 仍按 R01-R17
+从零建设，尚未提供可交付的安装包。
+
+| 平台 | 当前状态 | 交付入口 |
+| :--- | :--- | :--- |
+| Apple Silicon macOS 13+ | 已验收、已发布 | `v2.0-r18.1-ready` |
+| Windows 10/11 x64 | R01-R17 建设期；Stage 1 自动门禁通过，真机与阶段验收待完成 | 暂无 Windows 安装包 |
+
+macOS 当前正式版为 **v2.0-r18.1-ready**，应用内部版本为 **0.2.1**。
+R18.1 于 2026-12-01 修复原生悬浮窗在历史 `collapsed` 配置下无法调整大小
+的问题，并同步更新了实际安装包。启动时不会自动采音或推流，实时翻译开关
+显示后端真实状态，设置窗口可以随时唤回，退出应用会一并停止后台服务。
+打包脚本支持 Developer ID 签名和公证流程，但本次发布的 DMG 仍是 ad-hoc
+包，没有经过 Apple 公证。
 
 ## 下载 macOS 正式版
 
-- [GitHub Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18.1-ready)
-- [arm64 DMG 直接下载](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)
+- [GitHub Release](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/tag/v2.0-r18.1-ready)
+- [arm64 DMG 直接下载](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)
 - 文件大小：`22,221,655` 字节
 - SHA-256：
   `d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a`
@@ -67,13 +74,16 @@ quarantine 说明，不得把它描述成已完成 Developer ID 公证的版本�
 ## 当前状态
 
 - 源码、锁文件、构建脚本、测试和本地部署文档均已纳入仓库。
-- 正式版标签为 `v2.0-r18.1-ready`，GitHub Release 提供 arm64 `.dmg`。
-- Windows 仍处于 R01-R17 建设期，当前没有可下载的 Windows 安装包或便携包。
+- macOS 正式版标签为 `v2.0-r18.1-ready`，GitHub Release 提供 arm64 `.dmg`。
+- Windows 仍处于 R01-R17 建设期，当前没有可下载的 Windows 安装器、便携包
+  或已验收客户端。
 - Windows Stage 1（R01-R02）候选只包含跨平台防灾回滚、契约、卫生检查和
   Python 看门狗基线；它不会被描述为已交付 Windows 客户端。
 - Stage 1 候选的固定提交、验证包哈希、CASE 和 Windows 真机边界见
   [阶段一报告](./docs/releases/windows/STAGE-1-R01-R02.md)。
 - 当前 Windows 验证候选为 generation 5；旧 generation 报告不可复用。
+- Windows 只有通过自动化门禁、Windows 10/11 物理机验证、独立验收、文档
+  一致和用户接受后，才会进入 `main`；候选上传不等于阶段通过或正式发布。
 - R18.1 修复历史 collapsed 配置导致浮窗无法调整大小的问题；安装后显示
   `0.2.1`，旧 `0.2.0` 安装包不能用于判断本修复是否存在。
 - R18-01 至 R18-04 已于 2026-11-24 完成用户人工验收。
@@ -89,6 +99,9 @@ quarantine 说明，不得把它描述成已完成 Developer ID 公证的版本�
   notarization。
 
 ## 功能范围
+
+以下运行能力描述的是已交付的 macOS 客户端。Windows 对等能力按 R01-R17
+分阶段实现，未完成的平台能力不会因共享代码存在而视为 Windows 已交付。
 
 ### macOS 实时同传主链
 
@@ -122,7 +135,7 @@ quarantine 说明，不得把它描述成已完成 Developer ID 公证的版本�
 
 ```mermaid
 flowchart LR
-    Launcher["macOS 启动入口"] --> Bootstrap["bootstrap_macos.sh"]
+    Launcher["macOS 启动入口<br/>当前已交付"] --> Bootstrap["bootstrap_macos.sh"]
     Bootstrap --> Sidecar["Python FastAPI Sidecar"]
     Sidecar --> Audio["音频采集与 50 ms 切片"]
     Sidecar --> Qwen["单一 Qwen WebSocket"]
@@ -132,6 +145,7 @@ flowchart LR
     Host --> Overlay["HarrySubtitlePanel<br/>唯一字幕浮窗"]
     Host --> Summary["可选总结窗口"]
     Web["React 配置中心 / Web 控台"] --> Sidecar
+    Windows["Windows Win32 / WASAPI / 安装器<br/>R01-R17 目标，尚未交付"] -. 后续阶段 .-> Sidecar
 ```
 
 关键设计边界：
@@ -144,7 +158,7 @@ flowchart LR
 
 更完整说明见 [TECHNICAL_ARCHITECTURE.md](./TECHNICAL_ARCHITECTURE.md)。
 
-## 部署前置条件
+## macOS 部署前置条件
 
 | 项目 | 要求 |
 | :--- | :--- |
@@ -169,6 +183,10 @@ rustc --version
 ```
 
 `uname -m` 应为 `arm64`，Python 应为 3.12.x。
+
+Windows 当前只能按 R01-R17 参与开发和阶段验证，不能按本节安装成正式
+客户端。Windows 验证必须使用 Windows 10/11 x64 物理机；GitHub Runner
+只能证明自动构建与测试，不能替代真实 GUI、音频和安装卸载验收。
 
 ## 基础配置
 
@@ -216,8 +234,11 @@ HTTP/WS 仍可验证；真实云端翻译结论必须由使用者用自己的 Ke
 | `config/glossary.json` | 可迁移的用户自定义词初始文件 |
 | `glossary_bank/` | 运行时精选词库 |
 | `src-tauri/icons/`、`src-tauri/Info.plist`、`src-tauri/Entitlements.plist` | macOS 应用元数据与权限边界 |
+| `src-tauri/icons/icon.ico`、`src-tauri/icons/appearance/` | Windows 应用图标与运行时品牌资源 |
 | `src-tauri/capabilities/` | Tauri 最小权限配置 |
-| `scripts/` | 自举、构建、打包、回滚、压测和看门狗脚本 |
+| `scripts/` | 自举、构建、打包、回滚、压测、看门狗和 Windows 阶段验证脚本 |
+| `scripts/rollback.ps1`、`scripts/rollback.bat` | Windows 可恢复回滚入口 |
+| `scripts/windows/stage-validation/` | Windows 阶段验证包入口和 CASE 清单 |
 | `tests/` | Python、前端原生集成、Mock 和 smoke 测试 |
 | `legacy/v1/` | 显式应急回退；不是 V2 自动验收主链 |
 
@@ -325,6 +346,18 @@ for i in 1 2 3 4 5; do
 done
 ```
 
+Windows Stage 1 验证包：
+
+```bash
+.venv-v2/bin/python scripts/release/build_windows_stage_validation.py \
+  --stage 1 \
+  --source-commit <commit-sha> \
+  --output release/windows-stage-1-r01-r02-validation-<generation>.zip
+```
+
+验证包必须绑定新的源码提交和新的 SHA-256，由 Windows 物理机验证器回传
+报告后再进入独立验收。不要复用旧 generation 的包或报告。
+
 构建 arm64 `.dmg`：
 
 ```bash
@@ -361,19 +394,20 @@ d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a
 
 ## 仓库关系
 
-- 私人开发备份：
-  [xiaokunshi5-lang/harry-translate-v2](https://github.com/xiaokunshi5-lang/harry-translate-v2)
-  仅仓库所有者可访问，用于保留开发过程和私人备份。
-- 公开正式版：
-  [xiaokunshi5-lang/harry-translate-v2-mac](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac)
-  只包含干净、可复现的最终源码和正式文档，不作为私人过程材料的镜像。
-
-公开仓库使用独立、干净的历史，避免旧实例专用配置或本地过程记录进入
-公开提交。两边的正式源码保持一致，发布改动先进入私人备份，再同步到
-公开仓库。
+- 当前唯一活动开发和发布仓：
+  [xiaokunshi5-lang/harry-translate-v2](https://github.com/xiaokunshi5-lang/harry-translate-v2)。
+- 该仓库承载 macOS 已验收源码、Windows R01-R17 阶段分支和最终单仓双平台
+  发布入口。
+- [xiaokunshi5-lang/harry-translate-v2-mac](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac)
+  是历史 Mac 发布镜像；不再作为双平台开发主线，也不接收本地过程材料。
+- 过程日志、阶段 handoff、原始验收报告、构建产物和用户运行态不进入活动
+  仓库。
 
 ## 文档索引
 
+- [.agents/PROJECT_CONTRACT.md](./.agents/PROJECT_CONTRACT.md)：项目第一要义、
+  双平台边界、核心不变量和当前稳定基线。
+- [docs/README.md](./docs/README.md)：正式文档与发布记录总索引。
 - [INSTALL.md](./INSTALL.md)：环境准备、从零安装、构建和自动验证。
 - [TUTORIAL.md](./TUTORIAL.md)：按功能逐项人工验收。
 - [USER_GUIDE.md](./USER_GUIDE.md)：日常启动、配置、浮窗和退出。
@@ -381,18 +415,28 @@ d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a
   生命周期、数据位置和开源依赖。
 - [TROUBLESHOOTING.md](./TROUBLESHOOTING.md)：全屏、音频、端口、进程和
   已知限制排查。
-- [docs/RELEASE_REPORT_v2.0.md](./docs/RELEASE_REPORT_v2.0.md)：正式发布
-  证据、AC 追溯和边界。
-- [docs/RELEASE_REPORT_R18.md](./docs/RELEASE_REPORT_R18.md)：R18 人工验收、
-  自动门禁和最新发布资产。
+- [docs/RELEASE_REPORT_v2.0.md](./docs/RELEASE_REPORT_v2.0.md)：R17 发布证据、
+  AC 追溯和历史边界。
+- [docs/RELEASE_REPORT_R18.md](./docs/RELEASE_REPORT_R18.md)：R18 人工验收和
+  自动门禁记录。
+- [docs/RELEASE_REPORT_R18.1.md](./docs/RELEASE_REPORT_R18.1.md)：当前 Mac
+  正式版的浮窗缩放修复、安装同步和发布资产。
+- [docs/MULTIPLATFORM_RELEASE.md](./docs/MULTIPLATFORM_RELEASE.md)：R01-R17
+  七阶段、分支、真机验证和最终单仓多平台发布流程。
+- [docs/releases/windows/STAGE-1-R01-R02.md](./docs/releases/windows/STAGE-1-R01-R02.md)：
+  Windows Stage 1 候选状态、generation 5 和尚未完成的真机边界。
+- [docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md](./docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)：
+  Windows 阶段验证包的生成、真机执行、CASE 和证据回传。
 - [docs/MAC_EXECUTION_PLAN.md](./docs/MAC_EXECUTION_PLAN.md)：Mac-only
-  实施边界和轮次总览。
+  历史实施边界和轮次总览。
 - [docs/workflows/README.md](./docs/workflows/README.md)：开发与修复工作流。
 - [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)：第三方来源与许可。
 - [CONTRIBUTING.md](./CONTRIBUTING.md)：本地开发、测试和提交要求。
 
 ## 已知限制
 
+- Windows 客户端、WASAPI 系统回环、原生单窗/托盘、NSIS 安装器、便携包、
+  升级卸载和 Windows 真机体感仍未交付；Stage 1 候选不能作为 Windows Beta。
 - MD/SRT/JSON 用户侧下载/打开尚未开放。
 - R18 的原生窗口恢复、实时翻译滑钮与可控退出已在目标 Mac 人工验收，
   后续改动仍必须回归这些路径。
