@@ -1,44 +1,36 @@
 # Documentation Index
 
-## Project
+当前正式文档：
 
-- [../README.md](../README.md): product and platform status.
-- [../CONTRIBUTING.md](../CONTRIBUTING.md): development, checks and PR policy.
-- [../AGENTS.md](../AGENTS.md): current project state and safety boundaries.
-- [../.agents/PROJECT_CONTRACT.md](../.agents/PROJECT_CONTRACT.md): confirmed
-  product invariants and platform scope.
-- [../TECHNICAL_ARCHITECTURE.md](../TECHNICAL_ARCHITECTURE.md): architecture,
-  lifecycle, code map and protected assets.
-- [workflows/README.md](workflows/README.md): optional project workflow tools.
+- [../README.md](../README.md)：项目定位、功能、配置、部署与仓库关系。
+- [../INSTALL.md](../INSTALL.md)：从零安装、构建、打包和自动验证。
+- [../TUTORIAL.md](../TUTORIAL.md)：人工验收步骤。
+- [../USER_GUIDE.md](../USER_GUIDE.md)：日常使用。
+- [../TECHNICAL_ARCHITECTURE.md](../TECHNICAL_ARCHITECTURE.md)：架构、
+  生命周期、代码地图与不可删除资产。
+- [../TROUBLESHOOTING.md](../TROUBLESHOOTING.md)：故障排查。
+- [RELEASE_REPORT_v2.0.md](./RELEASE_REPORT_v2.0.md)：正式发布证据、
+  AC 追溯和已知边界。
+- [RELEASE_REPORT_R18.md](./RELEASE_REPORT_R18.md)：R18 人工验收结论、
+  自动门禁、公开发布资产和剩余边界。
+- [RELEASE_REPORT_R18.1.md](./RELEASE_REPORT_R18.1.md)：R18.1 版本收口、
+  浮窗缩放修复、安装同步和最新发布资产。
+- [PRODUCT_READINESS_AUDIT.md](./PRODUCT_READINESS_AUDIT.md)：当前 Mac
+  交付、Windows Stage 1 候选、P0/P1/P2 缺口与仓库归一化提案；这是只读
+  评估，不是新的执行主线。
+- [fixes/ISSUE-OVERLAY-RESIZE.md](./fixes/ISSUE-OVERLAY-RESIZE.md)：
+  原生悬浮窗口无法调整大小的根因、永久修复与验证证据。
+- [MAC_EXECUTION_PLAN.md](./MAC_EXECUTION_PLAN.md)：Mac-only 实施边界。
+- [MULTIPLATFORM_RELEASE.md](./MULTIPLATFORM_RELEASE.md)：R01-R17 七阶段、
+  阶段单次推送、最终单仓多平台 Release、标签/资产命名、CI 与回滚。
+- [workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md](./workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)：
+  Windows 分阶段真机验证、验证包、CASE 分级、对话协作和上传节奏。
+- [releases/README.md](./releases/README.md)：Windows R01-R17 阶段报告索引。
+- [releases/DUAL_PLATFORM_v2.0.md](./releases/DUAL_PLATFORM_v2.0.md)：历史发布
+  草案，非执行依据；最终发布说明在阶段七完成后重建。
+- [../SECURITY.md](../SECURITY.md)：安全与敏感信息处理。
+- [../CONTRIBUTING.md](../CONTRIBUTING.md)：开发、测试和提交要求。
+- [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)：第三方来源与许可。
 
-## Use And Support
-
-- [../INSTALL.md](../INSTALL.md): installation, build and automated checks.
-- [../TUTORIAL.md](../TUTORIAL.md): manual acceptance steps.
-- [../USER_GUIDE.md](../USER_GUIDE.md): everyday operation.
-- [../TROUBLESHOOTING.md](../TROUBLESHOOTING.md): known issues and recovery.
-- [../SECURITY.md](../SECURITY.md): security contact and sensitive data.
-
-## Architecture And Decisions
-
-- [MULTIPLATFORM_RELEASE.md](MULTIPLATFORM_RELEASE.md): sole R01-R17 stage and
-  release process.
-- [REPOSITORY_GOVERNANCE.md](REPOSITORY_GOVERNANCE.md): repository map,
-  conventions and intentionally deferred cleanup debt.
-- [releases/README.md](releases/README.md): current release/stage records and
-  historical document archive notice.
-- [MAC_EXECUTION_PLAN.md](MAC_EXECUTION_PLAN.md): completed Mac execution
-  history; not a second active roadmap.
-- [RELEASE_REPORT_v2.0.md](RELEASE_REPORT_v2.0.md),
-  [RELEASE_REPORT_R18.md](RELEASE_REPORT_R18.md),
-  [RELEASE_REPORT_R18.1.md](RELEASE_REPORT_R18.1.md): accepted Mac release
-  evidence and limits.
-- [fixes/ISSUE-OVERLAY-RESIZE.md](fixes/ISSUE-OVERLAY-RESIZE.md): accepted
-  native overlay resizing repair.
-- [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md): third-party sources
-  and licenses.
-
-Historical W1-W6 documents are retained under `releases/archive/windows-w1-w6/`
-for provenance only. They are not a plan, branch, acceptance or release source.
-Private handoffs, local test data, credentials and user files are not stored in
-this repository.
+阶段 handoff、轮次验收报告、旧文档和本地证据不在活动仓库中。它们由用户
+保存在仓库外的本地归档目录，普通任务默认跳过。

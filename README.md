@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20arm64%20%7C%20Windows%20in%20development-lightgrey)](./docs/MULTIPLATFORM_RELEASE.md)
 
-HARRY Translate V2 是一个会议和视频场景的实时同声传译工具。它采集麦克风或系统声音，按 50 ms 一帧送给 Qwen 实时语音模型，再把原文和译文显示在屏幕上唯一的原生悬浮窗里。
+HARRY Translate V2 是一个会议和视频场景的实时同声传译工具。默认模式采集麦克风或系统声音，按 50 ms 一帧送给 Qwen 实时语音模型，再把原文和译文显示在屏幕上唯一的原生悬浮窗里。当前实验分支另有一个仅支持中英的 Aidge 双向动态翻译模式，不属于已发布功能。
 
 macOS 版本已经发布并在用，Windows 版本正在同一个源码树里开发：Python 后端、React 前端和 Tauri 宿主是共享的，平台差异集中在原生窗口和音频采集这两层。
 
@@ -18,6 +18,8 @@ macOS 版本已经发布并在用，Windows 版本正在同一个源码树里开
 macOS 上已经可用的部分：实时同传主链、全屏可用的原生字幕浮窗、原生设置窗口、250 条精选热词、静默纠错、默认关闭的重点总结、菜单栏恢复入口。
 
 Windows 端已有部分前端与原生宿主代码，并配置了 Windows x64 CI 检查；这些实现仍在开发和验证中。Windows 安装包尚未完成，也没有 Windows 10/11 真机验收。阶段候选分支、CI 通过或 Mock 结果都不等于 Windows 交付。
+
+当前实验分支包含“双向动态翻译（实验）”：它使用阿里云 Aidge，在一条上游连接中自动判断中文或英文，并反向翻译成另一种语言。它只支持中英，会把音频发送给所配置的云端服务，可能产生供应商费用。该模式尚未用真实阿里云账号、真实中英会议或 Windows 真机完成验收，也不是 `v2.0-r18.1-ready` DMG 的一部分。
 
 这个仓库是 HARRY Translate V2 唯一的源码、测试、文档、CI 和发布仓库。旧的 `harry-translate-v2-mac` 地址会重定向到这里。历史 W1-W6 文档只作归档保留，不作为计划或验收依据。
 
@@ -82,6 +84,18 @@ xattr -dr com.apple.quarantine "/Applications/HARRY Translate.app"
 - 重点总结默认关闭，用有界异步队列，模型不可用时降级成规则摘要。
 
 产品数据和事件里不出现 Token、`usage` 或费用字段，也不做字幕标红和提示音。
+
+### 实验性中英双向翻译（未发布）
+
+默认和已发布的 Qwen 单向模式保持不变。需要试用实验模式时：
+
+1. 从当前实验源码分支启动应用，打开“设置 > 模型与服务”。
+2. 把“翻译模式”改为“双向动态翻译（实验）”；服务提供商会切换到阿里云 Aidge。
+3. 填写阿里云 AccessKey ID 和 Secret，保存后运行“连通性测验”。这里的测验会执行一次签名握手，不发送测试音频。
+4. 开启“实时翻译”。中文会自动译为英文，英文会自动译为中文；声音与语言栏的源语和目标语选择会停用。
+5. 如需恢复，先关闭实时翻译，再把翻译模式改回“单向翻译（Qwen）”，确认 Qwen Key 与源语/目标语后重新开启。
+
+切换模式不会删除本机 `.env` 中保存的阿里云凭据。双向模式仅输出文字字幕，不合成语音；实际费用、账号权限和服务可用性以阿里云当前账单与控制台为准。完整步骤和验收边界见 [USER_GUIDE.md](./USER_GUIDE.md) 与 [TUTORIAL.md](./TUTORIAL.md)。
 
 ## 快速开始
 
@@ -232,6 +246,7 @@ Windows 上用 `.venv-v2\Scripts\python.exe`。原生窗口生命周期需要 ma
 - 物理麦克风的 AGC 听感、BlackHole 配置和双音源场景，需要在真机上复验。
 - Mission Control、登录界面、屏保和独占全屏游戏，不在字幕浮窗的全屏承诺范围内。
 - 总结窗口是普通窗口，不承诺出现在其他应用的全屏 Space 上。
+- Aidge 双向模式仍是实验候选：仅支持中英，未完成真实账号、真实会议和 Windows 真机验收，不能作为正式版或 Windows 发布证据。
 
 ## 许可证
 
