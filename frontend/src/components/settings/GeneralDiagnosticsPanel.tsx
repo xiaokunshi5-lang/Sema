@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   Download,
   Gauge,
@@ -9,61 +10,54 @@ import type { HealthResponse } from "../../shared/types";
 import { SettingsSection } from "./Controls";
 
 export function GeneralDiagnosticsPanel({
+  headerAction,
   health,
   needsSetup,
 }: {
+  headerAction?: ReactNode;
   health: HealthResponse | null;
   needsSetup: boolean;
 }) {
   return (
     <div className="settings-panel-stack">
       <SettingsSection
+        headerAction={headerAction}
         title="运行诊断"
-        description="只显示本地 Sidecar 的真实状态，不使用假绿灯。"
+        description="本地 Sidecar 的运行状态。"
       >
-        <div className="settings-diagnostic-grid">
-          <div className="settings-diagnostic-tile">
-            <Server size={19} />
-            <span>
-              <small>本地端口</small>
-              <strong>{health?.port || "—"}</strong>
-            </span>
-          </div>
-          <div className="settings-diagnostic-tile">
-            <TerminalSquare size={19} />
-            <span>
-              <small>Python</small>
-              <strong>{health?.python_version || "—"}</strong>
-            </span>
-          </div>
-          <div className="settings-diagnostic-tile">
-            <LockKeyhole size={19} />
-            <span>
-              <small>TLS</small>
-              <strong>certifi 校验</strong>
-            </span>
-          </div>
-          <div className="settings-diagnostic-tile">
-            <Gauge size={19} />
-            <span>
-              <small>云端状态</small>
-              <strong>{needsSetup ? "未配置" : "由 WS 驱动"}</strong>
-            </span>
-          </div>
-        </div>
-        <div className="settings-diagnostic-rows">
-          <span>
-            <small>音频后端</small>
-            <strong>{health?.audio_backend || "unavailable"}</strong>
-          </span>
-          <span>
-            <small>环境文件</small>
-            <strong>{health?.env_exists ? ".env · 0600" : "缺失"}</strong>
-          </span>
-          <span>
-            <small>API Key</small>
-            <strong>{health?.key_mask || "未配置"}</strong>
-          </span>
+        <div className="settings-diagnostic-overview">
+          <dl className="settings-diagnostic-metrics" aria-label="运行环境">
+            <div className="settings-diagnostic-metric">
+              <dt><Server size={15} aria-hidden="true" />本地端口</dt>
+              <dd>{health?.port || "—"}</dd>
+            </div>
+            <div className="settings-diagnostic-metric">
+              <dt><TerminalSquare size={15} aria-hidden="true" />Python</dt>
+              <dd>{health?.python_version || "—"}</dd>
+            </div>
+            <div className="settings-diagnostic-metric">
+              <dt><LockKeyhole size={15} aria-hidden="true" />TLS</dt>
+              <dd>certifi 校验</dd>
+            </div>
+            <div className="settings-diagnostic-metric">
+              <dt><Gauge size={15} aria-hidden="true" />云端状态</dt>
+              <dd>{needsSetup ? "未配置" : "由 WS 驱动"}</dd>
+            </div>
+          </dl>
+          <dl className="settings-diagnostic-environment" aria-label="本地配置">
+            <div>
+              <dt>音频后端</dt>
+              <dd>{health?.audio_backend || "unavailable"}</dd>
+            </div>
+            <div>
+              <dt>环境文件</dt>
+              <dd>{health?.env_exists ? ".env · 0600" : "缺失"}</dd>
+            </div>
+            <div>
+              <dt>API Key</dt>
+              <dd>{health?.key_mask || "未配置"}</dd>
+            </div>
+          </dl>
         </div>
       </SettingsSection>
 

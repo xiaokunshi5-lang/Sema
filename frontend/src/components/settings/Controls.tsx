@@ -1,18 +1,25 @@
-import type { ReactNode } from "react";
+import * as RadixSelect from "@radix-ui/react-select";
+import { Check, ChevronDown, ChevronUp } from "lucide-react";
+import { Children, isValidElement, useState, type ReactNode } from "react";
 
 export function SettingsSection({
   title,
   description,
+  headerAction,
   children,
 }: {
   title: string;
   description?: string;
+  headerAction?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="settings-section">
       <header className="settings-section__header">
-        <h2>{title}</h2>
+        <div className="settings-section__heading">
+          <h2>{title}</h2>
+          {headerAction}
+        </div>
         {description ? <p>{description}</p> : null}
       </header>
       <div className="settings-section__body">{children}</div>
@@ -59,17 +66,41 @@ export function Select({
   disabled?: boolean;
   ariaLabel?: string;
 }) {
+  const [fullscreenContainer, setFullscreenContainer] = useState<Element | null>(null);
+  // Radix reserves the empty string. Prefix all values so the system-default
+  // audio option can continue to emit the original empty string.
+  const encode = (option: string | number) => `option:${option}`;
   return (
-    <select
-      id={id}
-      className="settings-select"
-      aria-label={ariaLabel}
-      value={value}
+    <RadixSelect.Root
+      value={encode(value)}
+      onValueChange={(next) => onChange(next.slice("option:".length))}
+      onOpenChange={(open) => {
+        if (open) setFullscreenContainer(document.fullscreenElement);
+      }}
       disabled={disabled}
-      onChange={(event) => onChange(event.target.value)}
     >
-      {children}
-    </select>
+      <RadixSelect.Trigger id={id} className="settings-select workspace-select" aria-label={ariaLabel}>
+        <RadixSelect.Value />
+        <RadixSelect.Icon asChild><ChevronDown size={15} /></RadixSelect.Icon>
+      </RadixSelect.Trigger>
+      <RadixSelect.Portal container={fullscreenContainer}>
+        <RadixSelect.Content position="popper" align="start" sideOffset={6} collisionPadding={12} className="workspace-select-menu">
+          <RadixSelect.ScrollUpButton className="workspace-select-scroll"><ChevronUp size={14} /></RadixSelect.ScrollUpButton>
+          <RadixSelect.Viewport className="workspace-select-options">
+            {Children.map(children, (child) => {
+              if (!isValidElement<{ value: string | number; disabled?: boolean; children: ReactNode }>(child)) return null;
+              return (
+                <RadixSelect.Item value={encode(child.props.value)} disabled={child.props.disabled} className="workspace-select-option">
+                  <RadixSelect.ItemText>{child.props.children}</RadixSelect.ItemText>
+                  <RadixSelect.ItemIndicator><Check size={15} /></RadixSelect.ItemIndicator>
+                </RadixSelect.Item>
+              );
+            })}
+          </RadixSelect.Viewport>
+          <RadixSelect.ScrollDownButton className="workspace-select-scroll"><ChevronDown size={14} /></RadixSelect.ScrollDownButton>
+        </RadixSelect.Content>
+      </RadixSelect.Portal>
+    </RadixSelect.Root>
   );
 }
 

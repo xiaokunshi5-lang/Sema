@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 :root {
-  font-family:
-    "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --workspace-font: "Noto Sans SC Variable", system-ui, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-family: var(--workspace-font);
   color: #17221f;
   background: #f5f2eb;
   font-synthesis: none;

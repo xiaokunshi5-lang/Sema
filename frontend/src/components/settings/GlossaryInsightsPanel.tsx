@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Cpu, Sparkles } from "lucide-react";
 import type {
   CorrectionMode,
@@ -17,9 +18,11 @@ import {
 } from "./Controls";
 
 export function GlossaryInsightsPanel({
+  headerAction,
   draft,
   onImmediate,
 }: {
+  headerAction?: ReactNode;
   draft: UserSettings;
   onImmediate: (patch: Partial<UserSettings>, debounceMs?: number) => void;
 }) {
@@ -30,7 +33,7 @@ export function GlossaryInsightsPanel({
 
   return (
     <div className="settings-panel-stack">
-      <GlossaryPanel />
+      <GlossaryPanel headerAction={headerAction} />
 
       <SettingsSection title="旁路能力">
         <SettingsField

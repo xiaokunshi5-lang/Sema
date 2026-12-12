@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   BookmarkPlus,
   BookOpenText,
@@ -36,7 +37,7 @@ const CATEGORIES: Array<{ id: Category; label: string }> = [
   { id: "target_fixes", label: "译文润色" },
 ];
 
-export function GlossaryPanel() {
+export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
   const [packs, setPacks] = useState<GlossaryPack[]>([]);
   const [quota, setQuota] = useState<GlossaryQuota>({
     cloud_cap: 250,
@@ -127,6 +128,7 @@ export function GlossaryPanel() {
   return (
     <>
       <SettingsSection
+        headerAction={headerAction}
         title="快捷临时词会话注入"
         description="支持全方向即时热更新本地区间锁自动机与云端会话语料，字幕画面保持纯净无标红。"
       >
@@ -190,30 +192,36 @@ export function GlossaryPanel() {
               {quota.cloud_cap} / 线载荷 {quota.wire_bytes} B
             </small>
           </span>
-          <em>{loadingStage === "all_packs_ready" ? "已挂载" : "装载中"}</em>
+          <em>{error ? "读取失败" : loading ? "装载中" : packs.length === 0 ? "无词包" : loadingStage === "all_packs_ready" ? "已挂载" : "装载中"}</em>
         </div>
       </SettingsSection>
 
       <SettingsSection title="词包管理" description="00 基础包锁定，01 为日常高频精选包。">
-        <div className="glossary-pack-grid">
-          {[...corePacks, ...extendedPacks].map((pack) => (
-            <label key={pack.id} className="glossary-pack-card">
-              <input
-                type="checkbox"
-                checked={pack.enabled}
-                disabled={pack.locked}
-                onChange={() => void onToggle(pack)}
-              />
-              <span>
-                <strong>
-                  {pack.locked ? <Lock size={14} /> : null}
-                  {pack.name}
-                </strong>
-                <small>{pack.terms_count.toLocaleString()} 词</small>
-              </span>
-            </label>
-          ))}
-        </div>
+        {packs.length === 0 ? (
+          <p className="glossary-empty-hint" role="status">
+            {loading ? "正在读取词包…" : error ? "词包加载失败" : "暂无可用词包"}
+          </p>
+        ) : (
+          <div className="glossary-pack-grid">
+            {[...corePacks, ...extendedPacks].map((pack) => (
+              <label key={pack.id} className="glossary-pack-card">
+                <input
+                  type="checkbox"
+                  checked={pack.enabled}
+                  disabled={pack.locked}
+                  onChange={() => void onToggle(pack)}
+                />
+                <span>
+                  <strong>
+                    {pack.locked ? <Lock size={14} /> : null}
+                    {pack.name}
+                  </strong>
+                  <small>{pack.terms_count.toLocaleString()} 词</small>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
       </SettingsSection>
 
       <SettingsSection title="词条明细" description="三表物理隔离与单遍区间锁匹配，分页请求单页 100 条。">
@@ -241,6 +249,7 @@ export function GlossaryPanel() {
           <Search size={16} />
           <input
             type="search"
+            aria-label="搜索中英文词条"
             value={query}
             placeholder="搜索中英文词条"
             onChange={(event) => {

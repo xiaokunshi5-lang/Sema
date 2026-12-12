@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Eye, EyeOff, PlugZap, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import type {
@@ -12,6 +13,7 @@ import {
 } from "./Controls";
 
 export function ProvidersPanel({
+  headerAction,
   draft,
   catalog,
   apiKeyMask,
@@ -23,6 +25,7 @@ export function ProvidersPanel({
   onSaveSecret,
   onTest,
 }: {
+  headerAction?: ReactNode;
   draft: UserSettings;
   catalog: ProviderCatalog | null;
   apiKeyMask: string;
@@ -64,10 +67,11 @@ export function ProvidersPanel({
       ) : null}
 
       <SettingsSection
+        headerAction={headerAction}
         title="实时翻译服务"
-        description="选择当前运行引擎；密钥只写入本机环境文件。"
+        description="选择翻译引擎与模型，密钥只保存在本机。"
       >
-        <SettingsField label="服务提供商" help="R06 能力目录中的当前默认服务">
+        <SettingsField label="服务提供商" help="当前使用的翻译引擎">
           <Select
             ariaLabel="服务提供商"
             value={draft.active_provider}
@@ -145,7 +149,7 @@ export function ProvidersPanel({
 
         <SettingsField
           label="Workspace ID"
-          help="仅私有 MaaS 地址使用，作为域名的一部分"
+          help="仅私有 MaaS 地址需要填写"
         >
           <input
             className="settings-input"
@@ -159,11 +163,16 @@ export function ProvidersPanel({
             }
           />
         </SettingsField>
+
+        <details className="settings-diagnostic-details">
+          <summary>服务目录说明</summary>
+          <p>服务与模型列表来自 R06 能力目录；Workspace ID 仅用于私有 MaaS 域名。</p>
+        </details>
       </SettingsSection>
 
       <SettingsSection
         title="连接诊断"
-        description="使用 certifi 校验 TLS；测验不会发起翻译请求。"
+        description="检查服务地址与密钥是否可用，不会发起翻译。"
       >
         <div className="settings-action-row">
           <button
@@ -191,6 +200,10 @@ export function ProvidersPanel({
         </div>
         {secretMessage ? <p className="settings-inline-message">{secretMessage}</p> : null}
         {error ? <p className="settings-inline-message is-error">{error}</p> : null}
+        <details className="settings-diagnostic-details">
+          <summary>测验技术细节</summary>
+          <p>使用 certifi 根证书校验 TLS 路由；测验只验证连通性，不发送翻译内容。</p>
+        </details>
       </SettingsSection>
     </div>
   );

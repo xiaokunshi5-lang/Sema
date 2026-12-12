@@ -1,3 +1,4 @@
+import { Select } from "../settings/Controls";
 import { ArrowLeftRight, BookmarkPlus, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
@@ -295,18 +296,18 @@ export function QuickTermBar({
 
       <form className="quick-term-bar__form" onSubmit={(event) => void handleSubmit(event)}>
         <label className="quick-term-bar__direction" htmlFor={selectId}>
-          <select
+          <Select
             id={selectId}
-            aria-label="词条方向与类型"
+            ariaLabel="词条方向与类型"
             value={optionId}
-            onChange={(event) => setOptionId(event.target.value)}
+            onChange={setOptionId}
           >
             {DIRECTION_OPTIONS.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <input

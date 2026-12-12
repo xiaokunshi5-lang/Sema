@@ -1,8 +1,8 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { resolveBrowser } from "./smoke_browser.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -11,21 +11,8 @@ const { chromium } = require("playwright-core");
 
 const baseUrl = process.argv[2];
 const outputDir = process.argv[3] || path.join(root, ".tmp", "r15-artifacts");
-const chromeCandidates = [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  path.join(
-    os.homedir(),
-    "Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-  ),
-  path.join(
-    os.homedir(),
-    "Library/Caches/ms-playwright/chromium-1254/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-  ),
-];
-const executablePath = chromeCandidates.find((candidate) => fs.existsSync(candidate));
-
 if (!baseUrl) throw new Error("base url is required");
-if (!executablePath) throw new Error("No compatible Chrome executable found");
+const executablePath = resolveBrowser(chromium);
 
 fs.mkdirSync(outputDir, { recursive: true });
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
 import type {
   BilingualLayoutOrder,
@@ -16,15 +17,18 @@ import {
 } from "./Controls";
 
 export function SubtitlePanel({
+  headerAction,
   draft,
   onImmediate,
 }: {
+  headerAction?: ReactNode;
   draft: UserSettings;
   onImmediate: (patch: Partial<UserSettings>, debounceMs?: number) => void;
 }) {
   return (
     <div className="settings-panel-stack">
       <SettingsSection
+        headerAction={headerAction}
         title="悬浮窗与沉浸模式"
         description="即时同步到原生悬浮窗，无需再点击保存。"
       >

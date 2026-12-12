@@ -1,4 +1,4 @@
-import { AudioLines, Signal } from "lucide-react";
+import { ArrowRight, AudioLines, Signal } from "lucide-react";
 import {
   IMMERSIVE_TEXT_SHADOW,
   subtitleBackgroundColor,
@@ -87,7 +87,7 @@ export function PreviewStage({
       <div className="preview-stage__meta">
         <span className="preview-stage__route">
           {LANGUAGE_LABELS[draft.source_lang]}
-          <i />
+          <ArrowRight size={14} role="img" aria-label="翻译为" />
           {LANGUAGE_LABELS[draft.target_lang]}
         </span>
         <span className="preview-stage__status">

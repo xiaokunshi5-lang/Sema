@@ -461,6 +461,37 @@ describe("SettingsView authoritative realtime switch", () => {
     ).toBe(false);
   });
 
+  it("exposes the settings navigation as an accessible tab set", async () => {
+    installFetch({});
+    const rendered = await renderSettings();
+
+    const tabs = Array.from(rendered.querySelectorAll<HTMLElement>('[role="tab"]'));
+    expect(tabs).toHaveLength(5);
+    expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual([
+      "true",
+      "false",
+      "false",
+      "false",
+      "false",
+    ]);
+
+    const audioTab = tabs.find((tab) => tab.textContent?.includes("声音与语言"));
+    expect(audioTab).toBeDefined();
+    await act(async () => {
+      tabs[0].focus();
+      tabs[0].dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+      await flushPromises();
+    });
+
+    expect(
+      rendered.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+    ).toContain("声音与语言");
+    expect(rendered.querySelector('[role="tabpanel"]')?.getAttribute("aria-label"))
+      .toBe("声音与语言");
+  });
+
   it("keeps the switch unchanged while launch is pending", async () => {
     const launch = deferred<Response>();
     installFetch({
@@ -517,7 +548,9 @@ describe("SettingsView authoritative realtime switch", () => {
     expect(realtimeSwitch().getAttribute("aria-checked")).toBe("false");
     expect(realtimeSwitch().disabled).toBe(false);
     const alert = rendered.querySelector('[role="alert"]');
-    expect(alert).not.toBeNull();
+    expect(alert?.id).toBe("realtime-switch-error");
+    expect(rendered.querySelector(".settings-topbar")?.contains(alert!)).toBe(false);
+    expect(realtimeSwitch().getAttribute("aria-describedby")).toContain("realtime-switch-error");
     expect(alert?.textContent).toContain("原生控制失败");
     expect(alert?.textContent).toContain("已回退到关闭状态");
   });
@@ -583,9 +616,9 @@ describe("SettingsView authoritative realtime switch", () => {
     const rendered = await renderSettings();
     const initialUrl = window.location.href;
 
-    const auxiliaryButton = rendered.querySelector<HTMLButtonElement>(
-      "button.settings-back--auxiliary",
-    );
+    const auxiliaryButton = Array.from(
+      rendered.querySelectorAll<HTMLButtonElement>("button.settings-back--auxiliary"),
+    ).find((button) => button.textContent?.includes("浏览器大屏"));
     expect(auxiliaryButton).not.toBeNull();
     expect(
       rendered.querySelector('a.settings-back--auxiliary'),

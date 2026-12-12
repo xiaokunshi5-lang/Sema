@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AlertTriangle, Mic2, Radio } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAudioDevices, selectAudioInput } from "../../shared/apiClient";
@@ -28,12 +29,14 @@ const LANGUAGE_NAMES: Record<LanguageCode, string> = {
 };
 
 export function AudioLanguagePanel({
+  headerAction,
   draft,
   catalog,
   health,
   onImmediate,
   onExternalSettings,
 }: {
+  headerAction?: ReactNode;
   draft: UserSettings;
   catalog: ProviderCatalog | null;
   health: HealthResponse | null;
@@ -82,6 +85,15 @@ export function AudioLanguagePanel({
 
   const audioStatus = audioFeedback?.status || audioProbe?.status || "unavailable";
   const loopbackMissing = audioStatus === "loopback_missing";
+  const systemStatus = audioSwitchState === "switching"
+    ? { tone: "pending", label: "正在切换" }
+    : audioStatus === "available"
+      ? { tone: "ready", label: "可用" }
+      : loopbackMissing
+        ? { tone: "warning", label: "缺少回环设备" }
+        : audioStatus === "request_failed"
+          ? { tone: "error", label: "切换失败" }
+          : { tone: "pending", label: "等待探测" };
   const loopbackHint =
     audioFeedback?.hint ||
     audioProbe?.hint ||
@@ -118,10 +130,11 @@ export function AudioLanguagePanel({
   return (
     <div className="settings-panel-stack">
       <SettingsSection
+        headerAction={headerAction}
         title="声音输入"
-        description="选择麦克风或系统回环输入；缺少 BlackHole 2ch 时会安全回退麦克风。"
+        description="选择麦克风或系统声音，缺少回环设备时自动回退麦克风。"
       >
-        <SettingsField label="麦克风设备" help={health?.audio_backend || "音频后端尚未探测"}>
+        <SettingsField label="麦克风设备" help="留空时使用系统默认输入设备">
           <Select
             ariaLabel="麦克风设备"
             value={draft.input_device || ""}
@@ -141,7 +154,7 @@ export function AudioLanguagePanel({
             ))}
           </Select>
         </SettingsField>
-        <SettingsField label="音频输入模式">
+        <SettingsField label="音频输入模式" help="系统声音需要可用的回环设备">
           <Select
             ariaLabel="音频输入模式"
             value={draft.audio_input}
@@ -153,32 +166,18 @@ export function AudioLanguagePanel({
             <option value="both">麦克风 + 系统声音</option>
           </Select>
         </SettingsField>
-        <div className="settings-status-grid">
-          <div className="settings-status-tile">
-            <Mic2 size={18} />
-            <span>
-              <strong>麦克风</strong>
-              <small>{health?.audio_error ? "需要检查权限" : "可用"}</small>
-            </span>
-          </div>
-          <div className="settings-status-tile">
-            <Radio size={18} />
-            <span>
-              <strong>系统声音</strong>
-              <small>
-                {audioSwitchState === "switching"
-                  ? "正在切换"
-                  : audioStatus === "available"
-                  ? "可用"
-                  : audioStatus === "loopback_missing"
-                    ? "缺少回环设备"
-                    : audioStatus === "request_failed"
-                      ? "切换失败"
-                      : "等待探测"}
-              </small>
-            </span>
-          </div>
-        </div>
+        <ul className="settings-audio-status" aria-label="音源状态" aria-live="polite">
+          <li data-status={health?.audio_error ? "warning" : health ? "ready" : "pending"}>
+            <Mic2 size={16} aria-hidden="true" />
+            <strong>麦克风</strong>
+            <span>{health?.audio_error ? "需要检查权限" : health ? "可用" : "等待探测"}</span>
+          </li>
+          <li data-status={systemStatus.tone}>
+            <Radio size={16} aria-hidden="true" />
+            <strong>系统声音</strong>
+            <span>{systemStatus.label}</span>
+          </li>
+        </ul>
         {health?.audio_error ? (
           <div className="settings-notice is-warning">
             <AlertTriangle size={18} />
@@ -213,13 +212,19 @@ export function AudioLanguagePanel({
             </span>
           </div>
         ) : null}
+        <details className="settings-diagnostic-details">
+          <summary>音频后端详情</summary>
+          <p>
+            音频后端：{health?.audio_backend || "尚未探测"}；系统声音通过回环设备采集，缺少 BlackHole 2ch 时回退麦克风。
+          </p>
+        </details>
       </SettingsSection>
 
       <SettingsSection
         title="语言方向"
-        description="目录来自已注册的实时引擎能力矩阵。"
+        description="选择字幕的源语言与目标语言。"
       >
-        <SettingsField label="源语言" help="Qwen 3.8 由模型自动识别源语种">
+        <SettingsField label="源语言" help="自动时由模型判断源语种">
           <Select
             ariaLabel="源语言"
             value={draft.source_lang}
@@ -257,6 +262,10 @@ export function AudioLanguagePanel({
           <i />
           <strong>{LANGUAGE_NAMES[draft.target_lang]}</strong>
         </div>
+        <details className="settings-diagnostic-details">
+          <summary>语言支持详情</summary>
+          <p>语言目录来自 R06 已注册实时引擎的能力矩阵；Qwen 3.8 由模型自动识别源语种。</p>
+        </details>
       </SettingsSection>
     </div>
   );
