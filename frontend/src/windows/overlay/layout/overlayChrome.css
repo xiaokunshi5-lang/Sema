@@ -268,6 +268,36 @@ body:has(.overlay-stage:not(.overlay-stage--browser)),
   outline-offset: 2px;
 }
 
+@media (pointer: coarse) {
+  .overlay-resize-handle {
+    touch-action: none;
+  }
+
+  .overlay-resize-handle--n,
+  .overlay-resize-handle--s {
+    height: 24px;
+  }
+
+  .overlay-resize-handle--e,
+  .overlay-resize-handle--w {
+    width: 24px;
+  }
+
+  .overlay-resize-handle--ne,
+  .overlay-resize-handle--nw,
+  .overlay-resize-handle--se,
+  .overlay-resize-handle--sw {
+    width: 36px;
+    height: 36px;
+    touch-action: none;
+  }
+
+  .overlay-debug-bar button {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .overlay-window { transition: none; }
 }

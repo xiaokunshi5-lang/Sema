@@ -9,6 +9,7 @@ or included alongside the packaged assets.
 
 | Component | Version | License | Use |
 | :--- | :--- | :--- | :--- |
+| `alibabacloud-aidge20260428` | 6.1.1 | Apache-2.0 | Optional experimental Chinese-English bidirectional realtime translation SDK |
 | `sounddevice` | 0.5.6 | MIT | Lazy PortAudio-backed capture |
 | `PortAudio` bundled by `sounddevice` wheel | 0.5.6 wheel payload | MIT-style | Native audio I/O library |
 | `certifi` | 2026.11.20 | MPL-2.0 | CA certificate bundle |

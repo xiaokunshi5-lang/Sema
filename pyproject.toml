@@ -4,6 +4,7 @@ version = "0.2.1"
 description = "HARRY Translate V2 Apple Silicon Mac realtime translation"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alibabacloud-aidge20260428==6.1.1",
     "certifi==2026.11.20",
     "fastapi==0.165.0",
     "pydantic==2.14.4",

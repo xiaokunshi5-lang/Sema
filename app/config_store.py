@@ -45,6 +45,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "input_device": None,
     "audio_device": None,
     "workspace_id": "",
+    "translation_mode": "single",
     "subtitle_display_mode": "bilingual",
     "line_height_multiplier": 1.32,
     "show_subtitle_dividers": True,
@@ -273,6 +274,13 @@ class ConfigStore:
 
     @property
     def needs_setup(self) -> bool:
+        settings = self.load_settings()
+        provider = str(settings.get("active_provider") or "qwen")
+        if provider == "aidge_bidirectional":
+            return not (
+                self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID").strip()
+                and self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET").strip()
+            )
         valid, _reason = KeyValidator.is_valid_api_key(self.get_api_key())
         return not valid
 
@@ -285,6 +293,16 @@ class ConfigStore:
         candidate = api_key.strip()
         self.update_env_value("DASHSCOPE_API_KEY", candidate)
         return KeyValidator.mask_api_key(candidate)
+
+    def set_alibaba_access_keys(self, access_key_id: str, access_key_secret: str) -> None:
+        access_key_id = access_key_id.strip()
+        access_key_secret = access_key_secret.strip()
+        if not access_key_id or not access_key_secret:
+            raise ValueError("阿里云 AccessKey ID 和 Secret 都必须填写")
+        if any(c in access_key_id + access_key_secret for c in "\r\n\0"):
+            raise ValueError("密钥包含无效字符")
+        self.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID", access_key_id)
+        self.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET", access_key_secret)
 
     def load_settings(self, *, create_if_missing: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -554,7 +572,15 @@ class ConfigStore:
         if active_provider in {"", "dashscope"}:
             active_provider = provider
         normalized["provider"] = provider
+        mode = str(normalized.get("translation_mode", "single")).strip().casefold()
+        normalized["translation_mode"] = mode if mode in {"single", "bidirectional"} else "single"
+        if active_provider == "aidge_bidirectional":
+            normalized["translation_mode"] = "bidirectional"
+        elif normalized["translation_mode"] == "bidirectional":
+            active_provider = "aidge_bidirectional"
         normalized["active_provider"] = active_provider
+        if active_provider == "aidge_bidirectional":
+            normalized["provider"] = active_provider
 
         model = str(normalized.get("model", "")).strip()
         active_model = str(normalized.get("active_model", "")).strip()

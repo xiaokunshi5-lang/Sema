@@ -59,6 +59,7 @@ export function AudioLanguagePanel({
     "de",
   ];
   const targets = provider?.target_languages || sources.filter((item) => item !== "auto");
+  const isBidirectional = draft.translation_mode === "bidirectional";
   const devices = health?.audio_devices || [];
   const [audioProbe, setAudioProbe] = useState<AudioInputProbe | null>(null);
   const [audioSwitchState, setAudioSwitchState] = useState<
@@ -222,12 +223,13 @@ export function AudioLanguagePanel({
 
       <SettingsSection
         title="语言方向"
-        description="选择字幕的源语言与目标语言。"
+        description={isBidirectional ? "实验模式自动识别中英说话语种，并为每句字幕选择相反方向。" : "选择字幕的源语言与目标语言。"}
       >
-        <SettingsField label="源语言" help="自动时由模型判断源语种">
+        <SettingsField label="源语言" help={isBidirectional ? "双向模式自动检测中文或英文。" : "自动时由模型判断源语种"}>
           <Select
             ariaLabel="源语言"
             value={draft.source_lang}
+            disabled={isBidirectional}
             onChange={(value) =>
               onImmediate({ source_lang: value as LanguageCode })
             }
@@ -244,6 +246,7 @@ export function AudioLanguagePanel({
           <Select
             ariaLabel="目标语言"
             value={draft.target_lang}
+            disabled={isBidirectional}
             onChange={(value) =>
               onImmediate({
                 target_lang: value as Exclude<LanguageCode, "auto">,
@@ -258,9 +261,11 @@ export function AudioLanguagePanel({
           </Select>
         </SettingsField>
         <div className="settings-language-route" aria-label="当前语言方向">
-          <span>{LANGUAGE_NAMES[draft.source_lang]}</span>
-          <i />
-          <strong>{LANGUAGE_NAMES[draft.target_lang]}</strong>
+          {isBidirectional ? (
+            <><span>中文</span><i /><strong>English</strong><small>自动双向</small></>
+          ) : (
+            <><span>{LANGUAGE_NAMES[draft.source_lang]}</span><i /><strong>{LANGUAGE_NAMES[draft.target_lang]}</strong></>
+          )}
         </div>
         <details className="settings-diagnostic-details">
           <summary>语言支持详情</summary>

@@ -372,7 +372,7 @@ export function OverlayWindow() {
           return;
         }
         if (event.type === "transcript.patch") {
-          const targetLang = settingsRef.current?.target_lang || "zh";
+          const targetLang = String(event.target_lang || settingsRef.current?.target_lang || "zh");
           const hasPatchPayload =
             typeof event.patched_source === "string" &&
             typeof event.patched_target === "string" &&
@@ -425,7 +425,7 @@ export function OverlayWindow() {
             const hasIncomingTarget =
               event.target_text !== undefined || event.target !== undefined;
             const rawTarget = String(event.target_text ?? event.target ?? "");
-            const targetLang = settingsRef.current?.target_lang || "zh";
+            const targetLang = String(event.target_lang || settingsRef.current?.target_lang || "zh");
             const nextTarget = hasIncomingTarget
               ? sanitizeTargetForLang(rawTarget, nextSource, targetLang)
               : current.target;
@@ -455,7 +455,7 @@ export function OverlayWindow() {
           const hasIncomingTarget =
             event.target_text !== undefined || event.target !== undefined;
           const rawTarget = String(event.target_text ?? event.target ?? "");
-          const targetLang = settingsRef.current?.target_lang || "zh";
+          const targetLang = String(event.target_lang || settingsRef.current?.target_lang || "zh");
           const normalizedTarget = hasIncomingTarget
             ? sanitizeTargetForLang(
                 rawTarget,

@@ -5,6 +5,7 @@ import {
   getHealth,
   getProviderCatalog,
   saveApiKey,
+  saveAlibabaKeys,
   saveSettings,
   testProvider,
 } from "../shared/apiClient";
@@ -38,6 +39,7 @@ interface SettingsState {
     options?: { needsSetup?: boolean; keyMask?: string },
   ) => void;
   saveSecret: (apiKey: string) => Promise<boolean>;
+  saveAlibabaSecret: (id: string, secret: string) => Promise<boolean>;
   runConnectionTest: () => Promise<void>;
 }
 
@@ -195,6 +197,19 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
           saveState: "saved",
         });
       }
+      return true;
+    } catch (error) {
+      set({ saveState: "error", error: messageFor(error) });
+      return false;
+    }
+  },
+
+  saveAlibabaSecret: async (id, secretValue) => {
+    set({ saveState: "saving", error: "" });
+    try {
+      const result = await saveAlibabaKeys(id, secretValue);
+      const config = get().config;
+      if (config) set({ config: { ...config, needs_setup: result.needs_setup }, saveState: "saved" });
       return true;
     } catch (error) {
       set({ saveState: "error", error: messageFor(error) });

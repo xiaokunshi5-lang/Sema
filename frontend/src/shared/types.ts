@@ -21,6 +21,7 @@ export type CorrectionModel = "qwen-turbo" | "qwen-flash";
 export type SummaryMode = "bailian" | "rules";
 export type SummaryModel = "qwen-turbo" | "qwen-flash";
 export type AudioInputMode = "microphone" | "system" | "both";
+export type TranslationMode = "single" | "bidirectional";
 
 export type OverlayMode = "expanded" | "collapsed";
 
@@ -37,6 +38,7 @@ export interface UserSettings {
   active_provider: string;
   active_model: string;
   provider: string;
+  translation_mode: TranslationMode;
   model: string;
   source_lang: LanguageCode;
   target_lang: Exclude<LanguageCode, "auto">;
@@ -167,6 +169,8 @@ export interface GlossaryAddSessionPayload {
   bucket: GlossaryBucket;
   lang_key: string;
   direction?: string;
+  source_language?: string;
+  target_language?: string;
 }
 
 export interface GlossaryAddSessionResponse {
@@ -310,6 +314,9 @@ export interface EngineEvent {
   target_text?: string;
   source_lang?: string;
   target_lang?: string;
+  direction?: string;
+  source_language?: string;
+  target_language?: string;
   is_final?: boolean;
   id?: number;
   sentence_id?: number;
