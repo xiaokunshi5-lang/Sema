@@ -80,9 +80,11 @@ These are findings, not changes made by this repository-governance update:
    `server.py` and `switch_key.py` remain at the root for compatibility and
    discoverability. Consolidate them only with an explicit migration of tests,
    guides and user workflows.
-7. **Windows packaging.** CI contains a manual packaging job, but its two
-   PowerShell package scripts are not yet present. The job now reports this
-   state explicitly and must not be treated as a working package pipeline.
+7. **Windows packaging.** `scripts/windows/package-windows.ps1` and
+   `scripts/windows/package-windows-portable.ps1` are present and wired to CI
+   and release workflows. Their presence and hosted package checks do not prove
+   physical Windows installation, launch, upgrade, uninstall or SmartScreen
+   acceptance; keep those states separate in stage and release records.
 8. **Tauri sidecar placeholder.**
    `src-tauri/binaries/harry-sidecar-aarch64-apple-darwin` is a small tracked
    development launcher, not a compiled application binary. Packaging replaces
