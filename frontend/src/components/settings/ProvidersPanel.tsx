@@ -63,12 +63,14 @@ export function ProvidersPanel({
 
   const submitAlibabaKeys = async () => {
     if (!alibabaId.trim() || !alibabaSecret.trim()) {
-      setSecretMessage("请同时填写 AccessKey ID 和 Secret");
+      setSecretMessage(t("请同时填写 AccessKey ID 和 Secret"));
       return;
     }
     const saved = await onSaveAlibabaSecret(alibabaId.trim(), alibabaSecret.trim());
     setSecretMessage(
-      saved ? "阿里云密钥已安全写入本机 .env" : t("密钥保存失败"),
+      saved
+        ? t("阿里云密钥已安全写入本机 .env")
+        : t("密钥保存失败"),
     );
     if (saved) { setAlibabaId(""); setAlibabaSecret(""); }
   };
@@ -82,7 +84,7 @@ export function ProvidersPanel({
             <strong>{t("尚未配置可用密钥")}</strong>
             <small>
               {isAlibaba
-                ? "填写阿里云 AccessKey ID 和 Secret，再运行握手测验。"
+                ? t("填写阿里云 AccessKey ID 和 Secret，再运行握手测验。")
                 : t("填写后先更新密钥，再运行连通性测验。")}
             </small>
           </span>
@@ -94,9 +96,12 @@ export function ProvidersPanel({
         title={t("实时翻译服务")}
         description={t("选择翻译引擎与模型，密钥只保存在本机。")}
       >
-        <SettingsField label="翻译模式" help="双向模式为实验功能，仅支持中英对话。">
+        <SettingsField
+          label={t("翻译模式")}
+          help={t("双向模式为实验功能，仅支持中英对话。")}
+        >
           <Select
-            ariaLabel="翻译模式"
+            ariaLabel={t("翻译模式")}
             value={draft.translation_mode}
             onChange={(mode) => {
               const providerId =
@@ -111,8 +116,8 @@ export function ProvidersPanel({
               });
             }}
           >
-            <option value="single">单向翻译（Qwen）</option>
-            <option value="bidirectional">双向动态翻译（实验）</option>
+            <option value="single">{t("单向翻译（Qwen）")}</option>
+            <option value="bidirectional">{t("双向动态翻译（实验）")}</option>
           </Select>
         </SettingsField>
 
@@ -167,20 +172,26 @@ export function ProvidersPanel({
 
         {isAlibaba ? (
           <div className="settings-field-stack">
-            <SettingsField label="阿里云 AccessKey ID" help="仅保存在本机 .env，不会回传显示。">
+            <SettingsField
+              label={t("阿里云 AccessKey ID")}
+              help={t("仅保存在本机 .env，不会回传显示。")}
+            >
               <input
                 className="settings-input"
-                aria-label="阿里云 AccessKey ID"
+                aria-label={t("阿里云 AccessKey ID")}
                 autoComplete="off"
                 spellCheck={false}
                 value={alibabaId}
                 onChange={(event) => setAlibabaId(event.target.value)}
               />
             </SettingsField>
-            <SettingsField label="阿里云 AccessKey Secret" help="实验引擎使用官方 SDK 完成签名握手。">
+            <SettingsField
+              label={t("阿里云 AccessKey Secret")}
+              help={t("实验引擎使用官方 SDK 完成签名握手。")}
+            >
               <input
                 className="settings-input"
-                aria-label="阿里云 AccessKey Secret"
+                aria-label={t("阿里云 AccessKey Secret")}
                 autoComplete="new-password"
                 spellCheck={false}
                 type="password"
@@ -193,9 +204,11 @@ export function ProvidersPanel({
               className="settings-button"
               onClick={() => void submitAlibabaKeys()}
             >
-              保存阿里云密钥
+              {t("保存阿里云密钥")}
             </button>
-            <p className="settings-inline-message">实验模式仅支持中文与英文，并使用一条实时上游连接自动反向翻译。</p>
+            <p className="settings-inline-message">
+              {t("实验模式仅支持中文与英文，并使用一条实时上游连接自动反向翻译。")}
+            </p>
           </div>
         ) : (
           <SettingsField

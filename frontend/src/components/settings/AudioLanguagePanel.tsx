@@ -243,7 +243,7 @@ export function AudioLanguagePanel({
         title={t("语言方向")}
         description={
           isBidirectional
-            ? "实验模式自动识别中英说话语种，并为每句字幕选择相反方向。"
+            ? t("实验模式自动识别中英说话语种，并为每句字幕选择相反方向。")
             : t("选择字幕的源语言与目标语言。")
         }
       >
@@ -251,7 +251,7 @@ export function AudioLanguagePanel({
           label={t("源语言")}
           help={
             isBidirectional
-              ? "双向模式自动检测中文或英文。"
+              ? t("双向模式自动检测中文或英文。")
               : t("自动时由模型判断源语种")
           }
         >
@@ -296,10 +296,10 @@ export function AudioLanguagePanel({
               <ArrowRight
                 size={16}
                 role="img"
-                aria-label="双向翻译"
+                aria-label={t("双向翻译")}
               />
               <strong>{t("英语")}</strong>
-              <small>自动双向</small>
+              <small>{t("自动双向")}</small>
             </>
           ) : (
             <>
