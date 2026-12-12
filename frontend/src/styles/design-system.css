@@ -2100,3 +2100,57 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
   .monitor-caption-settings-trigger > span { display: none; }
   #monitor-fullscreen { margin-inline-start: auto; }
 }
+
+/* Windows uses an integrated client-side titlebar while macOS keeps native chrome. */
+.windows-titlebar {
+  display: flex;
+  position: relative;
+  z-index: 8;
+  min-width: 0;
+  height: 36px;
+  align-items: stretch;
+  justify-content: space-between;
+  color: var(--ink);
+  background: var(--paper);
+  border-bottom: 1px solid var(--glass-border);
+  user-select: none;
+}
+.windows-titlebar__drag {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: 600 12px/1 var(--workspace-font);
+  text-align: start;
+  cursor: default;
+}
+.windows-titlebar__drag .settings-brand__mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.windows-titlebar__drag .settings-brand__mark svg { width: 15px; height: 15px; }
+.windows-titlebar__actions { display: flex; }
+.windows-titlebar__actions button {
+  display: grid;
+  width: 46px;
+  place-items: center;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  background: transparent;
+  cursor: default;
+}
+.windows-titlebar__actions button:hover { background: var(--blue-surface); }
+.windows-titlebar__actions .windows-titlebar__close:hover { color: #fff; background: #c42b1c; }
+.settings-content:has(.windows-titlebar) {
+  grid-template-rows: 36px auto auto minmax(0, 1fr) 68px;
+}
+@media (max-width: 760px) {
+  .windows-titlebar { position: sticky; top: 0; }
+}

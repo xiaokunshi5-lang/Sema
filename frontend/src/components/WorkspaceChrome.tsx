@@ -1,5 +1,5 @@
 import { useLocale, type Message } from "../i18n/Locale";
-import { Check, Settings2, X } from "lucide-react";
+import { Check, Minimize2, Minus, Settings2, Square, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 const DARK_SCHEME = "(prefers-color-scheme: dark)";
@@ -85,6 +85,14 @@ export function useWorkspaceAppearance() {
     update();
     return () => media.removeEventListener("change", update);
   }, []);
+
+  useEffect(() => {
+    const invoke = window.__TAURI_INTERNALS__?.invoke;
+    if (!invoke || !/\bWindows\b/i.test(navigator.userAgent)) return;
+    void invoke("set_brand_appearance", { appearance }).catch((error) => {
+      console.warn("Could not update the Windows brand icon for the current appearance:", error);
+    });
+  }, [appearance]);
 
   useEffect(() => {
     const update = (event: StorageEvent) => {
@@ -237,5 +245,57 @@ export function BrandMark() {
         <path d="m22 9 5 5-5 5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
+  );
+}
+
+export function WindowsTitlebarControls() {
+  const [maximized, setMaximized] = useState(false);
+  const [nativeWindow] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.__TAURI_INTERNALS__?.invoke === "function" &&
+      /\bWindows\b/i.test(navigator.userAgent),
+  );
+
+  if (!nativeWindow) return null;
+
+  const invoke = (command: string) => {
+    void window.__TAURI_INTERNALS__?.invoke?.(command);
+  };
+  const toggleMaximize = () => {
+    invoke("settings_window_toggle_maximize");
+    setMaximized((value) => !value);
+  };
+
+  return (
+    <div className="windows-titlebar" aria-label="窗口控制">
+      <button
+        type="button"
+        className="windows-titlebar__drag"
+        aria-label="拖动窗口"
+        onDoubleClick={toggleMaximize}
+        onMouseDown={() => invoke("settings_window_start_dragging")}
+      >
+        <BrandMark />
+        <span>HARRY Translate</span>
+      </button>
+      <div className="windows-titlebar__actions">
+        <button type="button" aria-label="最小化" title="最小化" onClick={() => invoke("settings_window_minimize")}>
+          <Minus size={15} />
+        </button>
+        <button type="button" aria-label={maximized ? "还原" : "最大化"} title={maximized ? "还原" : "最大化"} onClick={toggleMaximize}>
+          {maximized ? <Minimize2 size={13} /> : <Square size={12} />}
+        </button>
+        <button
+          type="button"
+          className="windows-titlebar__close"
+          aria-label="关闭窗口"
+          title="关闭窗口"
+          onClick={() => invoke("settings_window_close")}
+        >
+          <X size={16} />
+        </button>
+      </div>
+    </div>
   );
 }

@@ -15,7 +15,12 @@ import {
 } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BrandMark, WorkspacePreferences, useWorkspaceAppearance } from "../components/WorkspaceChrome";
+import {
+  BrandMark,
+  WindowsTitlebarControls,
+  WorkspacePreferences,
+  useWorkspaceAppearance,
+} from "../components/WorkspaceChrome";
 import { AudioLanguagePanel } from "../components/settings/AudioLanguagePanel";
 import { Toggle } from "../components/settings/Controls";
 import { GeneralDiagnosticsPanel } from "../components/settings/GeneralDiagnosticsPanel";
@@ -580,6 +585,7 @@ export function SettingsView() {
       <SettingsSplitHandle split="sidebar" handle={sidebar.handle} />
 
       <section className="settings-content">
+        <WindowsTitlebarControls />
         <header className="settings-topbar">
           <div className="settings-topbar__title">
             <h1>{activeLabel}</h1>

@@ -616,9 +616,9 @@ describe("SettingsView authoritative realtime switch", () => {
     const rendered = await renderSettings();
     const initialUrl = window.location.href;
 
-    const auxiliaryButton = rendered.querySelector<HTMLButtonElement>(
-      "button.settings-back--auxiliary",
-    );
+    const auxiliaryButton = Array.from(
+      rendered.querySelectorAll<HTMLButtonElement>("button.settings-back--auxiliary"),
+    ).find((button) => button.textContent?.includes("浏览器大屏"));
     expect(auxiliaryButton).not.toBeNull();
     expect(
       rendered.querySelector('a.settings-back--auxiliary'),
