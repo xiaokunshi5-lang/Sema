@@ -1,6 +1,13 @@
 fn main() {
+    let target_is_windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     let target_is_windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+
+    if target_is_windows {
+        println!("cargo:rerun-if-changed=icons/icon.ico");
+        println!("cargo:rerun-if-changed=icons/appearance/dark.rgba");
+        println!("cargo:rerun-if-changed=icons/appearance/light.rgba");
+    }
 
     let attributes = if target_is_windows_msvc {
         tauri_build::Attributes::new()
