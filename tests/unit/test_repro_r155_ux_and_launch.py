@@ -255,7 +255,7 @@ class ReproR155FrontendContractTests(unittest.TestCase):
             FRONTEND / "src" / "shared" / "apiClient.ts"
         ).read_text(encoding="utf-8")
         self.assertIn("<Toggle", settings)
-        self.assertIn('label="实时翻译"', settings)
+        self.assertIn('label={t("实时翻译")}', settings)
         self.assertIn("checked={isRealtimeOn}", settings)
         self.assertIn("isOverlayRealtimeActive", settings)
         self.assertIn('event.type === "overlay_status"', settings)

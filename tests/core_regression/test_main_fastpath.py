@@ -454,11 +454,11 @@ class StaticSafetyTests(unittest.TestCase):
         self.assertIn('event.type === "engine_state"', frontend)
         self.assertIn("引擎已就绪", frontend)
         self.assertIn("未配置 API Key", frontend)
-        self.assertIn("零连接不推流", frontend)
+        self.assertIn("本地字幕通道", frontend)
+        self.assertIn("MAX_OVERLAY_WINDOWS", frontend)
         self.assertIn("useChannel(selectedChannel", frontend)
         self.assertNotIn("channelEn", frontend)
         self.assertNotIn("channelZh", frontend)
-        self.assertIn("单一上游会话", frontend)
 
     def test_stats_route_is_not_registered(self) -> None:
         application = create_app(enable_audio_capture=False)

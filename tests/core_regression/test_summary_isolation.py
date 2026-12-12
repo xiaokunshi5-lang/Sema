@@ -891,7 +891,7 @@ class R15StaticContractTests(unittest.TestCase):
         )
         self.assertIn("if (!enabled) return null", widget)
         self.assertIn("width: 48px", styles)
-        self.assertIn("backdrop-filter: blur(20px) saturate(190%)", styles)
+        self.assertIn("backdrop-filter: blur(18px)", styles)
         self.assertIn("overflow-x: hidden", styles)
         self.assertIn("isBrowserFallback", overlay)
         self.assertIn('tauriInvoke<void>("summary_set_enabled"', overlay)
