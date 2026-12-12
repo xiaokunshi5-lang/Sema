@@ -27,6 +27,7 @@ vi.mock("../shared/apiClient", () => ({
 
 const BASE_SETTINGS: UserSettings = {
   active_provider: "qwen",
+  translation_mode: "single",
   active_model: "qwen3.8-livetranslate-flash-realtime",
   provider: "qwen",
   model: "qwen3.8-livetranslate-flash-realtime",

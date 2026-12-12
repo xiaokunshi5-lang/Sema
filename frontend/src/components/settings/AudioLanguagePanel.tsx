@@ -63,6 +63,7 @@ export function AudioLanguagePanel({
     "de",
   ];
   const targets = provider?.target_languages || sources.filter((item) => item !== "auto");
+  const isBidirectional = draft.translation_mode === "bidirectional";
   const devices = health?.audio_devices || [];
   const microphoneDevices = isWindows ? devices.filter((device) => !device.is_loopback) : devices;
   const [audioProbe, setAudioProbe] = useState<AudioInputProbe | null>(null);
@@ -240,12 +241,24 @@ export function AudioLanguagePanel({
 
       <SettingsSection
         title={t("语言方向")}
-        description={t("选择字幕的源语言与目标语言。")}
+        description={
+          isBidirectional
+            ? "实验模式自动识别中英说话语种，并为每句字幕选择相反方向。"
+            : t("选择字幕的源语言与目标语言。")
+        }
       >
-        <SettingsField label={t("源语言")} help={t("自动时由模型判断源语种")}>
+        <SettingsField
+          label={t("源语言")}
+          help={
+            isBidirectional
+              ? "双向模式自动检测中文或英文。"
+              : t("自动时由模型判断源语种")
+          }
+        >
           <Select
             ariaLabel={t("源语言")}
             value={draft.source_lang}
+            disabled={isBidirectional}
             onChange={(value) =>
               onImmediate({ source_lang: value as LanguageCode })
             }
@@ -262,6 +275,7 @@ export function AudioLanguagePanel({
           <Select
             ariaLabel={t("目标语言")}
             value={draft.target_lang}
+            disabled={isBidirectional}
             onChange={(value) =>
               onImmediate({
                 target_lang: value as Exclude<LanguageCode, "auto">,
@@ -276,9 +290,24 @@ export function AudioLanguagePanel({
           </Select>
         </SettingsField>
         <div className="settings-language-route" role="group" aria-label={t("当前语言方向")}>
-          <span>{t(LANGUAGE_NAMES[draft.source_lang])}</span>
-          <ArrowRight size={16} role="img" aria-label={t("翻译为")} />
-          <strong>{t(LANGUAGE_NAMES[draft.target_lang])}</strong>
+          {isBidirectional ? (
+            <>
+              <span>{t("中文")}</span>
+              <ArrowRight
+                size={16}
+                role="img"
+                aria-label="双向翻译"
+              />
+              <strong>{t("英语")}</strong>
+              <small>自动双向</small>
+            </>
+          ) : (
+            <>
+              <span>{t(LANGUAGE_NAMES[draft.source_lang])}</span>
+              <ArrowRight size={16} role="img" aria-label={t("翻译为")} />
+              <strong>{t(LANGUAGE_NAMES[draft.target_lang])}</strong>
+            </>
+          )}
         </div>
         <details className="settings-diagnostic-details">
           <summary>{t("语言支持详情")}</summary>

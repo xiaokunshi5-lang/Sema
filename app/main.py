@@ -39,6 +39,7 @@ from app.audio.device_probe import probe_system_audio
 from app.bypass.patch_worker import PatchWorker
 from app.bypass.summary_worker import SummaryWorker
 from app.config_store import ConfigStore
+from app.engines.aidge_bidirectional import AidgeBidirectionalAdapter
 from app.engines import (
     DEFAULT_QWEN_WS_URL,
     EngineRegistry,
@@ -1744,8 +1745,20 @@ def create_app(
     def openai_factory(*, event_callback: Any, **_kwargs: Any) -> OpenAICompatibleAdapter:
         return OpenAICompatibleAdapter(event_callback=event_callback)
 
+    def aidge_bidirectional_factory(
+        *, event_callback: Any, window_id: str = "main", channel_id: str = "main", **_kwargs: Any
+    ) -> AidgeBidirectionalAdapter:
+        return AidgeBidirectionalAdapter(
+            access_key_id=store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID"),
+            access_key_secret=store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET"),
+            event_callback=event_callback,
+            window_id=window_id,
+            channel_id=channel_id,
+        )
+
     engine_registry.register("qwen", qwen_factory)
     engine_registry.register("openai_compatible", openai_factory)
+    engine_registry.register("aidge_bidirectional", aidge_bidirectional_factory)
 
     def engine_factory(channel: str) -> Any:
         settings = store().load_settings()
@@ -2565,7 +2578,7 @@ def create_app(
         }
         runtime_changed = any(
             before.get(key) != settings.get(key) for key in runtime_keys
-        )
+        ) or before.get("translation_mode") != settings.get("translation_mode")
         glossary_policy_changed = (
             before.get("glossary_enabled") != settings.get("glossary_enabled")
             or before.get("glossary_wire_budget_bytes")
@@ -2673,11 +2686,23 @@ def create_app(
             payload = await request.json()
         except Exception:
             return JSONResponse(status_code=400, content={"error": "invalid_json"})
-        api_key = payload.get("api_key", "") if isinstance(payload, dict) else ""
-        try:
-            key_mask = store().set_api_key(str(api_key))
-        except ValueError as error:
-            return JSONResponse(status_code=400, content={"error": str(error)})
+        if not isinstance(payload, dict):
+            return JSONResponse(status_code=400, content={"error": "invalid_json"})
+        if "alibaba_access_key_id" in payload or "alibaba_access_key_secret" in payload:
+            try:
+                store().set_alibaba_access_keys(
+                    str(payload.get("alibaba_access_key_id") or ""),
+                    str(payload.get("alibaba_access_key_secret") or ""),
+                )
+            except ValueError as error:
+                return JSONResponse(status_code=400, content={"error": str(error)})
+            key_mask = "已配置（不回传）"
+        else:
+            api_key = payload.get("api_key", "")
+            try:
+                key_mask = store().set_api_key(str(api_key))
+            except ValueError as error:
+                return JSONResponse(status_code=400, content={"error": str(error)})
         workspace_id = (
             str(store().load_settings().get("workspace_id", "")).strip()
             or store().get_env_value("WORKSPACE_ID")
@@ -2732,17 +2757,36 @@ def create_app(
             engine_registry.validate_language_pair(provider, source_lang, target_lang)
         except UnsupportedLanguagePairError as error:
             return JSONResponse(status_code=400, content=error.as_dict())
-        if store().needs_setup:
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "ok": False,
-                    "provider": provider,
-                    "routed_endpoint": "",
-                    "latency_ms": None,
-                    "error_code": "missing_api_key",
-                },
+        credentials_ready = (
+            bool(store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID").strip())
+            and bool(store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET").strip())
+            if provider == "aidge_bidirectional" else not store().needs_setup
+        )
+        if not credentials_ready:
+            return JSONResponse(status_code=400, content={"ok": False, "provider": provider,
+                "routed_endpoint": "", "latency_ms": None, "error_code": "missing_api_key"})
+        if provider == "aidge_bidirectional":
+            started = time.monotonic()
+            engine = AidgeBidirectionalAdapter(
+                access_key_id=store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID"),
+                access_key_secret=store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET"),
+                event_callback=lambda _event: None,
             )
+            await asyncio.to_thread(engine.connect)
+            deadline = time.monotonic() + 18
+            try:
+                while time.monotonic() < deadline:
+                    if engine.current_state.value == "ready":
+                        return JSONResponse(content={"ok": True, "provider": provider,
+                            "routed_endpoint": "Aidge 实时语音同传（握手成功）",
+                            "latency_ms": round((time.monotonic() - started) * 1000), "error_code": None})
+                    if engine.current_state.value in {"auth_error", "closed"}:
+                        break
+                    await asyncio.sleep(0.1)
+                return JSONResponse(content={"ok": False, "provider": provider,
+                    "routed_endpoint": "", "latency_ms": None, "error_code": "aidge_handshake_failed"})
+            finally:
+                await asyncio.to_thread(engine.close)
         result = await asyncio.to_thread(
             probe_provider_endpoint,
             provider=provider,

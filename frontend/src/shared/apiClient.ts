@@ -206,6 +206,16 @@ export function switchSession(payload: {
   });
 }
 
+export function saveAlibabaKeys(accessKeyId: string, accessKeySecret: string): Promise<{
+  key_mask: string;
+  needs_setup: boolean;
+}> {
+  return request("/api/config/secrets", {
+    method: "POST",
+    body: JSON.stringify({ alibaba_access_key_id: accessKeyId, alibaba_access_key_secret: accessKeySecret }),
+  });
+}
+
 export function saveApiKey(apiKey: string): Promise<{
   api_key_masked: string;
   key_mask: string;

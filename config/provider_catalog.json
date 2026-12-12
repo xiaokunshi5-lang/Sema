@@ -76,6 +76,33 @@
       "limitations": [
         "skeleton_only_until_provider_is_implemented"
       ]
+    },
+    "aidge_bidirectional": {
+      "id": "aidge_bidirectional",
+      "label": "阿里云语音同传 · 双向实验",
+      "engine": "aidge_bidirectional",
+      "model": "RealtimeSpeechTranslation",
+      "default": false,
+      "connection_rpm": 10,
+      "source_detection": "automatic_bidirectional",
+      "source_languages": [
+        "auto",
+        "zh",
+        "en"
+      ],
+      "target_languages": [
+        "zh",
+        "en"
+      ],
+      "output_modalities": [
+        "text"
+      ],
+      "limitations": [
+        "experimental",
+        "chinese_english_only",
+        "requires_alibaba_cloud_access_key",
+        "single_upstream_session"
+      ]
     }
   }
 }

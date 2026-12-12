@@ -194,6 +194,7 @@ export function SettingsView() {
     applyImmediate,
     syncExternalSettings,
     saveSecret,
+    saveAlibabaSecret,
     runConnectionTest,
   } = useSettingsStore();
 
@@ -697,6 +698,7 @@ export function SettingsView() {
                     testResult={testResult}
                     onImmediate={applyImmediate}
                     onSaveSecret={saveSecret}
+                    onSaveAlibabaSecret={saveAlibabaSecret}
                     onTest={runConnectionTest}
                   />
                 ) : null}

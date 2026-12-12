@@ -24,6 +24,7 @@ export function ProvidersPanel({
   testResult,
   onImmediate,
   onSaveSecret,
+  onSaveAlibabaSecret,
   onTest,
 }: {
   headerAction?: ReactNode;
@@ -36,12 +37,16 @@ export function ProvidersPanel({
   testResult: ProviderTestResult | null;
   onImmediate: (patch: Partial<UserSettings>, debounceMs?: number) => void;
   onSaveSecret: (apiKey: string) => Promise<boolean>;
+  onSaveAlibabaSecret: (id: string, secret: string) => Promise<boolean>;
   onTest: () => Promise<void>;
 }) {
   const { t } = useLocale();
   const [apiKey, setApiKey] = useState("");
   const [revealKey, setRevealKey] = useState(false);
   const [secretMessage, setSecretMessage] = useState("");
+  const [alibabaId, setAlibabaId] = useState("");
+  const [alibabaSecret, setAlibabaSecret] = useState("");
+  const isAlibaba = draft.active_provider === "aidge_bidirectional";
   const providers = Object.values(catalog?.providers || {});
   const activeProvider =
     catalog?.providers[draft.active_provider] || providers[0] || null;
@@ -56,6 +61,18 @@ export function ProvidersPanel({
     if (saved) setApiKey("");
   };
 
+  const submitAlibabaKeys = async () => {
+    if (!alibabaId.trim() || !alibabaSecret.trim()) {
+      setSecretMessage("请同时填写 AccessKey ID 和 Secret");
+      return;
+    }
+    const saved = await onSaveAlibabaSecret(alibabaId.trim(), alibabaSecret.trim());
+    setSecretMessage(
+      saved ? "阿里云密钥已安全写入本机 .env" : t("密钥保存失败"),
+    );
+    if (saved) { setAlibabaId(""); setAlibabaSecret(""); }
+  };
+
   return (
     <div className="settings-panel-stack">
       {needsSetup ? (
@@ -63,7 +80,11 @@ export function ProvidersPanel({
           <ShieldCheck size={18} />
           <span>
             <strong>{t("尚未配置可用密钥")}</strong>
-            <small>{t("填写后先更新密钥，再运行连通性测验。")}</small>
+            <small>
+              {isAlibaba
+                ? "填写阿里云 AccessKey ID 和 Secret，再运行握手测验。"
+                : t("填写后先更新密钥，再运行连通性测验。")}
+            </small>
           </span>
         </div>
       ) : null}
@@ -73,6 +94,28 @@ export function ProvidersPanel({
         title={t("实时翻译服务")}
         description={t("选择翻译引擎与模型，密钥只保存在本机。")}
       >
+        <SettingsField label="翻译模式" help="双向模式为实验功能，仅支持中英对话。">
+          <Select
+            ariaLabel="翻译模式"
+            value={draft.translation_mode}
+            onChange={(mode) => {
+              const providerId =
+                mode === "bidirectional" ? "aidge_bidirectional" : "qwen";
+              const provider = catalog?.providers[providerId];
+              onImmediate({
+                translation_mode: mode as "single" | "bidirectional",
+                active_provider: providerId,
+                provider: providerId,
+                active_model: provider?.model || draft.active_model,
+                model: provider?.model || draft.model,
+              });
+            }}
+          >
+            <option value="single">单向翻译（Qwen）</option>
+            <option value="bidirectional">双向动态翻译（实验）</option>
+          </Select>
+        </SettingsField>
+
         <SettingsField label={t("服务提供商")} help={t("当前使用的翻译引擎")}>
           <Select
             ariaLabel={t("服务提供商")}
@@ -82,6 +125,7 @@ export function ProvidersPanel({
               onImmediate({
                 active_provider: providerId,
                 provider: providerId,
+                translation_mode: providerId === "aidge_bidirectional" ? "bidirectional" : "single",
                 active_model: provider?.model || draft.active_model,
                 model: provider?.model || draft.model,
               });
@@ -121,31 +165,74 @@ export function ProvidersPanel({
           </Select>
         </SettingsField>
 
-        <SettingsField label="API Key" help={apiKeyMask ? t("当前：{0}", apiKeyMask) : t("当前未配置")}>
-          <span className="settings-secret-row">
-            <span className="settings-secret-input">
+        {isAlibaba ? (
+          <div className="settings-field-stack">
+            <SettingsField label="阿里云 AccessKey ID" help="仅保存在本机 .env，不会回传显示。">
               <input
-                aria-label="API Key"
+                className="settings-input"
+                aria-label="阿里云 AccessKey ID"
                 autoComplete="off"
                 spellCheck={false}
-                type={revealKey ? "text" : "password"}
-                placeholder={apiKeyMask || "sk-..."}
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
+                value={alibabaId}
+                onChange={(event) => setAlibabaId(event.target.value)}
               />
+            </SettingsField>
+            <SettingsField label="阿里云 AccessKey Secret" help="实验引擎使用官方 SDK 完成签名握手。">
+              <input
+                className="settings-input"
+                aria-label="阿里云 AccessKey Secret"
+                autoComplete="new-password"
+                spellCheck={false}
+                type="password"
+                value={alibabaSecret}
+                onChange={(event) => setAlibabaSecret(event.target.value)}
+              />
+            </SettingsField>
+            <button
+              type="button"
+              className="settings-button"
+              onClick={() => void submitAlibabaKeys()}
+            >
+              保存阿里云密钥
+            </button>
+            <p className="settings-inline-message">实验模式仅支持中文与英文，并使用一条实时上游连接自动反向翻译。</p>
+          </div>
+        ) : (
+          <SettingsField
+            label="API Key"
+            help={apiKeyMask ? t("当前：{0}", apiKeyMask) : t("当前未配置")}
+          >
+            <span className="settings-secret-row">
+              <span className="settings-secret-input">
+                <input
+                  aria-label="API Key"
+                  autoComplete="off"
+                  spellCheck={false}
+                  type={revealKey ? "text" : "password"}
+                  placeholder={apiKeyMask || "sk-..."}
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="settings-icon-button"
+                  title={revealKey ? t("隐藏密钥") : t("显示输入")}
+                  aria-label={revealKey ? t("隐藏密钥") : t("显示输入")}
+                  onClick={() => setRevealKey((value) => !value)}
+                >
+                  {revealKey ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </span>
               <button
                 type="button"
-                className="settings-icon-button"
-                title={revealKey ? t("隐藏密钥") : t("显示输入")}
-                aria-label={revealKey ? t("隐藏密钥") : t("显示输入")}
-                onClick={() => setRevealKey((value) => !value)}
+                className="settings-button"
+                onClick={() => void submitSecret()}
               >
-                {revealKey ? <EyeOff size={17} /> : <Eye size={17} />}
+                {t("更新密钥")}
               </button>
             </span>
-            <button type="button" className="settings-button" onClick={() => void submitSecret()}>{t("更新密钥")}</button>
-          </span>
-        </SettingsField>
+          </SettingsField>
+        )}
 
         <SettingsField
           label="Workspace ID"

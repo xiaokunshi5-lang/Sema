@@ -623,19 +623,21 @@ class SessionManager:
             )
             src = str(getattr(engine, "source_lang", "") or default_src)
             tgt = str(getattr(engine, "target_lang", "") or default_tgt)
+            event_src = str(event.get("source_lang") or src)
+            event_tgt = str(event.get("target_lang") or tgt)
             if self._glossary_engine is not None:
                 event = _apply_glossary_to_event(
                     self._glossary_engine,
                     event,
-                    source_lang=src,
-                    target_lang=tgt,
+                    source_lang=event_src,
+                    target_lang=event_tgt,
                 )
-            event = _apply_purity_to_event(event, target_lang=tgt)
+            event = _apply_purity_to_event(event, target_lang=event_tgt)
             event = self._finalize_subtitle_event(
                 event,
                 channel=channel,
-                source_lang=src,
-                target_lang=tgt,
+                source_lang=event_src,
+                target_lang=event_tgt,
                 generation=effective_generation,
             )
             with self._event_lock:
@@ -656,6 +658,32 @@ class SessionManager:
             return event
         if event.get("sent_id") is not None and event.get("source_hash"):
             return event
+
+        if event.get("direction"):
+            source = str(event.get("source_text") or event.get("source") or "")
+            target = str(event.get("target_text") or event.get("target") or "")
+            updated = dict(event)
+            with self._event_lock:
+                self._next_sent_id += 1
+                sent_id = self._next_sent_id
+            source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()[:12]
+            updated.update({
+                "type": "subtitle",
+                "window_id": str(event.get("window_id") or channel),
+                "channel_id": str(event.get("channel_id") or channel),
+                "audio_source": str(event.get("audio_source") or self._audio_source),
+                "source": source,
+                "target": target,
+                "source_text": source,
+                "target_text": target,
+                "source_lang": str(event.get("source_lang") or source_lang),
+                "target_lang": str(event.get("target_lang") or target_lang),
+                "is_final": True,
+                "sent_id": sent_id,
+                "source_hash": source_hash,
+            })
+            self._enqueue_summary_task(updated, channel=channel, generation=generation)
+            return updated
 
         source = str(
             event["source_text"] if "source_text" in event else event.get("source") or ""
@@ -683,8 +711,8 @@ class SessionManager:
         updated.update(
             {
                 "type": "subtitle",
-                "window_id": "main",
-                "channel_id": "main",
+                "window_id": str(event.get("window_id") or channel),
+                "channel_id": str(event.get("channel_id") or channel),
                 "audio_source": str(
                     event.get("audio_source") or self._audio_source
                 ),
