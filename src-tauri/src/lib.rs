@@ -183,6 +183,11 @@ pub fn run() {
         .manage(shared_state)
         .invoke_handler(tauri::generate_handler![
             windows::controls::app_quit,
+            windows::tray::set_brand_appearance,
+            windows::settings::settings_window_minimize,
+            windows::settings::settings_window_toggle_maximize,
+            windows::settings::settings_window_close,
+            windows::settings::settings_window_start_dragging,
             windows::controls::get_backend_endpoint,
             windows::controls::open_auxiliary_monitor_in_browser,
             windows::controls::overlay_get_state,
@@ -307,7 +312,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building HARRY Translate Mac Tauri application");
+        .expect("error while building HARRY Translate Tauri application");
 
     app.run(move |app_handle, event| match event {
         #[cfg(target_os = "macos")]

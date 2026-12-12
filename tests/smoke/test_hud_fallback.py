@@ -123,10 +123,11 @@ try {
   await page.goto(process.argv[3], { waitUntil: 'networkidle' });
   await page.locator('.overlay-window').waitFor();
   const initialBox = await page.locator('.overlay-window').boundingBox();
-  await page.getByRole('button', { name: '折叠为迷你条' }).click();
+  const modeToggle = page.locator('.overlay-debug-bar button');
+  await modeToggle.click();
   await page.locator('.overlay-window--collapsed').waitFor();
   const collapsedBox = await page.locator('.overlay-window').boundingBox();
-  await page.getByRole('button', { name: '展开字幕悬浮窗' }).click();
+  await modeToggle.click();
   await page.locator('.overlay-capsule').waitFor();
   const audioCount = await page.locator('audio').count();
   console.log(JSON.stringify({ initialBox, collapsedBox, audioCount }));
@@ -147,7 +148,8 @@ try {
                         cwd=ROOT,
                         capture_output=True,
                         text=True,
-                        timeout=30,
+                        # macOS Chrome can take longer to launch on a busy runner.
+                        timeout=60,
                         check=False,
                     )
                     self.assertEqual(res.returncode, 0, res.stderr or res.stdout)

@@ -37,7 +37,7 @@ class NativeSettingsLifecycleReproductionTests(unittest.TestCase):
             "inner_size",
             "min_inner_size",
             "resizable(true)",
-            "decorations(true)",
+            'decorations(!cfg!(target_os = "windows"))',
             "transparent(false)",
             "always_on_top(false)",
             "WindowEvent::CloseRequested",
@@ -53,6 +53,18 @@ class NativeSettingsLifecycleReproductionTests(unittest.TestCase):
         self.assertNotIn("to_panel", settings)
         self.assertNotIn("NSPanel", settings)
         self.assertNotIn("/ws/main", settings)
+        for command in [
+            "settings_window_minimize",
+            "settings_window_toggle_maximize",
+            "settings_window_close",
+            "settings_window_start_dragging",
+        ]:
+            with self.subTest(command=command):
+                self.assert_contains(
+                    settings,
+                    command,
+                    f"missing Windows settings command: {command}",
+                )
         self.assertIn(
             "pub mod settings;",
             read_text(SRC_TAURI / "src" / "windows" / "mod.rs"),

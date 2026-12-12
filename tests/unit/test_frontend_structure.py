@@ -70,13 +70,18 @@ class FrontendStructureTests(unittest.TestCase):
             "fetchStats(",
             "total_tokens",
             "cost_rmb",
-            "localStorage",
             "sessionStorage",
             "AudioContext",
             "<audio",
         ]:
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, sources)
+
+        # Interface preferences may use localStorage, but credentials and runtime
+        # secrets remain backend-owned and must never be persisted by the frontend.
+        self.assertIn("harry.interface-language", sources)
+        self.assertIn("harry.settings.layout", sources)
+        self.assertNotIn("DASHSCOPE_API_KEY", sources)
 
     def test_legacy_cutover_and_built_static_bundle(self) -> None:
         self.assertFalse((ROOT / "index.html").exists())
