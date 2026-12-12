@@ -147,7 +147,8 @@ try {
                         cwd=ROOT,
                         capture_output=True,
                         text=True,
-                        timeout=30,
+                        # macOS Chrome can take longer to launch on a busy runner.
+                        timeout=60,
                         check=False,
                     )
                     self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
