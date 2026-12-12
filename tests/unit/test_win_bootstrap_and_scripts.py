@@ -100,11 +100,12 @@ class WindowsBootstrapAndScriptTests(unittest.TestCase):
             self.assertTrue((SCRIPTS / "rollback.ps1").is_file())
             return
         command = (
-            "$null = [ScriptBlock]::Create("
-            "(Get-Content -LiteralPath $args[0] -Raw)); exit 0"
+            "$ErrorActionPreference = 'Stop'; $null = [ScriptBlock]::Create("
+            "(Get-Content -LiteralPath $env:HARRY_ROLLBACK_PARSE_FIXTURE -Raw))"
         )
         result = subprocess.run(
-            [powershell, "-NoProfile", "-Command", command, str(SCRIPTS / "rollback.ps1")],
+            [powershell, "-NoProfile", "-Command", command],
+            env={**os.environ, "HARRY_ROLLBACK_PARSE_FIXTURE": str(SCRIPTS / "rollback.ps1")},
             text=True,
             capture_output=True,
             check=False,

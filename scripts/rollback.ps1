@@ -142,19 +142,19 @@ function Stop-ProjectResidents {
     } catch {
         return
     }
+    $projectPrefix = $ProjectRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $projectArgument = '(?:^|[\s"])' + [regex]::Escape($ProjectRoot.TrimEnd('\', '/')) + '(?:[\\/\s"]|$)'
     foreach ($process in $processes) {
         $name = [string]$process.Name
+        $executable = [string]$process.ExecutablePath
         $commandLine = [string]$process.CommandLine
-        $namedProduct = (
-            $name -match '^harry-sidecar.*\.exe$' -or
-            $name -match '^HARRY Translate.*\.exe$'
+        $insideProject = $executable.StartsWith($projectPrefix, [StringComparison]::OrdinalIgnoreCase)
+        $projectProduct = $insideProject -and $name -match '^(harry-sidecar|HARRY Translate).*\.exe$'
+        $projectPython = $name -match '^python(w)?\.exe$' -and
+            $commandLine -match '(?:^|\s)-m\s+app\.main(?:\s|$)' -and (
+            $insideProject -or $commandLine -match $projectArgument
         )
-        $projectPython = (
-            $name -match '^python(w)?\.exe$' -and
-            -not [string]::IsNullOrWhiteSpace($commandLine) -and
-            $commandLine.IndexOf($ProjectRoot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
-        )
-        if ($namedProduct -or $projectPython) {
+        if ($projectProduct -or $projectPython) {
             Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction SilentlyContinue
         }
     }

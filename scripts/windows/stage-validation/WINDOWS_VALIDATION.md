@@ -22,6 +22,8 @@ Windows application release.
 5. The validator fails unless the host architecture is explicitly `AMD64`.
 6. The rollback case modifies tracked files under `.agents/`, `scripts/` and
    `glossary_bank/`, then verifies those uncommitted changes survive rollback.
+7. Stage 1 collects the OS version, architecture and PowerShell version.
+   WebView2, display scale and audio devices are covered by later stages.
 
 Expected review time is 10 to 15 minutes.
 

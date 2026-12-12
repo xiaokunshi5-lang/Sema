@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import atexit
-import fcntl
 import hashlib
 import json
 import os
@@ -47,6 +46,7 @@ from app.engines import (
     resolve_ws_url,
 )
 from app.glossary import GlossaryPersistError, GlossaryStore, QUERY_CATEGORIES
+from app.platform_lock import exclusive_file_lock
 from app.session_manager import (
     SUPPORTED_CHANNELS,
     SessionController,
@@ -188,16 +188,13 @@ def runtime_state_file_lock(path: Path) -> Any:
 
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_name(f"{path.name}.lock")
-    with lock_path.open("a+", encoding="utf-8") as lock_handle:
+    with lock_path.open("a+b") as lock_handle:
         try:
             os.chmod(lock_path, 0o600)
         except OSError:
             pass
-        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
-        try:
+        with exclusive_file_lock(lock_handle):
             yield
-        finally:
-            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
 
 def _runtime_state_pid(state: dict[str, Any]) -> int | None:
@@ -217,6 +214,24 @@ def _runtime_state_port(state: dict[str, Any]) -> int | None:
 def _pid_is_alive(pid: int | None) -> bool:
     if pid is None or pid <= 0:
         return False
+    if sys.platform == "win32":
+        import _winapi
+
+        if pid > 0xFFFFFFFF:
+            return False
+        # On Windows os.kill(pid, 0) can terminate the target process.
+        try:
+            handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+        except OSError as error:
+            if error.winerror == 87:  # ERROR_INVALID_PARAMETER: no such PID
+                return False
+            if error.winerror == 5:  # ERROR_ACCESS_DENIED: do not overwrite its state
+                return True
+            raise
+        try:
+            return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+        finally:
+            _winapi.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

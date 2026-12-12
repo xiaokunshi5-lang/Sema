@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import select
 import socket
 import subprocess
 import sys
@@ -11,38 +10,51 @@ import time
 import unittest
 import urllib.request
 from pathlib import Path
-from typing import Any
 
-from app.main import bind_server_socket
+from app.main import bind_server_socket, write_runtime_state
+from tests.sidecar_support import read_sidecar_ready
 
 ROOT = Path(__file__).resolve().parents[2]
 PLACEHOLDER = "sk-your-dashscope-api-key-here"
 LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def _read_ready(process: subprocess.Popen[str], timeout_sec: float = 12.0) -> dict[str, Any]:
-    assert process.stdout is not None
-    deadline = time.monotonic() + timeout_sec
-    while time.monotonic() < deadline:
-        readable, _, _ = select.select(
-            [process.stdout.fileno()],
-            [],
-            [],
-            max(0.0, deadline - time.monotonic()),
-        )
-        if not readable:
-            break
-        line = process.stdout.readline().strip()
-        if not line:
-            continue
-        payload = json.loads(line)
-        if payload.get("event") == "sidecar_ready":
-            return payload
-    stderr = process.stderr.read() if process.stderr and process.poll() is not None else ""
-    raise AssertionError(f"sidecar_ready not received before timeout: {stderr}")
-
-
 class SidecarLifecycleTests(unittest.TestCase):
+    def test_runtime_state_refuses_live_owner_without_terminating_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime_file = root / "runtime_state.json"
+            options = {
+                "port": 8765,
+                "project_root": root,
+                "frontend_fingerprint": "test-fingerprint",
+                "overlay_control_url": None,
+            }
+            with subprocess.Popen(
+                [sys.executable, "-c", "import sys; sys.stdin.read()"],
+                stdin=subprocess.PIPE,
+            ) as owner:
+                try:
+                    self.assertTrue(write_runtime_state(
+                        runtime_file, pid=owner.pid, instance_token="owner", **options,
+                    ))
+                    self.assertFalse(write_runtime_state(
+                        runtime_file, pid=os.getpid(), instance_token="contender", **options,
+                    ))
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        owner.wait(timeout=0.2)
+                finally:
+                    assert owner.stdin is not None
+                    owner.stdin.close()
+                    try:
+                        owner.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        owner.kill()
+                        owner.wait(timeout=5)
+            self.assertTrue(write_runtime_state(
+                runtime_file, pid=os.getpid(), instance_token="contender", **options,
+            ))
+
     def test_dynamic_port_fallback_when_preferred_port_occupied_and_stdin_eof_exit(self) -> None:
         occupier = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         occupier.bind(("127.0.0.1", 0))
@@ -91,7 +103,7 @@ class SidecarLifecycleTests(unittest.TestCase):
                     text=True,
                 )
                 try:
-                    ready = _read_ready(process)
+                    ready = read_sidecar_ready(process)
                     elapsed_ready = time.monotonic() - started_at
                     self.assertLess(elapsed_ready, 5.0)
                     self.assertGreater(ready["port"], 0)
@@ -153,7 +165,7 @@ class SidecarLifecycleTests(unittest.TestCase):
                 text=True,
             )
             try:
-                ready = _read_ready(process)
+                ready = read_sidecar_ready(process)
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{ready['port']}/api/system/shutdown",
                     data=b"{}",

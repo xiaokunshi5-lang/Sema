@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -13,6 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from app.platform_lock import exclusive_file_lock
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 FORBIDDEN_METER_KEYS = {
@@ -258,9 +259,8 @@ class SessionPersistenceManager:
         path = self._session_path(session_id)
         lock_path = self.locks_dir / f"{session_id}.lock"
         with self._thread_lock(session_id):
-            with lock_path.open("a+", encoding="utf-8") as lock_handle:
-                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
-                try:
+            with lock_path.open("a+b") as lock_handle:
+                with exclusive_file_lock(lock_handle):
                     previous = self._read_unlocked(session_id)
                     previous_timestamp = _coerce_timestamp(
                         (previous or {}).get(
@@ -277,8 +277,6 @@ class SessionPersistenceManager:
                             "clientSavedAt": previous_timestamp,
                         }
                     self._atomic_write(path, canonical)
-                finally:
-                    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
         return {
             "ok": True,
             "ignored": False,

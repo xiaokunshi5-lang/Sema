@@ -49,7 +49,7 @@ class GlossaryPriorityTests(unittest.TestCase):
             sandbox = Path(temporary)
             (sandbox / "config").mkdir()
             shutil.copyfile(ROOT / "config" / "glossary.json", sandbox / "config" / "glossary.json")
-            (sandbox / "glossary_bank").symlink_to(ROOT / "glossary_bank")
+            shutil.copytree(ROOT / "glossary_bank", sandbox / "glossary_bank")
 
             store = GlossaryStore(sandbox)
             self.assertTrue(store.wait_until_ready(5))

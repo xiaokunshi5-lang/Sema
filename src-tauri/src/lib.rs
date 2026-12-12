@@ -139,21 +139,30 @@ pub fn run() {
     let sidecar_for_setup = Arc::clone(&sidecar);
     let sidecar_for_events = Arc::clone(&sidecar);
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if should_open_settings() {
                 if let Err(error) = show_and_focus_settings_window(app) {
                     tracing::warn!("secondary launch could not show settings window: {error}");
                 }
             }
-        }))
-        .plugin(tauri_nspanel::init())
+        }));
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+
+    let app = builder
         .plugin(tauri_plugin_opener::init())
         .menu(build_app_menu)
         .on_menu_event(handle_app_menu_event)
         .manage(shared_state)
         .invoke_handler(tauri::generate_handler![
             windows::controls::app_quit,
+            windows::tray::set_brand_appearance,
+            windows::settings::settings_window_minimize,
+            windows::settings::settings_window_toggle_maximize,
+            windows::settings::settings_window_close,
+            windows::settings::settings_window_start_dragging,
             windows::controls::get_backend_endpoint,
             windows::controls::open_auxiliary_monitor_in_browser,
             windows::controls::overlay_get_state,
@@ -278,7 +287,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building HARRY Translate Mac Tauri application");
+        .expect("error while building HARRY Translate Tauri application");
 
     app.run(move |app_handle, event| match event {
         #[cfg(target_os = "macos")]

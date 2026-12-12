@@ -60,7 +60,7 @@ class GlossaryAtomicPersistTests(unittest.TestCase):
         sandbox = Path(temporary)
         (sandbox / "config").mkdir()
         shutil.copyfile(ROOT / "config" / "glossary.json", sandbox / "config" / "glossary.json")
-        (sandbox / "glossary_bank").symlink_to(ROOT / "glossary_bank")
+        shutil.copytree(ROOT / "glossary_bank", sandbox / "glossary_bank")
         (sandbox / ".env.example").write_text(
             f"DASHSCOPE_API_KEY={PLACEHOLDER}\nWORKSPACE_ID=\n",
             encoding="utf-8",

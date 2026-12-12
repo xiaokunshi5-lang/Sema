@@ -42,7 +42,7 @@ def git_diff(range_spec: str) -> str:
     result = subprocess.run(
         ["git", "diff", "--unified=0", "--no-color", range_spec],
         cwd=ROOT,
-        text=True,
+        encoding="utf-8",
         capture_output=True,
         check=False,
     )

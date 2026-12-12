@@ -1,7 +1,8 @@
 //! Native settings window lifecycle.
 //!
-//! The settings surface is a regular macOS window. It is intentionally created
-//! at runtime so `tauri.conf.json` keeps its single declared overlay window.
+//! The settings surface is created at runtime so `tauri.conf.json` keeps its
+//! single declared overlay window. macOS retains native chrome; Windows draws
+//! its titlebar in the shared React surface.
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -27,13 +28,16 @@ pub fn ensure_settings_window(app: &AppHandle) -> Result<WebviewWindow, String> 
     .min_inner_size(SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT)
     .center()
     .resizable(true)
-    .decorations(true)
+    .decorations(!cfg!(target_os = "windows"))
     .transparent(false)
     .always_on_top(false)
     .skip_taskbar(false)
     .visible(false)
     .build()
     .map_err(|error| format!("settings_window_build_failed: {error}"))?;
+
+    #[cfg(target_os = "windows")]
+    let _ = window.remove_menu();
 
     let window_for_close = window.clone();
     window.on_window_event(move |event| {
@@ -46,6 +50,43 @@ pub fn ensure_settings_window(app: &AppHandle) -> Result<WebviewWindow, String> 
     });
 
     Ok(window)
+}
+
+#[tauri::command]
+pub fn settings_window_minimize(app: AppHandle) -> Result<(), String> {
+    app.get_webview_window(SETTINGS_WINDOW_LABEL)
+        .ok_or_else(|| "settings_window_unavailable".to_string())?
+        .minimize()
+        .map_err(|error| format!("settings_window_minimize_failed: {error}"))
+}
+
+#[tauri::command]
+pub fn settings_window_toggle_maximize(app: AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window(SETTINGS_WINDOW_LABEL)
+        .ok_or_else(|| "settings_window_unavailable".to_string())?;
+    if window.is_maximized().unwrap_or(false) {
+        window.unmaximize()
+    } else {
+        window.maximize()
+    }
+    .map_err(|error| format!("settings_window_maximize_failed: {error}"))
+}
+
+#[tauri::command]
+pub fn settings_window_close(app: AppHandle) -> Result<(), String> {
+    app.get_webview_window(SETTINGS_WINDOW_LABEL)
+        .ok_or_else(|| "settings_window_unavailable".to_string())?
+        .hide()
+        .map_err(|error| format!("settings_window_close_failed: {error}"))
+}
+
+#[tauri::command]
+pub fn settings_window_start_dragging(app: AppHandle) -> Result<(), String> {
+    app.get_webview_window(SETTINGS_WINDOW_LABEL)
+        .ok_or_else(|| "settings_window_unavailable".to_string())?
+        .start_dragging()
+        .map_err(|error| format!("settings_window_drag_failed: {error}"))
 }
 
 pub fn show_and_focus_settings_window(app: &AppHandle) -> Result<(), String> {

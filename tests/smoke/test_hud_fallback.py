@@ -2,42 +2,19 @@ from __future__ import annotations
 
 import json
 import os
-import select
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 import urllib.request
 from pathlib import Path
-from typing import Any
 
 from app.config_store import ConfigStore
+from tests.sidecar_support import read_sidecar_ready, stop_sidecar
 
 ROOT = Path(__file__).resolve().parents[2]
 PLACEHOLDER = "sk-your-dashscope-api-key-here"
 LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-
-def _read_ready(process: subprocess.Popen[str]) -> dict[str, Any]:
-    assert process.stdout is not None
-    deadline = time.monotonic() + 12.0
-    while time.monotonic() < deadline:
-        readable, _, _ = select.select(
-            [process.stdout.fileno()],
-            [],
-            [],
-            max(0.0, deadline - time.monotonic()),
-        )
-        if not readable:
-            break
-        line = process.stdout.readline().strip()
-        if not line:
-            continue
-        payload = json.loads(line)
-        if payload.get("event") == "sidecar_ready":
-            return payload
-    raise AssertionError("sidecar failed to become ready")
 
 
 class HudFallbackSmokeTests(unittest.TestCase):
@@ -68,6 +45,7 @@ class HudFallbackSmokeTests(unittest.TestCase):
                         "--project-root",
                         str(root),
                         "--no-audio-capture",
+                        "--watch-stdin",
                     ],
                     cwd=ROOT,
                     env=env,
@@ -79,7 +57,7 @@ class HudFallbackSmokeTests(unittest.TestCase):
 
             proc1 = launch()
             try:
-                ready1 = _read_ready(proc1)
+                ready1 = read_sidecar_ready(proc1)
                 base_url = f"http://127.0.0.1:{ready1['port']}"
                 for route in ("/hud", "/hud?fallback=browser"):
                     with LOCAL_OPENER.open(f"{base_url}{route}", timeout=3) as resp:
@@ -110,13 +88,12 @@ class HudFallbackSmokeTests(unittest.TestCase):
                 with LOCAL_OPENER.open(req, timeout=3) as resp:
                     self.assertEqual(resp.status, 200)
             finally:
-                proc1.terminate()
-                proc1.wait(timeout=5)
+                stop_sidecar(proc1)
 
             # Restart backend and verify geometry survives in user_settings.json.
             proc2 = launch()
             try:
-                ready2 = _read_ready(proc2)
+                ready2 = read_sidecar_ready(proc2)
                 with LOCAL_OPENER.open(
                     f"http://127.0.0.1:{ready2['port']}/api/config",
                     timeout=3,
@@ -180,8 +157,7 @@ try {
                     self.assertEqual(round(data["collapsedBox"]["height"]), 54)
                     self.assertEqual(round(data["initialBox"]["width"]), 720)
             finally:
-                proc2.terminate()
-                proc2.wait(timeout=5)
+                stop_sidecar(proc2)
 
             reloaded = ConfigStore(root).load_settings()
             self.assertEqual(reloaded["hud_geometry"]["width"], 720)

@@ -135,8 +135,18 @@ jobs:
             tests/unit/test_contract_and_config.py `
             tests/unit/test_public_release_hygiene.py `
             tests/unit/test_smoke_bootstrap.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .venv-v2\Scripts\python.exe scripts/watchdog_gate.py --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .venv-v2\Scripts\python.exe scripts/release/build_windows_stage_validation.py --check
+
+      - name: Windows Python Sidecar regressions
+        run: >-
+          .venv-v2\Scripts\python.exe -m pytest -q
+          tests/unit/test_platform_lock.py
+          tests/unit/test_sidecar_lifecycle.py
+          tests/unit/test_exporter.py
+          tests/smoke/test_hud_fallback.py
 
   windows-package:
     name: Windows package check

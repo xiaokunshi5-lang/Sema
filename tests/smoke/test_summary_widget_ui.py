@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import json
 import os
-import select
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
-from typing import Any
+
+from tests.sidecar_support import read_sidecar_ready, stop_sidecar
 
 ROOT = Path(__file__).resolve().parents[2]
 PLACEHOLDER = "sk-your-dashscope-api-key-here"
@@ -45,15 +44,17 @@ class SummaryWidgetUiGateTests(unittest.TestCase):
                     "--project-root",
                     str(root),
                     "--no-audio-capture",
+                    "--watch-stdin",
                 ],
                 cwd=ROOT,
                 env=environment,
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
             )
             try:
-                ready = self._read_ready(process)
+                ready = read_sidecar_ready(process, timeout_sec=15)
                 base_url = f"http://127.0.0.1:{ready['port']}"
                 result = subprocess.run(
                     [
@@ -77,34 +78,7 @@ class SummaryWidgetUiGateTests(unittest.TestCase):
                         f"missing {viewport} screenshot",
                     )
             finally:
-                process.terminate()
-                try:
-                    process.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=3)
-
-    @staticmethod
-    def _read_ready(process: subprocess.Popen[str]) -> dict[str, Any]:
-        assert process.stdout is not None
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
-            readable, _, _ = select.select(
-                [process.stdout.fileno()],
-                [],
-                [],
-                max(0.0, deadline - time.monotonic()),
-            )
-            if not readable:
-                break
-            line = process.stdout.readline().strip()
-            if not line:
-                continue
-            candidate = json.loads(line)
-            if candidate.get("event") == "sidecar_ready":
-                return candidate
-        error = process.stderr.read() if process.poll() is not None else ""
-        raise AssertionError(f"sidecar did not become ready: {error}")
+                stop_sidecar(process)
 
 
 if __name__ == "__main__":

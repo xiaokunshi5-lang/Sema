@@ -3,14 +3,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import select
 import shutil
 import socket
 import stat
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 import urllib.request
 from dataclasses import dataclass
@@ -22,6 +20,8 @@ from websocket import create_connection
 
 from app.config_store import ConfigStore, KeyValidator
 from app.main import PortBindingError, bind_server_socket, create_app
+from tests.sidecar_support import read_sidecar_ready, stop_sidecar
+
 
 ROOT = Path(__file__).resolve().parents[2]
 PLACEHOLDER = "sk-your-dashscope-api-key-here"
@@ -301,35 +301,18 @@ class SidecarProcessTests(unittest.TestCase):
                     str(runtime_file),
                     "--project-root",
                     str(root),
+                    "--no-audio-capture",
+                    "--watch-stdin",
                 ],
                 cwd=ROOT,
                 env=environment,
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
             )
             try:
-                assert process.stdout is not None
-                ready: dict[str, Any] | None = None
-                deadline = time.monotonic() + 12
-                while time.monotonic() < deadline:
-                    readable, _, _ = select.select(
-                        [process.stdout.fileno()],
-                        [],
-                        [],
-                        max(0.0, deadline - time.monotonic()),
-                    )
-                    if not readable:
-                        break
-                    line = process.stdout.readline().strip()
-                    if not line:
-                        continue
-                    candidate = json.loads(line)
-                    if candidate.get("event") == "sidecar_ready":
-                        ready = candidate
-                        break
-                self.assertIsNotNone(ready, process.stderr.read() if process.poll() else "")
-                assert ready is not None
+                ready = read_sidecar_ready(process)
                 self.assertGreater(ready["port"], 0)
                 self.assertTrue(runtime_file.is_file())
                 self.assertEqual(runtime_file.read_text(encoding="utf-8").strip(), str(ready["port"]))
@@ -366,12 +349,7 @@ class SidecarProcessTests(unittest.TestCase):
                 finally:
                     websocket.close()
             finally:
-                process.terminate()
-                try:
-                    process.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=3)
+                stop_sidecar(process)
             self.assertFalse(runtime_file.exists())
 
 
