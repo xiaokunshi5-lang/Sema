@@ -93,6 +93,12 @@ def is_reachable_commit_token(token: str, reachable_hashes: set[str]) -> bool:
     return any(commit.startswith(token) for commit in reachable_hashes)
 
 
+def is_possible_commit_hash_token(token: str) -> bool:
+    """Avoid treating numeric lockfile sizes as short commit hashes."""
+
+    return bool(re.search(r"[a-f]", token))
+
+
 def remove_manifest_public_token(path: str, added: str) -> str:
     if path == "src-tauri/windows.manifest":
         attribute = f'publicKeyToken="{COMMON_CONTROLS_PUBLIC_KEY_TOKEN}"'
@@ -119,6 +125,10 @@ def scan(range_spec: str) -> list[str]:
         if current_file in DETECTION_PATTERN_FILES:
             continue
         for token in HEX_TOKEN.findall(remove_manifest_public_token(current_file, added)):
+            # Numeric-only values in lockfiles (for example wheel byte sizes)
+            # are not useful commit-hash candidates and create false positives.
+            if not is_possible_commit_hash_token(token):
+                continue
             if not token.strip("0"):
                 # GitHub uses an all-zero SHA in first-push event payloads.
                 continue

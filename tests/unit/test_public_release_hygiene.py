@@ -87,6 +87,8 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         extra = public_token + " extra"
         self.assertEqual(module.remove_manifest_public_token(manifest, extra), extra)
         reachable = module.reachable_commit_hashes()
+        self.assertFalse(module.is_possible_commit_hash_token("8078052"))
+        self.assertTrue(module.is_possible_commit_hash_token("bce7164"))
         self.assertTrue(module.is_reachable_commit_token(head[:12], reachable))
         self.assertFalse(
             module.is_reachable_commit_token("".join(("dead", "beef", "cafe")), reachable)
