@@ -137,7 +137,17 @@ counts at this baseline are:
 | Pre-migration snapshot | `../archives/harry-translate-workflow-pre-v2-20261213.tar.gz` relative to the worktree root |
 | Snapshot SHA-256 | `ce44c2783692c5727aac62e5bc610816f1809c1830d1d3b1e83ce12635562b87` |
 | L1 contract SHA-256 | `8061db5b9e853c02e4c9f84a506dda2d77fffdf5c2adec2aebeec08d1a570ce8` |
-| Current migration state | Package installed; final contract and baseline gates are being recorded |
+| Current migration state | `PASS`; contract, strict baseline, entry and risk-routing gates passed |
+
+| Gate | Result |
+| --- | --- |
+| `contract_check.sh --require` | `CONTRACT_STATUS=OK`, `STALE_COUNT=0` |
+| `capture_baseline.sh --strict` | `BASELINE_QUALITY=TRUSTED`; test/core/smoke/lint/bench status all `0` |
+| Full Python regression | `407 passed`, `26 skipped`, `585 subtests passed` |
+| Core regression | `120 passed`, `112 subtests passed` |
+| Smoke / lint / bench | Mock smoke PASS; lint PASS; benchmark `0.000653` |
+| New-session entry simulation | One 0-Hop block in `AGENTS.md`; `项目工作流/核心守则.md` and confirmed contract resolved from a clean environment |
+| Risk routing | Declared `R0` correctly escalated to `R2` with exit `110`; declared `R2` returned `0` |
 
 ## Current Governance Boundary
 
@@ -146,6 +156,8 @@ counts at this baseline are:
   document status metadata.
 - Step 3 installs the weed-plan-md v2 package, records the L1/L2/L3 contract,
   writes the E3 handoff card and requires both contract and baseline gates.
+- Step 3 is complete locally and awaits explicit user confirmation before
+  starting the UI rerun.
 - The old branch `ui/light-lime-only` and its uncommitted files remain untouched
   in the original worktree.
 - UI execution has not started at this boundary.
