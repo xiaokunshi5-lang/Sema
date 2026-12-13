@@ -7,9 +7,11 @@
   expectations and historical tags.
 - Windows work starts from the same source tree and follows R01-R17 in seven
   stages. Do not use archived W1-W6 plans as a roadmap.
-- A Windows candidate, mock, CI run or build is not physical Windows
-  acceptance. Do not describe Windows as released until the required Windows
-  10/11 x64 evidence and user acceptance are recorded.
+- Stage 1 candidate code is integrated on `main` by PR #10 (2026-12-12), but
+  physical Windows 10/11 verification and explicit user acceptance remain
+  pending. A Windows candidate, mock, CI run or build is not physical Windows
+  acceptance. Do not describe Windows as released until the required evidence
+  and user acceptance are recorded.
 - `main` is the integration/release branch. Stage candidates use
   `windows/stage-*`; integrate only after the current stage's evidence and
   acceptance gates.

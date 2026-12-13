@@ -1,4 +1,12 @@
-# Windows Stage 1 candidate (R01-R02)
+# Windows Stage 1 record (R01-R02)
+
+> **Current status (2026-12-13):** Stage 1 candidate code was integrated into
+> `main` by [PR #10](https://github.com/xiaokunshi5-lang/harry-translate-v2/pull/10)
+> on 2026-12-12 (`b3ec37011af83c22bb741b8cb0f153346418c12`). Recorded hosted
+> checks passed. Physical Windows 10/11 verification and explicit user
+> acceptance remain pending, so Stage 1 is not closed and Windows is not
+> released. The details below describe the integrated candidate and its
+> automated evidence; they do not substitute for the pending physical report.
 
 R01 adds an explicit-target PowerShell and CMD rollback, protected-file
 recovery and rescue branches. R02 adds the Python watchdog and reproducible
@@ -11,10 +19,10 @@ The builder requires `--source-commit` to resolve to the checked-out `HEAD`
 so a package cannot record the SHA of a different checkout.
 The builder reads payload files from the resolved Git commit and normalizes
 Windows script line endings for the verifier.
-The draft PR stage card will record the candidate, package and Windows report
-hashes, together with Windows Runner, macOS regression, independent acceptance
-and user acceptance status. Earlier evidence applies to its original source
-commit.
+The Stage 1 PR and candidate record bind the candidate source and automated
+evidence. Physical-host evidence must identify the tested artifact and its
+hash; earlier evidence applies only to its original source commit. The Stage 1
+physical report and explicit user acceptance are still pending.
 
 The scope of this stage is rollback, repository and watchdog gates, and
 Sidecar regressions. Native Windows desktop, WASAPI hardware, application ACLs

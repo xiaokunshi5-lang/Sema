@@ -12,13 +12,15 @@
 
 | Stage | Rounds | Report | State |
 | --- | --- | --- | --- |
-| 1 | R01-R02 | [Stage 1 candidate](windows/STAGE-1-R01-R02.md) | Candidate verification and acceptance in progress |
+| 1 | R01-R02 | [Stage 1 record](windows/STAGE-1-R01-R02.md) | Candidate code merged by PR #10 on 2026-12-12; physical Windows verification and user acceptance pending |
 | 2 | R03-R05 | Created at stage closeout | Not started |
 | 3 | R06-R07 | Created at stage closeout | Not started |
 | 4 | R08-R09 | Created at stage closeout | Not started |
 | 5 | R10-R12 | Created at stage closeout | Not started |
 | 6 | R13-R15 | Created at stage closeout | Not started |
 | 7 | R16-R17 | Created at stage closeout | Not started |
+
+Stage 1 implementation is present on `main` through [PR #10](https://github.com/xiaokunshi5-lang/harry-translate-v2/pull/10), merged on 2026-12-12. The recorded Frontend, Hygiene, macOS Python/Rust, Windows stage-contract and Windows package checks passed; the merge did not record physical Windows verification or user acceptance. The stage remains open until those acceptance records are added.
 
 Stage reports must distinguish implemented, automatically verified,
 physical-device verified, user accepted and deferred states. A candidate branch,
