@@ -71,10 +71,11 @@ Changing an invariant requires a new explicit decision, matching code changes,
 tests and an update to this specification. A UI-only change must not alter these
 semantics.
 
-Bilingual-mixed translation or dual windows is a future target only. It requires
-an explicit architecture decision and synchronized update to the project
-contract before implementation. Until then, the current single-window and
-single-session baseline must not be changed preemptively.
+Optional experimental Chinese-English bidirectional translation is authorized
+by ADR-028. It replaces the active upstream while preserving one overlay, one
+session and one active WebSocket; it does not change the accepted default Qwen
+behavior. Dual windows remain a future target and require a separate explicit
+architecture decision before implementation.
 
 ## 4. Configuration And State Ownership
 
