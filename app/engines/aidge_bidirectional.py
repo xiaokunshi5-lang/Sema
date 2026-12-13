@@ -336,6 +336,10 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
             except queue.Full:
                 return False
 
+    def send_audio(self, pcm_bytes: bytes) -> bool:
+        """Keep compatibility with SessionManager's provider-neutral audio API."""
+        return self.send_audio_chunk(pcm_bytes)
+
     def commit_turn(self) -> bool:
         return False
 

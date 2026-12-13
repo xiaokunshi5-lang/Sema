@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import time
 import unittest
@@ -8,6 +9,7 @@ from typing import Any
 from app.engines.aidge_bidirectional import AidgeBidirectionalAdapter
 from app.config_store import ConfigStore, DEFAULT_SETTINGS
 from app.engines.base import EngineState
+from app.session_manager import SessionManager
 
 
 class FakeSocket:
@@ -143,6 +145,52 @@ class AidgeBidirectionalTests(unittest.TestCase):
         self.assertEqual(sum(frame["type"] == "SessionUpdate" for frame in sockets[0].frames), 1)
         self.assertIn("SessionFinish", [frame["type"] for frame in sockets[0].frames])
         self.assertEqual(engine.current_state, EngineState.CLOSED)
+
+    def test_session_manager_routes_audio_to_bidirectional_engine(self) -> None:
+        sockets: list[FakeSocket] = []
+
+        def connector(handler: Any) -> FakeSocket:
+            socket = FakeSocket()
+            sockets.append(socket)
+            handler.events.put({"type": "SessionCreated"})
+            handler.events.put({"type": "SessionUpdated"})
+            return socket
+
+        engine = AidgeBidirectionalAdapter(
+            access_key_id="x",
+            access_key_secret="y",
+            event_callback=lambda _event: None,
+            connector=connector,
+        )
+        manager = SessionManager(needs_setup=lambda: False)
+        manager.add_client("main", object())
+        manager.register_engine("main", engine)
+        try:
+            self.assertTrue(engine.connect())
+            deadline = time.monotonic() + 2
+            while engine.current_state != EngineState.READY and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(engine.current_state, EngineState.READY)
+
+            frame = b"\x01\x00" * 160
+            self.assertTrue(manager.route_audio_frame("main", frame))
+            deadline = time.monotonic() + 1
+            while not any(
+                item["type"] == "InputAudioBufferAppend"
+                for item in sockets[0].frames
+            ) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            append = next(
+                item
+                for item in sockets[0].frames
+                if item["type"] == "InputAudioBufferAppend"
+            )
+            self.assertEqual(
+                append["audio"],
+                base64.b64encode(frame).decode("ascii"),
+            )
+        finally:
+            engine.close()
 
 
 if __name__ == "__main__":
