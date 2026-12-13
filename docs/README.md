@@ -26,6 +26,7 @@
 - [workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md](./workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)：
   Windows 分阶段真机验证、验证包、CASE 分级、对话协作和上传节奏。
 - [releases/README.md](./releases/README.md)：Windows R01-R17 阶段报告索引。
+- `releases/archive/windows-w1-w6/`：W1-W6 历史材料归档，仅供历史查询；当前执行主线为 R01-R17。
 - [releases/DUAL_PLATFORM_v2.0.md](./releases/DUAL_PLATFORM_v2.0.md)：历史发布
   草案，非执行依据；最终发布说明在阶段七完成后重建。
 - [../SECURITY.md](../SECURITY.md)：安全与敏感信息处理。
