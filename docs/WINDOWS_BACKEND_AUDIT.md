@@ -1,3 +1,14 @@
+<!-- HT-DOC-METADATA START -->
+> **文档元数据**
+>
+> - 编号：`HT-DOC-20261213-083`
+> - 状态：`已旧`
+> - 修改日期：`2026-12-13`
+> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 关系：被 `docs/BASELINE_INDEX.md` 与 `docs/releases/README.md` 的当前状态口径取代；仅保留历史审计
+> - 主题：Windows 后端现状与修复基线
+<!-- HT-DOC-METADATA END -->
+
 # Windows 后端现状与修复基线
 
 - 日期：2026-12-05

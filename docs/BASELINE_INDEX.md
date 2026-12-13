@@ -1,0 +1,134 @@
+<!-- HT-DOC-METADATA START -->
+> **文档元数据**
+>
+> - 编号：`HT-DOC-20261213-073`
+> - 状态：`现行`
+> - 修改日期：`2026-12-13`
+> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
+> - 主题：HARRY Translate V2 Baseline Index
+<!-- HT-DOC-METADATA END -->
+
+# HARRY Translate V2 Baseline Index
+
+This is the single documentation entry for the current repository baseline. Start
+here, then read only the active documents relevant to the task. Open superseded
+or historical material only when provenance is required.
+
+## Baseline
+
+| Field | Value |
+| --- | --- |
+| Repository | `xiaokunshi5-lang/harry-translate-v2` |
+| Integration/release branch | `main` |
+| Baseline source commit | `cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7` |
+| Baseline commit subject | `docs: reconcile Stage 1 acceptance status (#12)` |
+| Documentation governance date | 2026-12-13 |
+| Governance branch | Local `docs/baseline-governance` candidate; not pushed or merged |
+
+The baseline commit is the source revision used to audit the documents and code.
+It is not a release tag and does not close any Windows stage.
+
+## Current Project State
+
+| Area | State at the baseline |
+| --- | --- |
+| macOS | Accepted release `v2.0-r18.1-ready`, application version `0.2.1` |
+| Windows source | R01-R17 only, grouped into seven stages; Stage 1 candidate code is present on `main` through PR #10 |
+| Windows Stage 1 acceptance | Hosted checks recorded; Windows 10/11 x64 physical verification and explicit user acceptance remain pending |
+| Windows Stage 2 | Not started |
+| Final dual-platform release | Not created; requires all seven stages, Windows device evidence, documentation parity and explicit user acceptance |
+| Deferred capabilities | User-facing MD/SRT/JSON export; native single-application process loopback; Developer ID notarization and Authenticode verification |
+
+Code presence, a CI pass, a candidate package or a mock result must not be
+described as Windows delivery. See [MULTIPLATFORM_RELEASE.md](MULTIPLATFORM_RELEASE.md)
+and [releases/README.md](releases/README.md) for the stage and release rules.
+
+## Reading Rules
+
+1. Read this index first.
+2. For project invariants and accepted scope, read `AGENTS.md` and
+   `.agents/PROJECT_CONTRACT.md`.
+3. Read only the ADRs relevant to the change.
+4. For Windows stages, read the current R01-R17 round and
+   [WINDOWS_STAGE_VALIDATION_WORKFLOW.md](workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md).
+5. Use [CROSS_PLATFORM_CONSISTENCY.md](CROSS_PLATFORM_CONSISTENCY.md) for the
+   code-derived cross-platform contract.
+6. Read documents marked `已旧` or `历史归档` only for provenance, migration or
+   acceptance history. They are never active instructions.
+7. If an active document conflicts with code or with another active hard rule,
+   stop and resolve the conflict in the index before implementation.
+
+## Current Repository Documents
+
+| Document | Purpose |
+| --- | --- |
+| [README.md](README.md) | Repository documentation map |
+| [MULTIPLATFORM_RELEASE.md](MULTIPLATFORM_RELEASE.md) | Stage and release policy |
+| [REPOSITORY_GOVERNANCE.md](REPOSITORY_GOVERNANCE.md) | Repository map, naming and cleanup debt |
+| [CROSS_PLATFORM_CONSISTENCY.md](CROSS_PLATFORM_CONSISTENCY.md) | Code-derived platform and UI consistency rules |
+| [releases/README.md](releases/README.md) | Current release and stage state |
+| [releases/windows/STAGE-1-R01-R02.md](releases/windows/STAGE-1-R01-R02.md) | Stage 1 candidate record and pending acceptance boundary |
+| [WINDOWS_INSTALLER.md](WINDOWS_INSTALLER.md) | Implemented Windows installer contract |
+| [workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md](workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md) | Windows stage candidate and verifier workflow |
+| [DOCUMENT_INVENTORY.md](DOCUMENT_INVENTORY.md) | Complete MD inventory, dates, status and code relationship |
+
+Root project entry points remain `README.md`, `CONTRIBUTING.md`,
+`TECHNICAL_ARCHITECTURE.md`, `AGENTS.md` and `.agents/PROJECT_CONTRACT.md`.
+
+## Current Plan Documents
+
+The external plan root is recorded as `HARRY Translate-V2计划文档/`. Active
+planning material is:
+
+- `计划文档-基线与工作流先行-Codex执行.md`: current documentation/workflow
+  sequence and stage gates.
+- `计划文档-UI只留浅色青柠-Codex执行.md`: authorized UI specification for the
+  later UI rerun. It is not executed by the documentation baseline step.
+- `AI可执行阶段化总计划书_1至17轮全量整合版.md`: integrated R01-R17 roadmap.
+- `02_分轮任务执行书/第一轮计划文档.md` through `第十七轮计划文档.md`:
+  supporting round execution documents.
+- `01_总纲与双系统改进计划/Windows版专门改进计划文档.md`: Windows technical
+  difference reference only, never a second roadmap.
+- `基线索引入口.md`: pointer back to this repository index.
+
+The integrated plan and individual round documents may contain planning
+language written before Stage 1 was integrated. In case of disagreement, current
+repository state is controlled by `AGENTS.md`, the project contract, accepted
+ADRs and current release records in this repository.
+
+## Metadata And Archival Rules
+
+Every inventoried Markdown document has a metadata block with:
+
+- ID: `HT-DOC-YYYYMMDD-NNN`
+- Status: `现行`, `已旧` or `历史归档`
+- Modification date
+- Baseline source commit
+- Replacement/supersession relationship
+- Topic
+
+Creating a metadata block is not permission to rewrite historical prose.
+Superseded documents retain their original body and receive only the marked
+metadata preamble. Current documents must be revised when the code-derived
+contract changes.
+
+`docs/DOCUMENT_INVENTORY.md` is the complete audit table. The current-document
+counts at this baseline are:
+
+| Status | Count |
+| --- | ---: |
+| `现行` | 32 |
+| `已旧` | 37 |
+| `历史归档` | 34 |
+| Total | 103 |
+
+## Current Governance Boundary
+
+- Step 1 baseline audit is complete.
+- Step 2 establishes this index, the code-derived consistency specification and
+  document status metadata.
+- The old branch `ui/light-lime-only` and its uncommitted files remain untouched
+  in the original worktree.
+- Workflow v2 migration and UI execution have not started at this boundary.
+- Do not use old W1-W6 material as a roadmap, branch, tag or acceptance source.

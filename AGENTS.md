@@ -47,6 +47,8 @@
 
 ## Entry Points
 
+- Documentation baseline: `docs/BASELINE_INDEX.md` is the first-read document
+  index and current-status entry; read only active documents for normal work.
 - Product and release status: `README.md`, `docs/releases/README.md`.
 - Development and PR checks: `CONTRIBUTING.md`.
 - Documentation map: `docs/README.md`.
