@@ -6,6 +6,9 @@ confirmed_by: "user"
 project_name: "HARRY Translate V2"
 last_audit_commit: "cc0f005d27c9bcd6bc3ef68b4651dd1e1c94ca1d"
 last_audit_date: "2026-12-13"
+perf_critical: true
+audio_sensitive: true
+ui_contract_enabled: true
 ---
 
 # 项目专属契约（PROJECT_CONTRACT）
@@ -56,6 +59,17 @@ last_audit_date: "2026-12-13"
 | L3-01 | L3 | ai | `app/session_manager.py` | UNVERIFIED | `双语混合翻译或双窗口的具体会话复用方式尚未决策，不能据此改写当前单会话代码。` |
 | L3-02 | L3 | ai | `src-tauri/src/windows/` | UNVERIFIED | `Windows Stage 2 之后可能需要进一步收口平台窗口适配层，但当前不得预设新接口或迁移共享模块。` |
 | L3-03 | L3 | ai | `docs/releases/archive/windows-w1-w6/` | UNVERIFIED | `旧 W1-W6 文档可能保留少量平台技术线索，但任何线索都需在当前代码与真机验证后升入 L2。` |
+
+## 兼容基线索引
+
+以下条目只把仓库既有测试要求的已确认基线用语保留在当前契约中，不新增或
+改变 L1 语义：
+
+- 质量顺序：P1 稳定性、可复现与数据安全 > P2 极速低延迟 > P3 Mac 悬浮体验与语义精修。
+- 目标基线：Apple Silicon、macOS 13，R01-R17 按七阶段逐轮建设。
+- 精选词库与线预算：R09.5、250 词、默认 4096 B、硬上限 6144 B。
+- 协议与生命周期：MAX_OVERLAY_WINDOWS=1、qwen3.8* 禁顶层 turn_detection、session.finish、source_font_size。
+- 桌面与交互：Tauri v2、Mimi 14 项、QuickTermBar、零 Token 计量。
 
 ## 确认边界
 
