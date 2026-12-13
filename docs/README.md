@@ -1,4 +1,26 @@
+<!-- HT-DOC-METADATA START -->
+> **文档元数据**
+>
+> - 编号：`HT-DOC-20261213-078`
+> - 状态：`现行`
+> - 修改日期：`2026-12-13`
+> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
+> - 主题：Documentation Index
+<!-- HT-DOC-METADATA END -->
+
 # Documentation Index
+
+## Start Here
+
+- [BASELINE_INDEX.md](BASELINE_INDEX.md): the single documentation entry,
+  current baseline commit, project progress and reading rules.
+- [DOCUMENT_INVENTORY.md](DOCUMENT_INVENTORY.md): complete document status and
+  code-relationship inventory.
+- [DOCUMENT_NUMBERING_POLICY.md](DOCUMENT_NUMBERING_POLICY.md): new
+  `HT-YYYY.MM.DD-NNN` identifiers, metadata fields and legacy compatibility.
+- [CROSS_PLATFORM_CONSISTENCY.md](CROSS_PLATFORM_CONSISTENCY.md): code-derived
+  architecture, invariants and platform consistency contract.
 
 ## Project
 
@@ -9,7 +31,8 @@
   product invariants and platform scope.
 - [../TECHNICAL_ARCHITECTURE.md](../TECHNICAL_ARCHITECTURE.md): architecture,
   lifecycle, code map and protected assets.
-- [workflows/README.md](workflows/README.md): optional project workflow tools.
+- [../项目工作流/README.md](../项目工作流/README.md): authoritative weed-plan-md
+  v2 workflow package and 0-Hop entry.
 
 ## Use And Support
 
@@ -35,6 +58,8 @@
   evidence and limits.
 - [fixes/ISSUE-OVERLAY-RESIZE.md](fixes/ISSUE-OVERLAY-RESIZE.md): accepted
   native overlay resizing repair.
+- [workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md](workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md):
+  current Windows stage-candidate validation workflow.
 - [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md): third-party sources
   and licenses.
 

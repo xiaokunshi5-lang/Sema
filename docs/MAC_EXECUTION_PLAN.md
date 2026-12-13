@@ -1,3 +1,14 @@
+<!-- HT-DOC-METADATA START -->
+> **文档元数据**
+>
+> - 编号：`HT-DOC-20261213-076`
+> - 状态：`历史归档`
+> - 修改日期：`2026-12-13`
+> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 关系：历史 Mac 验收证据；当前状态以 `docs/BASELINE_INDEX.md` 为准
+> - 主题：HARRY Translate V2 Mac 实施边界
+<!-- HT-DOC-METADATA END -->
+
 # HARRY Translate V2 Mac 实施边界
 
 ## 目标

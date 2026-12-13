@@ -1,3 +1,14 @@
+<!-- HT-DOC-METADATA START -->
+> **文档元数据**
+>
+> - 编号：`HT-DOC-20261213-088`
+> - 状态：`历史归档`
+> - 修改日期：`2026-12-13`
+> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 关系：历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明
+> - 主题：HARRY Translate V2 双平台发布（`v2.0-dual-platform-ready`）
+<!-- HT-DOC-METADATA END -->
+
 # HARRY Translate V2 双平台发布（`v2.0-dual-platform-ready`）
 
 > 状态：待 W1–W6 完成并验收后发布

@@ -36,7 +36,10 @@
 
 ## Protected Product Behavior
 
-- One overlay window, one main session and one active upstream Qwen WebSocket.
+- The current accepted baseline has one overlay window, one main session and one
+  active translation WebSocket. Moving to bilingual-mixed translation or dual
+  windows requires an explicit decision and synchronized contract update; do
+  not change the current single-window/session architecture preemptively.
 - Keep the 50 ms audio frame and bounded-queue behavior.
 - Do not add Token, `usage`, billing or cost fields to product data/events.
 - Do not add automatic subtitle red-highlighting, exception badges or UI sound.
@@ -47,6 +50,8 @@
 
 ## Entry Points
 
+- Documentation baseline: `docs/BASELINE_INDEX.md` is the first-read document
+  index and current-status entry; read only active documents for normal work.
 - Product and release status: `README.md`, `docs/releases/README.md`.
 - Development and PR checks: `CONTRIBUTING.md`.
 - Documentation map: `docs/README.md`.
@@ -55,3 +60,10 @@
   relevant files in `.agents/decisions/`.
 
 The active documents above take precedence over files under `docs/releases/archive/`.
+
+
+<!-- BEGIN CODEX PROJECT WORKFLOW -->
+## 本项目工作流
+
+接到或继续本项目任务时，先实际打开项目根目录下的 `项目工作流/核心守则.md`，按它的风险×工作量分级与 1-Hop 路由选择手册、机械门禁与任务交接。以当前项目的真实代码与 L1 契约为准。
+<!-- END CODEX PROJECT WORKFLOW -->

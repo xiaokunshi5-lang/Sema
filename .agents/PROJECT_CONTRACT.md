@@ -1,191 +1,84 @@
 ---
-schema_version: 1
-contract_version: 0.6.0
+contract_version: 2.0
 contract_status: CONFIRMED
-project_name: "HARRY Translate V2"
-initialized_at: "2026-11-22"
-confirmed_at: "2026-11-22"
+confirmed_at: "2026-12-13"
 confirmed_by: "user"
-last_amended_at: "2026-12-04"
-project_first_principle: "在同一源码仓内保留已验收 Apple Silicon Mac 基线，并按 R01-R17 七阶段从零建设 Windows 对等客户端"
-quality_priority_1: "跨机可复现、开箱即用与稳定性"
-quality_priority_2: "极速低延迟出字"
-quality_priority_3: "Mac 单窗双语体验与 Windows UI、功能、交互和用户体感对等"
+project_name: "HARRY Translate V2"
+last_audit_commit: "cc0f005d27c9bcd6bc3ef68b4651dd1e1c94ca1d"
+last_audit_date: "2026-12-13"
 perf_critical: true
 audio_sensitive: true
 ui_contract_enabled: true
 ---
 
-# 项目专属契约 (PROJECT_CONTRACT)
+# 项目专属契约（PROJECT_CONTRACT）
 
-> 本契约保留此前确认的产品不变量与 macOS 验收证据，并纳入 2026-12-04 确认的单仓双平台方向。Windows 只按 R01-R17 七阶段建设；用户最新明确指令优先于本契约的旧措辞和流程建议。
+> **状态**：v2 迁移契约，L1 已由用户在 2026-12-13 明确确认并锁定。
+> **来源**：仓库既有已确认方向、当前代码实测，以及用户本次对单窗约束的修订。
 
-## 0. 事实、推断与确认
+## L1. 用户规范约束（强门禁，未获用户决定不得突破）
 
-| 编号 | 内容 | 来源 | 状态 | 确认人 / 日期 |
-| :--- | :--- | :--- | :--- | :--- |
-| F-01 | 质量排序严格为 `P1 稳定性与可复现 > P2 极速低延迟 > P3 Mac 悬浮体验与语义精修` | 用户批准计划、`ADR-006` | `[已确认]` | 用户 / 2026-11-22 |
-| F-02 | 唯一实现目录是本项目仓库根目录；外部计划目录只读，不新建桌面 V2 仓库 | 用户本次指令 | `[已确认]` | 用户 / 2026-11-22 |
-| F-03 | 已验收基线为 Apple Silicon macOS 13+；Windows 从同一源码树开始建设，不得破坏 Mac 已验收行为 | 用户最新方向、ADR-024 | `[已确认]` | 用户 / 2026-12-04 |
-| F-04 | Windows 只按 R01-R17 七阶段顺序推进；阶段候选、CI 和真机验收状态分别记录，不把自动化结果夸大为交付 | 用户最新方向、ADR-024/025/027 | `[已确认]` | 用户 / 2026-12-04 |
-| F-05 | V1 当前使用 `CHUNK_SIZE=3200`、PyAudio、串行广播、Token/`usage` 统计和 `fetchStats()` 轮询 | `server.py`、`index.html` 静态审计 | `[已验证]` | — |
-| F-06 | 常驻词库收敛为 `00_base_emergency` 与 `01_curated_everyday` 两包共 250 词；`glossary.json` 只保留用户自定义词 | 用户批准计划、`ADR-008` | `[已确认]` | 用户 / 2026-11-23 |
-| F-07 | 字幕画面禁止任何自动标红、下划线或异常徽章；旁路未译词只可触发后台静默加急 | 用户批准计划、`ADR-003` | `[已确认]` | 用户 / 2026-11-22 |
-| F-08 | `hayamimi` 许可元数据不明确，不复制其源码 | 用户批准计划、许可审计 | `[已确认]` | 用户 / 2026-11-22 |
-| F-09 | `REV-01` 至 `REV-06` 在对应轮次开工前按门禁核验并写入 `.agents/decisions/` | 用户批准计划、`D6` | `[已确认]` | 用户 / 2026-11-22 |
-| F-10 | 任意时刻只允许一个主翻译窗与一条活跃上游 Qwen WebSocket；旧 `/en`、`/zh` 仅单路兼容 | 用户批准 R09.5、`ADR-008` | `[已确认]` | 用户 / 2026-11-23 |
-| F-11 | 上游关闭前发送 `session.finish` 并最多排空 `250ms`；单窗消费 `source_font_size`、`target_font_size`、`subtitle_emphasis`、`bilingual_layout_order` | 用户批准 R09.5、`ADR-008` | `[已确认]` | 用户 / 2026-11-23 |
-| F-12 | Phase 4（R10-R12）已完成；R12 由用户确认验收成功，阶段基线为 `a8f514f` 与 `v2.0-p4-stable` | 用户确认、`ADR-009` | `[已确认]` | 用户 / 2026-11-23 |
-| F-13 | 原生浮窗零按钮/零链接；沉浸与锁定穿透只通过 `harry-tray` 或独立浏览器配置页恢复 | 用户批准 R10.5、`ADR-009` | `[已确认]` | 用户 / 2026-11-23 |
-| F-14 | 系统音源先探测回环设备；缺失时返回 `loopback_missing` 并回退麦克风，不宣称已完成原生 Process Tap | 用户批准 R11、`ADR-006`、`ADR-009` | `[已确认]` | 用户 / 2026-11-23 |
-| F-15 | Phase 5（R13-R15）已完成并验收；R15 自动门禁全绿后进入阶段收官，阶段代码基线为 `b1215d9` | 用户验收与收官指令、`ADR-010`、`ADR-011`、`ADR-013` | `[已确认]` | 用户 / 2026-11-23 |
-| F-16 | Phase 5 保留唯一主字幕会话；静默纠错与默认关闭总结只能走有界异步旁路，禁止新增第二字幕/上游 WebSocket | 用户批准 Phase 5、`ADR-011`、`ADR-013` | `[已确认]` | 用户 / 2026-11-23 |
-| F-17 | 阶段验收后的 R15.5/R15.5S 已由用户验收；`fix-attempt/R155S/2`（`a77c38e`）为最终候选，收口标签为 `checkpoint-r155s-ok` 与 `post-fix-R155S`，不移动 `v2.0-p5-stable` | 用户最终验收、`ADR-014`、`ADR-015` | `[已确认]` | 用户 / 2026-11-23 |
-| F-18 | R16 已完成自动与人工收口，标签为 `checkpoint-r16-ok` / `7583c4d`。MD/SRT/JSON 用户侧下载/打开尚未开放，用户决定暂不修复并作为已知待办保留 | 用户验收反馈、`ADR-017`、阶段 6 handoff | `[已确认]` | 用户 / 2026-11-24 |
-| F-19 | R17 已由用户授权并完成 AC-19/AC-20 终审压测、合规审计、全量回归和本地出厂构建。长会话压测发现并修复清洗器无界段落状态；`ADR-018` 记录语义差分与有界状态决策 | 用户执行授权、`ADR-018`、`docs/RELEASE_REPORT_v2.0.md` | `[已确认]` | 用户 / 2026-11-24 |
-| F-20 | R18-01 至 R18-04 已全部由用户人工验收通过。收口标签为 `checkpoint-r18-01-ok`、`checkpoint-r18-02-ok`、`checkpoint-r18-03-ok`、`checkpoint-r18-04-ok` 和 `post-fix-R18`；候选提交为 `47c3480`。公开发布使用新标签 `v2.0-r18-ready`，不移动 `v2.0-mac-ready` | 用户全项验收、`ADR-019` 至 `ADR-022`、`docs/RELEASE_REPORT_R18.md` | `[已确认]` | 用户 / 2026-11-24 |
-| F-21 | R18.1 修复原生悬浮窗在历史 collapsed 配置下无法调整大小的问题，应用内部版本升为 `0.2.1`，当前公开发布标签为 `v2.0-r18.1-ready`；正式安装包必须与源码 release 同步 | 用户修复与公开同步指令、`ADR-023`、`docs/RELEASE_REPORT_R18.1.md` | `[已确认]` | 用户 / 2026-12-01 |
-| F-22 | 项目以单一仓库维护 macOS 与 Windows；Windows 只按 R01-R17 七阶段执行，旧 W1-W6 文件仅保留历史；用户已授权规范化仓库协作和发布文档 | 用户明确指令、当前项目入口 | `[已确认]` | 用户 / 2026-12-04 |
-
-## 1. 第一要义、成功与失败
-
-- **第一要义**：在同一源码仓内维护稳定、可复现的实时同传产品；保留已验收 Mac 基线，并按 R01-R17 建设 Windows 对等客户端。
-- **核心用户 / 场景**：会议、视频和演讲场景中的用户需要低延迟双语字幕、可恢复的本地配置、兼容目标平台的音频采集和清晰故障状态。
-- **成功标准**：核心实时链路稳定且有界；250 条精选词、线载荷 `<= 6KB`、单主会话不变量保持；Mac 已验收行为不回退；Windows 以目标系统真机证据完成适配和用户验收。
-- **非目标**：不为短期整洁大规模搬动平台代码或改变已验收 Mac 安装身份；不实现 Token、`usage`、费用统计业务事件；不在字幕画面做自动标红；不复制 AGPL-3.0 或 `hayamimi` 源码。
-- **反目标**：关窗后仍向上游推流；密钥进入 Git、日志或前端存储；字幕标红；测试被跳过或伪造；热词方向反转；配置损坏；用 Mock 结果冒充真实 API 或真机结论。
-
-### CANONICAL SPEC v2.1 核心决议
-
-| 编号 | 决策 | 本项目落地边界 |
-| :--- | :--- | :--- |
-| `ADR-001` | 原地演进与稳定基线保护 | 不新建重复仓库；Mac 已验收行为和用户数据升级路径需受保护 |
-| `ADR-002-v2.2` | 单窗双语同屏与显示主次 | `MAX_OVERLAY_WINDOWS=1`；独立原/译字号、主次权重与上下顺序 |
-| `ADR-003` | 快捷临时词与会话注入 | 浮窗和控台可快速注入，字幕画面零标红、零异常徽章 |
-| `ADR-004` | Tauri v2 + React/Mimi + Python FastAPI Sidecar | 当前 Mac 发布目标为 arm64 `.dmg`；Mimi 固定 `bce7164`；不复制 `hayamimi` |
-| `ADR-005-v2.2` | Mac 单平台优先与 Mimi 沉浸/穿透 | R10-R12 原生单窗、跨 Space 与可恢复点击穿透已落地并通过 Phase 4 验收 |
-| `ADR-006-v2.2` | 精选热词与零 Token 计量 | 250 词、4KB 默认线预算、零 `<audio>`、零字幕标红 |
-| `ADR-012` | Qwen 3.8 抗断连与线预算治理 | 禁发 `qwen3.8` 顶层 `turn_detection`；`<400>` 降级；`1007/429` 退避；10s 健康复位 |
-
-## 2. 有顺序的质量优先级
-
-1. **P1 稳定性、可复现与数据安全**：任何轮次和阶段都必须保留 V1 可回退路径；无连接零推流；TLS 校验完整；密钥仅在本机 `.env` 且权限 `0600`；配置、热词、导出原子写盘。验证命令为全量测试、可靠基线和对应真机步骤，P1 失败即阻断。
-2. **P2 极速低延迟**：目标音频切片 50ms，单一主会话常态端到端低于 380ms；`qwen3.8*` 不发送 240ms 顶层 `turn_detection`。`bench_latency.py` 报告 P99，相对基线劣化超过 3% 即阻断。
-3. **P3 Mac 悬浮体验与语义精修**：Mimi 14 项、系统声音、Echo 滚动与清洗、静默纠错、默认关闭总结。P3 不得为视觉或语义效果阻塞主链、产生标红或增加空转请求。
-
-**冲突裁决铁律**：严格执行 `P1 > P2 > P3`。`audio_sensitive=true` 是阻断级约束；所有 UI 禁止按键音、提示音和 `AudioContext` 发声节点。
-
-## 3. 核心链路与必须保持的行为
-
-| 编号 | 核心链路 / 场景 | 入口与关键文件 | 必须保持的行为 | 允许的退化 | 验证命令或测试 |
+| id | authority | source | anchor | last_verified | statement |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| C-01 | V1 基线启动、配置与回滚 | `启动同传系统.command`, `start.sh`, `server.py`, `.env`, `scripts/rollback.sh` | `.env` 不展示、不提交；旧入口在 R07 前可运行；回滚先创建 rescue 分支并保护本地资产 | 缺有效 Key 时停止云端连接并提示配置 | `tests/unit/test_smoke_bootstrap.py`, `tests/unit/test_rollback_scripts.py` |
-| C-02 | 零编译音频、零连接停推与并发广播 | `app/audio/pipeline.py`, `app/session_manager.py`, `app/engines/qwen_realtime.py` | 800 样本/50ms 切片；有界队列；零活跃窗口不推流；慢端不阻塞正常端 | 音频设备缺失时返回结构化错误并保持服务可启动 | `tests/core_regression/test_main_fastpath.py` |
-| C-03 | 250 条精选词、线预算与 QuickTermBar | `app/glossary/store.py`, `app/glossary/engine.py`, `frontend/src/components/glossary/QuickTermBar.tsx` | 同步装载；P0/P1/P2 排序；UTF-8 默认 4KB、硬上限 6KB；快捷会话词不标红 | 热词关闭或 `<400>` 时退化为无热词极简握手 | `tests/core_regression/test_glossary_priority.py`, `tests/core_regression/test_qwen_adapter.py` |
-| C-04 | 零侵入旁路与默认关总结 | `app/bypass/patch_worker.py`, `app/bypass/summary_worker.py` | 主链只同步入有界队列；纠错使用 `source_hash` 乐观锁；`summary_enabled=false` 时 0 请求、0 线程、0 DOM、0 总结窗口 | 纠错失败保留原文；总结失败降级 `rules_fallback` | `tests/core_regression/test_bypass_isolation.py`, `tests/core_regression/test_summary_isolation.py` |
-| C-05 | Web 单窗双语与显示层级 | `frontend/src/screens/MonitorScreens.tsx`, `SubtitlePanel.tsx`, `PreviewStage.tsx` | 仅一个 `ChannelSocket`；原/译独立字号；主次仅字重/透明度；零标红 | 原生壳异常时回退 `/hud?fallback=browser`，但不得建立第二上游 | `tests/unit/test_frontend_structure.py`, `tests/smoke/settings_ui_gate.py` |
-| C-06 | Mac 原生单悬浮窗、托盘逃生与 Sidecar 生命周期 | `src-tauri/src/windows/overlay.rs`, `tray.rs`, `src-tauri/src/sidecar.rs`, `frontend/src/windows/overlay/OverlayWindow.tsx` | `MAX_OVERLAY_WINDOWS=1`；原生零按钮/零链接；穿透公式 `immersive || (locked && click_through)`；退出回收 Sidecar | 无回环设备时系统音源回退麦克风；无 Tauri 时回退浏览器 HUD | `tests/unit/test_desktop_panel.py`, `tests/unit/test_repro_r105_pure_overlay.py`, `cargo test --offline --manifest-path src-tauri/Cargo.toml` |
-| C-07 | 快速切语、健康探测与防串句 | `app/engines/qwen_realtime.py`, `app/session_manager.py`, `frontend/src/lib/subtitles/languagePurity.ts`, `LanguageStatusCapsule.tsx` | PING/PONG 10s/4s；READY 连续健康 10s 才复位退避；`session.finish <=250ms`；`session_reset` 清残句；Web 显示真实健康态 | `<400>` 时无热词降级；系统音源缺失只停 system 通道 | `tests/core_regression/test_single_window_stability.py`, `frontend/src/lib/subtitles/languagePurity.test.ts` |
-| C-08 | R16 物理麦克风 AGC、Qwen 3.8 安全 commit 与单会话导出基础 | `app/audio/pipeline.py`, `app/engines/qwen_realtime.py`, `app/transcript_exporter.py`, `app/main.py` | AGC 只处理物理麦克风；系统流直通；commit 与 append 共用有界队列；`qwen3.8*` 零顶层 `turn_detection`；内部原子保存/格式化保持零 Token/usage/费用 | 缺回环设备仍回退麦克风；MD/SRT/JSON 用户侧下载/打开暂不开放，不得宣称为已完成用户能力 | `tests/core_regression/test_dual_audio_dsp.py`, `tests/unit/test_exporter.py`, `tests/unit/test_package_smoke.py` |
-| C-09 | R17 长会话清洗、1000 卡片、WS 与出厂门禁 | `app/transcript_cleaner.py`, `tests/bench/test_soak_benchmark.py`, `frontend/src/windows/overlay/timeline/TimelineSoak.test.tsx` | 只保留当前段落有界窗口和单调段落号；卡片硬上限 1000；后/前 100 句耗时比 `<=1.2`；250 词冷启动 `<5ms`；单窗与 250ms 收尾不退化 | 不缩小句子数、不放宽 1.2x/5ms/250ms/3% 阈值；真实设备与联网边界仍单列 | `tests/bench/test_soak_benchmark.py`, `frontend/src/windows/overlay/timeline/TimelineSoak.test.tsx` |
-| C-10 | R18 安静启动、权威实时翻译滑钮与原生窗口生命周期 | `src-tauri/src/windows/settings.rs`, `src-tauri/src/windows/tray.rs`, `app/main.py`, `frontend/src/screens/SettingsView.tsx` | 冷启动只显示原生 `settings` 窗口且 `overlay` 隐藏；顶栏只有一个由后端真实状态驱动的实时翻译滑钮；Dock、Finder、菜单和 `Cmd+,` 统一恢复设置窗；显式退出回收 Sidecar 与音频；`/ws/config` 仍为被动通道 | 无 API Key 时滑钮禁用并说明原因；关闭设置窗只隐藏，不停止当前翻译；辅助大屏只打开外部浏览器 | `tests/unit/test_repro_r18_01_quiet_launch_and_stop.py`, `tests/unit/test_repro_r18_02_realtime_switch.py`, `tests/unit/test_repro_r18_03_native_settings_lifecycle.py` |
+| L1-01 | L1 | user | - | cc0f005, 2026-12-13 | `在同一源码树中维护可复现的实时同传产品；保留已验收的 Apple Silicon macOS 基线与历史发布证据，并按 R01-R17 七阶段建设 Windows 对等客户端。` |
+| L1-02 | L1 | user | - | cc0f005, 2026-12-13 | `质量优先级固定为 P1 稳定性、可复现与数据安全 > P2 极速低延迟 > P3 悬浮显示与语义体验；冲突时低级优先项不得损害高级优先项。Windows 应保持已验收 macOS 的信息架构、交互、状态语义、文案与用户体感对等，仅允许文档化 OS 差异。` |
+| L1-03 | L1 | user | - | cc0f005, 2026-12-13 | `当前已验收基线为单 overlay、单主会话、单条活跃翻译 WebSocket；下一阶段目标是双语混合翻译或双窗口，该演进须经明确决策并同步更新本契约后方可实施，未决策前不得擅自改动单窗口/单会话架构。` |
+| L1-04 | L1 | user | - | cc0f005, 2026-12-13 | `音频主链保持 16 kHz、每帧 800 样本/50 ms、有界队列且慢端不得阻塞采集；无有效客户端、密钥、引擎就绪或会话门闸时必须停止推流与上游空转。` |
+| L1-05 | L1 | user | - | cc0f005, 2026-12-13 | `产品数据、事件和导出不得包含 Token、usage、计费或费用字段；字幕画面不得自动标红、加异常徽章或播放 UI 音效；不得恢复 useSubtitleTail。` |
+| L1-06 | L1 | user | - | cc0f005, 2026-12-13 | `不得读取、打印、复制或提交 .env、密钥、用户配置、日志和本地导出；真实 Qwen 连接必须是可选的运行时集成，Mock 与本地工程验证不得依赖仓库秘密。` |
+| L1-07 | L1 | user | - | cc0f005, 2026-12-13 | `保留已验收 macOS 的安静启动、原生设置窗口、单一权威实时翻译控件、隐藏不停止翻译、显式退出全量回收 Sidecar/音频，以及单 overlay 托盘恢复与穿透生命周期。用户侧 MD/SRT/JSON 下载与打开仍为暂缓能力，不得宣称已交付。` |
+| L1-08 | L1 | user | - | cc0f005, 2026-12-13 | `Windows 只有完成其阶段要求、Windows 10/11 x64 真机证据和用户明确验收后才可描述为交付；候选代码、Mock、CI 或安装包不得替代真机验收。不得移动或覆盖历史标签、Releases 与已验收资产。` |
+| L1-09 | L1 | user | - | cc0f005, 2026-12-13 | `新增代码、依赖与复用必须公开可获取、可本地部署、许可兼容并更新第三方声明；不得引入私有控制面、商业许可要求或复制 AGPL-3.0 与许可不明确的 hayamimi 源码。` |
+| L1-10 | L1 | user | - | cc0f005, 2026-12-13 | `用户最新明确指令优先；不得撤销、覆盖或提交现有旧分支 ui/light-lime-only 的未提交改动。文档治理、工作流迁移与后续 UI 改动必须按用户授权的串行步骤执行，不自行 push、开 PR、合并或发布。` |
 
-## 4. 设计意图账本
+## L2. 代码与实测事实（机械核验，锚点变动自动标 STALE）
 
-| 编号 | 文件 / 符号 | 看起来不完美之处 | 服务的第一要义 | 依赖的上下文与上下游 | 禁止的简化或重构 | 证据 / ADR |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| D-01 | `app/audio/pipeline.py` TX 队列 | 队列满时丢弃最旧帧 | 宁可丢旧帧也不让采集线程被网络背压阻塞 | 麦克风回调与网络发送速率不一致 | 不得改成无界队列或阻塞写入 | `ADR-006` |
-| D-02 | `app/audio/pipeline.py` RMS 降级 | 同时保留 `audioop`、`audioop_lts` 与 `array('h')` | Python 版本变化时仍可启动 | Python 3.12 与后续运行时兼容 | 不得顶层硬依赖已移除模块 | `ADR-006` |
-| D-03 | `app/glossary/store.py` 精选同步装载 | 常驻词库只有 250 条，看起来容量很小 | 先稳定出字，再按预算精修 | 本地 Trie、线预算、P0/P1/P2 排序 | 不得恢复 18k 合成词包或后台扩展包线程 | `ADR-008` |
-| D-04 | `app/bypass/` 有界异步队列 | 队列满时回收最旧任务，失败时保留可见原文 | 纠错和总结绝不能阻塞或拖慢字幕主链 | Qwen 主链、后台 worker、前端乐观锁、默认关总结 | 不得在主协程 `await` LLM 旁路；不得新增第二字幕流 | `ADR-003`, `ADR-006`, `ADR-011`, `ADR-013` |
-| D-05 | Git checkpoint 与 rescue 分支 | 每轮必须停测、每次回滚先保存现场 | 让用户逐轮实测且永不丢失本地证据 | 回合执行、用户确认、`rollback.sh` | 不得自动跨轮、不得无参回滚或删除受保护资产 | `ADR-001` |
-| D-06 | `src-tauri/src/sidecar.rs` stdout/health 握手 | 比直接启动 Python 多一层进程状态 | 防止孤儿进程、端口冲突和假就绪 | Tauri 宿主、开发态 `.venv-v2`、发布态 externalBin | 不得用固定端口或忽略子进程回收 | `ADR-004`, `ADR-009` |
-| D-07 | `app/audio/device_probe.py` 只探测不打开流 | 看起来像“没有真正采集系统声音” | 先让单麦可用并提供明确故障边界 | 音频后端、设置页、BlackHole/MIDI 手工配置 | 不得在无回环设备时伪装双音源可用 | `ADR-006`, `ADR-009` |
-| D-08 | `/ws/main` 与 `/ws/subtitles` 双别名 | 路由看起来重复 | 兼容旧页面且保持唯一上游事实来源 | 前端 `ChannelSocket`、R12 执行书、旧兼容路由 | 不得让两个别名同时建立两路上游会话 | `ADR-008`, `ADR-009` |
-| D-09 | `app/transcript_exporter.py` 的 `clientSavedAt` 与原子写 | 多一个版本号、锁和临时文件 | 防止慢请求覆盖新会话，并保证进程退出时记录可恢复 | R16 主链、本地导出、R14 补丁 | 不得改成直接覆盖写或无版本比较 | `ADR-017` |
-| D-10 | `app/transcript_cleaner.py` 的当前段落窗口 | 只保留最多 12 句而不是整场句子 | 保持 6/12 行段落语义同时消除长会话 O(N²) 重算 | R13 清洗、SessionManager 定稿、R17 压测 | 不得恢复全量 `_sentences` 历史或每句重算整场 | `ADR-018` |
+| id | authority | source | anchor | last_verified | statement |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| L2-PATH-01 | L2 | code | `app/session_manager.py,app/engines/qwen_realtime.py` | cc0f005, 2026-12-13 | `主会话、客户端门控、语种纯度、单一上游和 Qwen 收尾协议属于高影响保护路径。` |
+| L2-PATH-02 | L2 | code | `app/audio/pipeline.py,app/audio/backend.py,app/audio/device_probe.py` | cc0f005, 2026-12-13 | `50 ms 音频帧、有界队列、设备探测和麦克风/回环分支属于实时主链保护路径。` |
+| L2-PATH-03 | L2 | code | `src-tauri/src/windows/overlay.rs,src-tauri/src/windows/settings.rs,src-tauri/src/sidecar.rs` | cc0f005, 2026-12-13 | `单 overlay 状态、原生设置窗口、Sidecar 生命周期和受控退出属于桌面宿主保护路径。` |
+| L2-PATH-04 | L2 | code | `frontend/src/windows/overlay/**,frontend/src/store/settingsStore.ts,frontend/src/shared/wsClient.ts` | cc0f005, 2026-12-13 | `字幕画布、1000 卡时间流、设置状态投影和 WebSocket 客户端属于共享 UI 与状态保护路径。` |
+| L2-PATH-05 | L2 | code | `.agents/decisions/**` | cc0f005, 2026-12-13 | `已接受 ADR 属于长期治理保护路径；新增或改写重大决策须审查其与 L1/L2 的一致性。` |
+| L2-PATH-06 | L2 | code | `.github/workflows/ci.yml,.github/workflows/release.yml` | cc0f005, 2026-12-13 | `自动测试路由和最终双平台发布边界属于高影响保护路径。` |
+| L2-CMD-01 | L2 | test | `cmd:CORE_REGRESSION_CMD` | cc0f005, 2026-12-13 | `.venv-v2/bin/python -m pytest -q tests/core_regression/` |
+| L2-CMD-02 | L2 | test | `cmd:SMOKE_CMD` | cc0f005, 2026-12-13 | `.venv-v2/bin/python scripts/smoke_e2e.py --mock` |
+| L2-CMD-03 | L2 | test | `cmd:BENCH_CMD` | cc0f005, 2026-12-13 | `.venv-v2/bin/python scripts/bench_latency.py`，最后一行必须只输出数值。 |
+| L2-CMD-04 | L2 | test | `cmd:LINT_CMD` | cc0f005, 2026-12-13 | `.venv-v2/bin/python -m ruff check app scripts tests switch_key.py && .venv-v2/bin/python -m compileall -q app server.py switch_key.py scripts tests` |
+| L2-ARCH-01 | L2 | code | `app/main.py` | cc0f005, 2026-12-13 | `FastAPI 组合根拥有配置、overlay 控制、音频与服务装配；/ws/config 必须保持被动，启动默认 realtime_enabled=false。` |
+| L2-ARCH-02 | L2 | code | `app/config_store.py` | cc0f005, 2026-12-13 | `Python 配置服务是持久业务状态事实源；默认 summary_enabled=false、overlay_immersive=false、overlay_click_through=true。` |
+| L2-ARCH-03 | L2 | code | `src-tauri/src/windows/overlay.rs` | cc0f005, 2026-12-13 | `MAX_OVERLAY_WINDOWS=1；有效穿透条件为 immersive，或 locked 与 click_through 同时为真。` |
+| L2-ARCH-04 | L2 | code | `frontend/src/lib/subtitles/subtitlePipeline.ts` | cc0f005, 2026-12-13 | `MAX_TIMELINE_ENTRIES=1000；字幕卡使用稳定 ID、source_hash 和 sent_id 维持增量更新边界。` |
+| L2-ARCH-05 | L2 | code | `frontend/src/App.tsx` | cc0f005, 2026-12-13 | `summary、settings、hud 与 monitor 路由由共享 App 组件分流；设置页只连接 /ws/config。` |
+| L2-ARCH-06 | L2 | test | `tests/unit/test_contract_and_config.py,tests/unit/test_public_release_hygiene.py` | cc0f005, 2026-12-13 | `契约、入口、发布卫生与禁止项由仓库单测持续校验；不得删除或弱化断言。` |
 
-## 5. 已知良好基线与禁改清单
+## L3. AI 推测与待核实假设（物理隔离，永不作为硬门禁）
 
-- **稳定基线**：`v0.1-v1-baseline-stable` 保留为 V1 回退基线；Phase 4 稳定基线为 `v2.0-p4-stable`（`a8f514f`）；Phase 5 实现基线为 `v2.0-p5-stable`（`b1215d9`）；阶段验收修复由 `checkpoint-r155s-ok` 与 `post-fix-R155S` 单独封存；R16 L1 为 `pre-feature-p6-20261123`（`4b60435`），R16 收口为 `checkpoint-r16-ok`（`7583c4d`）；R18 验收候选为 `47c3480`，收口为 `checkpoint-r18-04-ok` 与 `post-fix-R18`；R18.1 浮窗缩放修复公开发布为 `v2.0-r18.1-ready`，公开仓库不依赖私有开发提交号。禁止移动旧阶段和旧发布标签。
-- **当前已知失败 / 待开放**：R16 的 MD/SRT/JSON 用户侧下载或打开尚未正常开放；内部原子保存与格式化代码保留，但不得计入已完成的用户能力。用户已决定 R16 暂不修复，后续必须另行授权。R18 发布包仍是 ad-hoc 签名，带 `com.apple.quarantine` 时可能显示“已损坏”；Developer ID 签名、Apple 公证与干净 Mac 零提示启动尚未获得证书环境验证。Phase 4/5 自动化测试仍必须零失败；真实长时间网络闪断、真实 DashScope 旁路质量、原生总结窗口交互与完整原生 Core Audio Process Tap 不得仅凭 Mock 宣称通过。
-- **已证伪方案 / 禁止重复尝试**：
-  1. `CHUNK_SIZE=3200` 的 200ms 切片不得作为 V2 目标。
-  2. `useSubtitleTail` 的 100 至 400ms 憋字不得引入。
-  3. 串行三遍 AC 替换不得恢复。
-  4. `ssl.CERT_NONE` 或关闭 TLS 校验不得出现。
-  5. `nonPersistentDataStore()` 等非持久窗口状态不得使用。
-  6. 不使用已退役的 `wmic`；Windows 客户端建设已由 F-22 和 R01-R17 正式纳入范围。
-  7. 零客户端仍推流或关窗后空转计费不得出现。
-  8. 字幕画面自动标红、下划线或异常徽章不得出现。
-  9. Token、`usage`、费用统计不得进入业务事件或导出。
-  10. AGPL-3.0 和许可不明确的 `hayamimi` 源码不得复制。
-  11. `qwen3.8*` 的顶层 `turn_detection` 与超过 `6144 B` 的 corpus 不得恢复。
-  12. 首页或后端不得同时建立 `en`/`zh` 两条上游 Qwen 会话。
-  13. `/ws/main` 与 `/ws/subtitles` 不得各自建立一条上游会话。
-  14. 不得把回环设备探测结果夸大为已实现完整 Core Audio Process Tap 采集。
-  15. 不得把可反复关闭的 summary 动态转换为 `NSPanel`，也不得恢复对转换后窗口的 `destroy()` 或 `to_window().close()`；该路径会触发 Tao foreign-exception abort。
-- **保护边界**：不读取或提交密钥、用户配置和本地证据；不破坏已验收 Mac 行为或无关用户改动。
-- **变更范围**：围绕用户请求和当前 R 轮次合理实施；除明确的阶段验收要求外，不以固定白名单或通用流程扩大工作量。
+| id | authority | source | anchor | last_verified | statement |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| L3-01 | L3 | ai | `app/session_manager.py` | UNVERIFIED | `双语混合翻译或双窗口的具体会话复用方式尚未决策，不能据此改写当前单会话代码。` |
+| L3-02 | L3 | ai | `src-tauri/src/windows/` | UNVERIFIED | `Windows Stage 2 之后可能需要进一步收口平台窗口适配层，但当前不得预设新接口或迁移共享模块。` |
+| L3-03 | L3 | ai | `docs/releases/archive/windows-w1-w6/` | UNVERIFIED | `旧 W1-W6 文档可能保留少量平台技术线索，但任何线索都需在当前代码与真机验证后升入 L2。` |
 
-## 6. 证据契约
+## 兼容基线索引
 
-| 配置字段 | 本项目取值 | 契约要求 |
-| :--- | :--- | :--- |
-| `CONTRACT_PATH` | `.agents/PROJECT_CONTRACT.md` | 固定，状态必须为 `CONFIRMED` |
-| `TEST_CMD` | `.venv-v2/bin/python -m pytest -q tests/` | R02 全量测试真实执行，不得注入 skip |
-| `CORE_REGRESSION_CMD` | `.venv-v2/bin/python -m pytest -q tests/core_regression/` | 保护 V1 路由和基线不变量 |
-| `SMOKE_CMD` | `.venv-v2/bin/python scripts/smoke_e2e.py --mock` | 验证 JSON/WS 主链帧和无 Token 业务负载 |
-| `LINT_CMD` | `.venv-v2/bin/python -m ruff check scripts tests && .venv-v2/bin/python -m compileall -q server.py switch_key.py scripts tests` | 静态检查与语法检查均真实执行 |
-| `BENCH_CMD` | `.venv-v2/bin/python scripts/bench_latency.py` | 最后一行只输出合法毫秒数值 |
-| `BENCH_THRESHOLD` | `3` | 相对基线劣化上限 3% |
-| `BENCH_HIGHER_IS_BETTER` | `0` | 时延越低越好 |
-| `PERF_CRITICAL` | `1` | 基准与数值不可豁免 |
-| `FAILURE_SIGNATURE_CMD` | 空命令 | 使用工作流脚本的通用稳定失败签名解析 |
+以下条目只把仓库既有测试要求的已确认基线用语保留在当前契约中，不新增或
+改变 L1 语义：
 
-基线证据由 `scripts/capture_baseline.sh HEAD` 原子写入 `.agents/baseline/`，该目录本地不入 Git。
+- 质量顺序：P1 稳定性、可复现与数据安全 > P2 极速低延迟 > P3 Mac 悬浮体验与语义精修。
+- 目标基线：Apple Silicon、macOS 13，R01-R17 按七阶段逐轮建设。
+- 精选词库与线预算：R09.5、250 词、默认 4096 B、硬上限 6144 B。
+- 协议与生命周期：MAX_OVERLAY_WINDOWS=1、qwen3.8* 禁顶层 turn_detection、session.finish、source_font_size。
+- 桌面与交互：Tauri v2、Mimi 14 项、QuickTermBar、零 Token 计量。
 
-## 7. 项目专属工作流路由
+## 确认边界
 
-| 任务类型 | 唤醒的全局文档 | 本项目额外规则 | 适用 / 裁剪 |
-| :--- | :--- | :--- | :--- |
-| 新功能 / 重构 | `AGENTS.md`、契约、相关 ADR 与当前 R 轮次范围 | 按任务风险选择参考资料和验证；通用工作流是可选工具，不自动扩大范围 | 按任务需要 |
-| Bug / 性能退步 / 效果纠偏 | 复现路径、相关测试和诊断文档 | 保留真实失败证据；修复与回滚按影响范围决定 | 按任务需要 |
-| UI / 交互 / 动效 | 当前设计、平台能力与用户目标 | 维持产品不变量；不要求 Windows 照搬当前 Mac 视觉 | 按任务需要 |
+- UI 只留浅色青柠的视觉重写属于后续第 4 步，不因本次契约迁移而视为已实现。
+- Windows Stage 1 的代码存在不等于真机验收或交付。
+- 双语混合翻译或双窗口仅是后续目标，未经明确决策与契约更新不得实施。
+- L2/L3 已按现行代码和测试填写，仍需完成交接卡、v2 安装和门禁验收。
 
-## 8. 审查建议裁决规则
+## 证据与豁免记录
 
-| 编号 | 建议 | 裁决 | 代码 / 测试证据 | 对 P1 的影响 | 验证命令 | ADR |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| R-01 | 将 `PERF_CRITICAL` 设为 0 以跳过基准 | 拒绝 | 性能是本项目 P2 硬约束，且用户要求每轮真实验证 | 会允许未度量的性能退化 | `scripts/watchdog_gate.sh tests/unit/test_smoke_bootstrap.py HEAD` | `ADR-006` |
-| R-02 | 沿用独立新仓、旧 W1-W6 路线或平行 Windows 主线 | 拒绝 | 当前是单仓双平台与 R01-R17 七阶段方向 | 增加路线、代码和发布状态漂移 | `tests/unit/test_contract_and_config.py` | `ADR-024`, `ADR-025` |
-| R-03 | 将 `hayamimi` 作为依赖或复制源码 | 拒绝 | 许可元数据不明确 | 引入不可审计合规风险 | `git grep -n hayamimi -- ':!*.md'` | `ADR-004` |
-
-裁决硬规则：
-
-1. 用户最新明确指令优先于契约中的旧措辞和参考性流程。
-2. 涉及已验收行为时，优先用对应回归测试和发布证据判断影响。
-3. 报告结构按任务选择；只有阶段验收或用户要求时才使用固定分栏。
-
-## 9. 变更治理
-
-- 实质改变核心不变量时记录用户决策，并在适当位置更新测试或文档。
-- 只在重大且长期有效的架构取舍需要时新增 ADR；不要求为普通实现或文案改动创建决策文件。
-- 阶段结束按当前阶段验收要求确认；不创建重复 checkpoint 或移动历史标签。
-
-## 10. 用户确认清单
-
-- [x] 项目第一要义、核心场景、非目标、反目标已由用户确认。
-- [x] 质量优先级按 `P1 > P2 > P3` 排序。
-- [x] 核心链路、必须保持的行为与允许退化边界可验证。
-- [x] 反直觉设计及禁止的简化方式已记录。
-- [x] 稳定基线、证据命令、性能阈值和已知失败已填写。
-- [x] 所有占位符已删除，契约状态为 `CONFIRMED`。
-- [x] 契约、ADR、回归资产将纳入 Git；过程日志和基线保持本地。
-- [x] Phase 4（R10-R12）与 Phase 5（R13-R15）已由用户确认验收成功。
-- [x] R15.5/R15.5S 原生全屏、总结图标与退出生命周期修复已由用户确认验收成功。
-- [x] R16 已收口为 `checkpoint-r16-ok`；MD/SRT/JSON 用户侧导出仍待开放。
-- [x] R17 已由用户授权并完成终审压测、清洗器有界状态修复、合规审计、
-  全量回归和本地出厂构建。
-- [x] R18.1 浮窗缩放修复、安装包同步和公开仓库同步已获得用户明确授权；
-  最新内部版本为 `0.2.1`，公开标签为 `v2.0-r18.1-ready`。
+- `2026-12-13 | cc0f005 | v2 契约迁移；用户确认 L1 并修订单窗条款 | user | 本契约`
+- `2026-12-13 | cc0f005 | 工作流迁移前快照 | user | harry-translate-workflow-pre-v2-20261213.tar.gz`

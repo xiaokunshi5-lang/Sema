@@ -1,146 +1,46 @@
-import { useLocale, type Message } from "../i18n/Locale";
-import { Check, Minimize2, Minus, Settings2, Square, X } from "lucide-react";
+import { useLocale } from "../i18n/Locale";
+import { Minimize2, Minus, Settings2, Square, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-const DARK_SCHEME = "(prefers-color-scheme: dark)";
-const MODE_KEY = "harry.interface-appearance";
-const THEME_KEY = "harry.interface-theme";
-const SIDEBAR_CONTRAST_KEY = "harry.sidebar-contrast";
-
-const MODES = [
-  { id: "system", label: "跟随系统" },
-  { id: "light", label: "浅色外观" },
-  { id: "dark", label: "夜间模式" },
-] as const satisfies ReadonlyArray<{ id: string; label: Message }>;
-
-const SIDEBAR_CONTRAST_OPTIONS = [
-  { id: "contrast", label: "对比侧栏" },
-  { id: "integrated", label: "同色侧栏" },
-] as const satisfies ReadonlyArray<{ id: string; label: Message }>;
-
-const THEME_GROUPS = [
-  { label: "绿色系", themes: [{ id: "lime", label: "青柠" }, { id: "pine", label: "松绿" }] },
-  { label: "中性色", themes: [{ id: "graphite", label: "石墨" }] },
-  { label: "冷色系", themes: [{ id: "ice", label: "冰蓝" }, { id: "prism", label: "虹彩玻璃" }] },
-] as const satisfies ReadonlyArray<{ label: Message; themes: ReadonlyArray<{ id: string; label: Message }> }>;
-
-type SidebarContrast = typeof SIDEBAR_CONTRAST_OPTIONS[number]["id"];
-
-type Mode = typeof MODES[number]["id"];
-type Theme = typeof THEME_GROUPS[number]["themes"][number]["id"];
-
-function parseMode(value: string | null): Mode | undefined {
-  return MODES.find(({ id }) => id === value)?.id;
-}
-
-function parseSidebarContrast(value: string | null): SidebarContrast | undefined {
-  return SIDEBAR_CONTRAST_OPTIONS.find(({ id }) => id === value)?.id;
-}
-
-function parseTheme(value: string | null): Theme | undefined {
-  for (const group of THEME_GROUPS) {
-    const theme = group.themes.find(({ id }) => id === value);
-    if (theme) return theme.id;
-  }
-  return undefined;
-}
-
-function initialPreference<T>(query: string, key: string, parse: (value: string | null) => T | undefined, fallback: T): T {
-  const fromUrl = parse(new URLSearchParams(window.location.search).get(query));
-  if (fromUrl) return fromUrl;
-  try {
-    return parse(localStorage.getItem(key)) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function storePreference(query: string, key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Keep the current window usable without browser storage.
-  }
-  const url = new URL(window.location.href);
-  if (url.searchParams.has(query)) {
-    url.searchParams.set(query, value);
-    window.history.replaceState(window.history.state, "", url);
-  }
-}
+// 界面固定为浅色青柠一套（2026-12-12 定版）：夜间模式、多配色、
+// 左栏对比度选项已删除。旧版本地偏好在此清理，避免残留值生效。
+const LEGACY_PREFERENCE_KEYS = [
+  "harry.interface-appearance",
+  "harry.interface-theme",
+  "harry.sidebar-contrast",
+];
 
 export function useWorkspaceAppearance() {
-  const [mode, setMode] = useState(() => initialPreference("appearance", MODE_KEY, parseMode, "system"));
-  const [theme, setTheme] = useState(() => initialPreference("theme", THEME_KEY, parseTheme, "lime"));
-  const [sidebarContrast, setSidebarContrast] = useState(() =>
-    initialPreference("sidebarContrast", SIDEBAR_CONTRAST_KEY, parseSidebarContrast, "contrast"),
-  );
-  const [systemDark, setSystemDark] = useState(() => window.matchMedia?.(DARK_SCHEME)?.matches ?? false);
-  const appearance = mode === "system" ? (systemDark ? "dark" : "light") : mode;
-
   useEffect(() => {
-    const media = window.matchMedia?.(DARK_SCHEME);
-    if (!media) return;
-    const update = () => setSystemDark(media.matches);
-    media.addEventListener("change", update);
-    update();
-    return () => media.removeEventListener("change", update);
+    try {
+      for (const key of LEGACY_PREFERENCE_KEYS) localStorage.removeItem(key);
+    } catch {
+      // Keep the current window usable without browser storage.
+    }
   }, []);
 
   useEffect(() => {
     const invoke = window.__TAURI_INTERNALS__?.invoke;
     if (!invoke || !/\bWindows\b/i.test(navigator.userAgent)) return;
-    void invoke("set_brand_appearance", { appearance }).catch((error) => {
-      console.warn("Could not update the Windows brand icon for the current appearance:", error);
+    void invoke("set_brand_appearance", { appearance: "light" }).catch((error) => {
+      console.warn("Could not update the Windows brand icon for the fixed light appearance:", error);
     });
-  }, [appearance]);
-
-  useEffect(() => {
-    const update = (event: StorageEvent) => {
-      const query = new URLSearchParams(window.location.search);
-      if (event.key === MODE_KEY && !parseMode(query.get("appearance"))) setMode(parseMode(event.newValue) ?? "system");
-      if (event.key === THEME_KEY && !parseTheme(query.get("theme"))) setTheme(parseTheme(event.newValue) ?? "lime");
-      if (event.key === SIDEBAR_CONTRAST_KEY && !parseSidebarContrast(query.get("sidebarContrast"))) {
-        setSidebarContrast(parseSidebarContrast(event.newValue) ?? "contrast");
-      }
-    };
-    window.addEventListener("storage", update);
-    return () => window.removeEventListener("storage", update);
   }, []);
 
   return {
-    mode, theme, appearance, sidebarContrast,
-    chooseMode(next: Mode) {
-      setMode(next);
-      storePreference("appearance", MODE_KEY, next);
-    },
-    chooseTheme(next: Theme) {
-      setTheme(next);
-      storePreference("theme", THEME_KEY, next);
-    },
-    chooseSidebarContrast(next: SidebarContrast) {
-      setSidebarContrast(next);
-      storePreference("sidebarContrast", SIDEBAR_CONTRAST_KEY, next);
-    },
+    appearance: "light" as const,
+    theme: "lime" as const,
     workspaceHref(path: string) {
-      const query = new URLSearchParams(window.location.search);
-      const next = new URLSearchParams();
-      if (parseMode(query.get("appearance"))) next.set("appearance", mode);
-      if (parseTheme(query.get("theme"))) next.set("theme", theme);
-      if (parseSidebarContrast(query.get("sidebarContrast"))) next.set("sidebarContrast", sidebarContrast);
-      return next.size ? `${path}?${next}` : path;
+      return path;
     },
   };
 }
 
-export function WorkspacePreferences({ preferences, showSidebarContrast = false }: {
-  preferences: ReturnType<typeof useWorkspaceAppearance>;
-  showSidebarContrast?: boolean;
-}) {
+export function WorkspacePreferences({ compactLabel = false }: { compactLabel?: boolean }) {
   const { locale, setLocale, t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  const { mode, appearance, theme, sidebarContrast, chooseMode, chooseTheme, chooseSidebarContrast } = preferences;
 
   return (
     <>
@@ -155,7 +55,7 @@ export function WorkspacePreferences({ preferences, showSidebarContrast = false 
       >
         <Settings2 size={18} aria-hidden="true" />
         <span className="workspace-preferences-trigger__label">{t("界面偏好")}</span>
-        {showSidebarContrast ? <span className="workspace-preferences-trigger__compact">{t("偏好设置")}</span> : null}
+        {compactLabel ? <span className="workspace-preferences-trigger__compact">{t("偏好设置")}</span> : null}
       </button>
       <dialog
         ref={dialog}
@@ -183,51 +83,6 @@ export function WorkspacePreferences({ preferences, showSidebarContrast = false 
                 <label><input type="radio" name={`${titleId}-language`} checked={locale === "zh-CN"} onChange={() => setLocale("zh-CN")} /><span lang="zh-CN">简体中文</span></label>
                 <label><input type="radio" name={`${titleId}-language`} checked={locale === "en"} onChange={() => setLocale("en")} /><span lang="en">English</span></label>
               </div>
-            </fieldset>
-            <fieldset>
-              <legend>{t("深浅模式")}</legend>
-              <div className="workspace-preferences__options">
-                {MODES.map(({ id, label }) => (
-                  <label key={id}><input type="radio" name={`${titleId}-mode`} checked={mode === id} onChange={() => chooseMode(id)} /><span>{t(label)}</span></label>
-                ))}
-              </div>
-            </fieldset>
-            {showSidebarContrast && (
-              <fieldset>
-                <legend>{t("左栏对比度")}</legend>
-                <div className="workspace-preferences__options">
-                  {SIDEBAR_CONTRAST_OPTIONS.map(({ id, label }) => (
-                    <label key={id}>
-                      <input
-                        type="radio"
-                        name={`${titleId}-sidebar-contrast`}
-                        checked={sidebarContrast === id}
-                        onChange={() => chooseSidebarContrast(id)}
-                      />
-                      <span>{t(label)}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            )}
-            <fieldset className="workspace-preferences__themes" data-preview-appearance={appearance}>
-              <legend>{t("主题色系")}</legend>
-              {THEME_GROUPS.map((group) => (
-                <div key={group.label} className="workspace-preferences__family">
-                  <h3>{t(group.label)}</h3>
-                  <div className="workspace-preferences__swatches">
-                    {group.themes.map(({ id, label }) => (
-                      <label className="workspace-preferences__theme" key={id}>
-                        <input type="radio" name={`${titleId}-theme`} checked={theme === id} onChange={() => chooseTheme(id)} />
-                        <span className="workspace-preferences__tile">
-                          <span aria-hidden="true" className="workspace-preferences__sample" data-theme-sample={id}><i /><b /></span>
-                          <span className="workspace-preferences__name">{t(label)}<Check size={15} aria-hidden="true" /></span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
             </fieldset>
           </div>
           <footer className="workspace-preferences__footer"><button type="button" onClick={() => dialog.current?.close()}>{t("完成")}</button></footer>

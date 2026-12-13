@@ -1,3 +1,14 @@
+<!-- HT-DOC-METADATA START -->
+> **文档元数据**
+>
+> - 编号：`HT-DOC-20261213-082`
+> - 状态：`现行`
+> - 修改日期：`2026-12-13`
+> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
+> - 主题：Repository Governance
+<!-- HT-DOC-METADATA END -->
+
 # Repository Governance
 
 This file records the repository's layout conventions and known cleanup debt.
@@ -33,6 +44,13 @@ tree or release commit.
 - Put maintained product and engineering references in `docs/`. Historical
   material belongs in a clearly labeled archive and must not be indexed as an
   active plan.
+- Use `HT-YYYY.MM.DD-NNN` for newly created document identifiers. Keep legacy
+  `HT-DOC-YYYYMMDD-NNN` identifiers and names unchanged; do not rewrite old
+  references just to normalize their spelling.
+- New document metadata has three lines: identifier, status and ISO update
+  date. The status is `现行（最新版）` or, when superseded,
+  `已旧（被 HT-YYYY.MM.DD-NNN 取代）`. See
+  [DOCUMENT_NUMBERING_POLICY.md](DOCUMENT_NUMBERING_POLICY.md).
 - Use names that describe purpose. Keep established user-facing launch files
   and compatibility paths in place until their callers, tests and install
   expectations can be migrated together.
@@ -73,9 +91,10 @@ These are findings, not changes made by this repository-governance update:
 4. **Application composition.** `app/main.py` owns several lifecycle and
    assembly responsibilities. Split it only around stable, tested service
    boundaries, not to satisfy a preferred file count.
-5. **Reusable workflow kit.** `docs/workflows/` contains reusable templates and
-   helper scripts as well as project-facing references. It remains optional;
-   simplify or separate it only after updating its bootstrap tests and links.
+5. **Workflow v2 authority.** `项目工作流/` is the active weed-plan-md v2
+   package and 0-Hop entry. `docs/workflows/` retains the superseded kit and
+   the current Windows stage-validation reference; do not route normal work
+   through the old workflow documents.
 6. **Root-level entry points.** The Chinese `.command` launchers, `start.sh`,
    `server.py` and `switch_key.py` remain at the root for compatibility and
    discoverability. Consolidate them only with an explicit migration of tests,
@@ -89,12 +108,10 @@ These are findings, not changes made by this repository-governance update:
    `src-tauri/binaries/harry-sidecar-aarch64-apple-darwin` is a small tracked
    development launcher, not a compiled application binary. Packaging replaces
    it with the standalone sidecar; do not mistake it for a stray build artifact.
-9. **Workflow-kit copies.**
-   `docs/workflows/scripts/` contains portable copies of root helper scripts;
-   four pairs currently match byte-for-byte and two have drifted. The workflow
-   test also exists in both `tests/` and `docs/workflows/tests/`. These copies
-   are not linked, so future edits should identify which version is authoritative
-   and update or remove duplicates deliberately.
+9. **Superseded workflow-kit copies.**
+   `docs/workflows/` contains the old v1 workflow kit and portable scripts. It
+   remains in place for provenance and is marked `已旧`; new work must use
+   `项目工作流/scripts/`. Do not edit or revive both kits in parallel.
 10. **Similar release-template names.**
     `docs/releases/DUAL_PLATFORM_v2.0.md` is the active final-release template;
     the retired W1-W6 template is named
