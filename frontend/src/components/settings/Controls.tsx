@@ -21,7 +21,8 @@ export function SettingsSection({
           <h2>{title}</h2>
           {headerAction}
         </div>
-        {description ? <p>{description}</p> : null}
+        {/* 标题独立表意，不再挂解释性灰字（description 保留入参兼容调用方） */}
+        {void description}
       </header>
       <div className="settings-section__body">{children}</div>
     </section>

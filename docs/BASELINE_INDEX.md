@@ -167,6 +167,20 @@ The migration can be reversed without touching user data or historical tags:
 5. Never delete or rewrite historical tags, Releases, the original
    `ui/light-lime-only` worktree changes, user configuration, logs or exports.
 
+## UI Light-Lime Rerun Record
+
+| Field | Value |
+| --- | --- |
+| Start branch/commit | `ui/light-lime-only-v2` from `57401174005248ade18edbc8c3f46147b46e76ec` |
+| Old worktree | `ui/light-lime-only` remains unchanged with its original uncommitted work |
+| Visual system | Only `light + lime`; system dark mode, URL overrides and three legacy localStorage keys are cleared or ignored |
+| Interface preferences | Language only, Chinese/English switching verified |
+| Backend/Tauri/subtitle/overlay | No implementation files changed |
+| Frontend checks | Typecheck PASS, `85/85` Vitest tests PASS, production build PASS |
+| Runtime checks | All five settings tabs, monitor page, 900/620px layouts, focus/navigation and computed colors verified |
+| Evidence | `docs/ui-light-lime-2026-12-12/final.patch` and three PNG screenshots |
+| Current state | Locally complete, awaiting explicit user confirmation; not pushed or merged |
+
 ## Current Governance Boundary
 
 - Step 1 baseline audit is complete.
@@ -176,7 +190,8 @@ The migration can be reversed without touching user data or historical tags:
   writes the E3 handoff card and requires both contract and baseline gates.
 - Step 3 is complete locally and awaits explicit user confirmation before
   starting the UI rerun.
+- Step 4 has been executed locally on `ui/light-lime-only-v2` and awaits
+  explicit user confirmation.
 - The old branch `ui/light-lime-only` and its uncommitted files remain untouched
   in the original worktree.
-- UI execution has not started at this boundary.
 - Do not use old W1-W6 material as a roadmap, branch, tag or acceptance source.
