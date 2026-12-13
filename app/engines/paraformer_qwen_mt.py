@@ -1443,13 +1443,13 @@ class ParaformerQwenMTAdapter(RealtimeTranslatorEngine):
                 return
             self._running = False
             self._closing = True
-            deadline = time.monotonic() + max(0.0, FINISH_DRAIN_SEC - 0.05)
+            deadline = time.monotonic() + min(FINISH_DRAIN_SEC, 0.15)
             self._closing_deadline = deadline
         self._set_state(EngineState.RECONNECTING, "closing")
         with self._socket_lock:
             session = self._active_session
         asr_thread = self._asr_thread
-        finish_deadline = deadline - 0.10
+        finish_deadline = deadline - 0.05
         if asr_thread is not None and asr_thread is not threading.current_thread():
             asr_thread.join(timeout=max(0.0, finish_deadline - time.monotonic()))
         self._stop_event.set()

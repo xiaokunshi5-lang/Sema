@@ -21,7 +21,7 @@ from app.engines.base import EngineState, RealtimeTranslatorEngine
 MAX_TRACKED_SEGMENTS = 1000
 AUDIO_QUEUE_CHUNKS = 16
 CLOSE_BUDGET_SEC = 0.25
-CLOSE_JOIN_BUDGET_SEC = 0.20
+CLOSE_JOIN_BUDGET_SEC = 0.10
 
 
 class _EventHandler(GeneralWebSocketHandler):
