@@ -64,6 +64,7 @@ and [releases/README.md](releases/README.md) for the stage and release rules.
 | Document | Purpose |
 | --- | --- |
 | [README.md](README.md) | Repository documentation map |
+| [DOCUMENT_NUMBERING_POLICY.md](DOCUMENT_NUMBERING_POLICY.md) | New document identifiers, metadata and legacy compatibility |
 | [MULTIPLATFORM_RELEASE.md](MULTIPLATFORM_RELEASE.md) | Stage and release policy |
 | [REPOSITORY_GOVERNANCE.md](REPOSITORY_GOVERNANCE.md) | Repository map, naming and cleanup debt |
 | [CROSS_PLATFORM_CONSISTENCY.md](CROSS_PLATFORM_CONSISTENCY.md) | Code-derived platform and UI consistency rules |
@@ -104,27 +105,38 @@ ADRs and current release records in this repository.
 
 Every inventoried Markdown document has a metadata block with:
 
-- ID: `HT-DOC-YYYYMMDD-NNN`
+- Legacy IDs: `HT-DOC-YYYYMMDD-NNN`; these existing identifiers are not renamed.
+- New IDs: `HT-YYYY.MM.DD-NNN`, for example `HT-2026.12.13-105`.
 - Status: `现行`, `已旧` or `历史归档`
-- Modification date
-- Baseline source commit
-- Replacement/supersession relationship
-- Topic
+- Update date in ISO `YYYY-MM-DD`
+- Replacement/supersession relationship in the index
+
+New documents use a three-line metadata block: identifier, status and update
+date. A superseded new document uses `已旧（被 HT-YYYY.MM.DD-NNN 取代）` and
+keeps its original identifier. The new numbering rule takes effect from
+`HT-2026.12.13-105` in
+[DOCUMENT_NUMBERING_POLICY.md](DOCUMENT_NUMBERING_POLICY.md). Earlier documents
+retain their legacy identifiers and metadata fields.
+
+The complete inventory table records every document's identifier, status,
+update date and replacement relationship. The date portion of a legacy
+identifier is only considered a calendar date when all eight digits form a
+real date; an invalid `YYYYMMDD` value remains a sanitization finding.
 
 Creating a metadata block is not permission to rewrite historical prose.
 Superseded documents retain their original body and receive only the marked
 metadata preamble. Current documents must be revised when the code-derived
 contract changes.
 
-`docs/DOCUMENT_INVENTORY.md` is the complete audit table. The current-document
-counts at this baseline are:
+`docs/DOCUMENT_INVENTORY.md` is the complete audit table. The current document
+counts are:
 
 | Status | Count |
 | --- | ---: |
-| `现行` | 33 |
+| `现行` | 37 |
 | `已旧` | 37 |
 | `历史归档` | 34 |
-| Total | 104 |
+| Total | 108 |
 
 ## Workflow v2 Migration Record
 

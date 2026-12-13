@@ -44,6 +44,13 @@ tree or release commit.
 - Put maintained product and engineering references in `docs/`. Historical
   material belongs in a clearly labeled archive and must not be indexed as an
   active plan.
+- Use `HT-YYYY.MM.DD-NNN` for newly created document identifiers. Keep legacy
+  `HT-DOC-YYYYMMDD-NNN` identifiers and names unchanged; do not rewrite old
+  references just to normalize their spelling.
+- New document metadata has three lines: identifier, status and ISO update
+  date. The status is `现行（最新版）` or, when superseded,
+  `已旧（被 HT-YYYY.MM.DD-NNN 取代）`. See
+  [DOCUMENT_NUMBERING_POLICY.md](DOCUMENT_NUMBERING_POLICY.md).
 - Use names that describe purpose. Keep established user-facing launch files
   and compatibility paths in place until their callers, tests and install
   expectations can be migrated together.

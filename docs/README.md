@@ -17,6 +17,8 @@
   current baseline commit, project progress and reading rules.
 - [DOCUMENT_INVENTORY.md](DOCUMENT_INVENTORY.md): complete document status and
   code-relationship inventory.
+- [DOCUMENT_NUMBERING_POLICY.md](DOCUMENT_NUMBERING_POLICY.md): new
+  `HT-YYYY.MM.DD-NNN` identifiers, metadata fields and legacy compatibility.
 - [CROSS_PLATFORM_CONSISTENCY.md](CROSS_PLATFORM_CONSISTENCY.md): code-derived
   architecture, invariants and platform consistency contract.
 

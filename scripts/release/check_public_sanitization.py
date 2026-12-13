@@ -18,15 +18,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 HEX_TOKEN = re.compile(r"\b[0-9a-f]{7,40}\b")
-GIT_BLOB_INDEX_LINE = re.compile(r"index [0-9a-f]{7,40}\.\.[0-9a-f]{7,40}(?: [0-7]{6})?")
-# Public upstream pin (Mimi) that may legitimately appear on a new line.
+# A Git patch index line has both blob IDs and the file mode. Requiring the
+# complete form avoids treating arbitrary prose or malformed patch lines as
+# patch metadata.
+GIT_BLOB_INDEX_LINE = re.compile(
+    r"index [0-9a-f]{7,40}\.\.[0-9a-f]{7,40} [0-7]{6}"
+)
+# Exact, full-length public upstream commits. Do not add short prefixes: a
+# token that differs from a recorded hash must still be investigated.
 PUBLIC_HASH_ALLOWLIST = {
-    "bce7164",
-    # Public source commit for the MIT-licensed weed-plan-md v2 workflow.
+    # yuxino/Mimi, MIT, v1.7.6; public source pin verified 2026-12-13.
+    "bce7164fcea4591b912050c298c9b72bdbeb6f61",
+    # weed-plan-md v2 workflow, MIT; public source pin verified 2026-12-13.
     "61ed8c3f37b6375b4e6b0439a8daaadfbf8c3598",
 }
 # Public Common Controls v6 assembly identity used by Windows, scoped to its manifest.
 COMMON_CONTROLS_PUBLIC_KEY_TOKEN = "6595b64144ccf1df"
+SUSPICIOUS_CREDENTIAL = re.compile(
+    r"(?:"
+    r"sk-(?:live|test)_[A-Za-z0-9_-]{16,}|"
+    r"gh[pousr]_[A-Za-z0-9]{20,}|"
+    r"github_pat_[A-Za-z0-9_]{20,}|"
+    r"AKIA[0-9A-Z]{16}|"
+    r"xox[baprs]-[A-Za-z0-9-]{20,}|"
+    r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
+    r")"
+)
 PRIVATE_TAG = re.compile(
     r"(?:post-fix-OVERLAY-RESIZE|post-fix-R18|post-fix-R155S|"
     r"checkpoint-r18|checkpoint-r155|checkpoint-r16|"
@@ -112,9 +129,17 @@ def is_calendar_date_token(token: str) -> bool:
 
 
 def is_git_blob_index_line(path: str, added: str) -> bool:
-    """Recognize Git blob IDs in embedded patch metadata, not commit references."""
+    """Recognize only complete Git blob metadata lines in patch files."""
 
     return path.endswith((".patch", ".diff")) and GIT_BLOB_INDEX_LINE.fullmatch(added) is not None
+
+
+def hex_tokens_for_added_line(path: str, added: str) -> list[str]:
+    """Return candidate hash tokens unless the line is strict patch metadata."""
+
+    if is_git_blob_index_line(path, added):
+        return []
+    return HEX_TOKEN.findall(remove_manifest_public_token(path, added))
 
 
 def remove_manifest_public_token(path: str, added: str) -> str:
@@ -123,6 +148,51 @@ def remove_manifest_public_token(path: str, added: str) -> str:
         if added.strip() == attribute:
             return ""
     return added
+
+
+def scan_added_line(
+    path: str,
+    added: str,
+    known: set[str],
+    reachable: set[str],
+) -> list[str]:
+    """Inspect one added line and return all sanitization findings."""
+
+    if path in DETECTION_PATTERN_FILES:
+        return []
+    findings: list[str] = []
+    tokens = hex_tokens_for_added_line(path, added)
+    for token in tokens:
+        if not token.strip("0"):
+            # GitHub uses an all-zero SHA in first-push event payloads.
+            continue
+        if is_calendar_date_token(token):
+            continue
+        if (
+            token not in known
+            and token not in PUBLIC_HASH_ALLOWLIST
+            and not is_reachable_commit_token(token, reachable)
+        ):
+            findings.append(
+                f"{path}: new short hex token (possible private commit hash): {token}"
+            )
+    if SUSPICIOUS_CREDENTIAL.search(added):
+        findings.append(f"{path}: suspected credential or private key")
+    checks = [
+        ("private tag", PRIVATE_TAG),
+        ("private workspace host", WORKSPACE_HOST),
+    ]
+    if path not in PERSONAL_PATH_GUARD_FILES:
+        checks.extend(
+            [
+                ("personal macOS home path", POSIX_HOME),
+                ("personal Windows home path", WINDOWS_HOME),
+            ]
+        )
+    for label, pattern in checks:
+        if pattern.search(added):
+            findings.append(f"{path}: {label}: {added.strip()}")
+    return findings
 
 
 def scan(range_spec: str) -> list[str]:
@@ -140,39 +210,7 @@ def scan(range_spec: str) -> list[str]:
         if not line.startswith("+") or line.startswith("+++"):
             continue
         added = line[1:]
-        if current_file in DETECTION_PATTERN_FILES:
-            continue
-        tokens = [] if is_git_blob_index_line(current_file, added) else HEX_TOKEN.findall(
-            remove_manifest_public_token(current_file, added)
-        )
-        for token in tokens:
-            if not token.strip("0"):
-                # GitHub uses an all-zero SHA in first-push event payloads.
-                continue
-            if is_calendar_date_token(token):
-                continue
-            if (
-                token not in known
-                and token not in PUBLIC_HASH_ALLOWLIST
-                and not is_reachable_commit_token(token, reachable)
-            ):
-                findings.append(
-                    f"{current_file}: new short hex token (possible private commit hash): {token}"
-                )
-        checks = [
-            ("private tag", PRIVATE_TAG),
-            ("private workspace host", WORKSPACE_HOST),
-        ]
-        if current_file not in PERSONAL_PATH_GUARD_FILES:
-            checks.extend(
-                [
-                    ("personal macOS home path", POSIX_HOME),
-                    ("personal Windows home path", WINDOWS_HOME),
-                ]
-            )
-        for label, pattern in checks:
-            if pattern.search(added):
-                findings.append(f"{current_file}: {label}: {added.strip()}")
+        findings.extend(scan_added_line(current_file, added, known, reachable))
     return findings
 
 

@@ -23,6 +23,8 @@ METADATA_END = "<!-- HT-DOC-METADATA END -->"
 INVENTORY_START = "<!-- HT-DOC-INVENTORY START -->"
 INVENTORY_END = "<!-- HT-DOC-INVENTORY END -->"
 VALID_STATUSES = ("现行", "已旧", "历史归档")
+LEGACY_DOCUMENT_ID = re.compile(r"HT-DOC-\d{8}-\d{3}")
+NEW_DOCUMENT_ID = re.compile(r"HT-\d{4}\.\d{2}\.\d{2}-\d{3}")
 
 CURRENT_REPO_DOCS = {
     "docs/BASELINE_INDEX.md",
@@ -222,9 +224,11 @@ def parse_metadata(content: str) -> dict[str, str]:
     labels = {
         "编号": r"编号：`([^`]+)`",
         "状态": r"状态：`([^`]+)`",
+        "更新日期": r"更新日期：`([^`]+)`",
         "修改日期": r"修改日期：`([^`]+)`",
         "基线锚点": r"基线锚点：`([^`]+)`",
         "关系": r"关系：(.+)",
+        "取代关系": r"取代关系：(.+)",
     }
     for name, pattern in labels.items():
         found = re.search(pattern, block)
@@ -233,13 +237,46 @@ def parse_metadata(content: str) -> dict[str, str]:
     return fields
 
 
+def status_kind(status: str | None) -> str | None:
+    if not status:
+        return None
+    for kind in VALID_STATUSES:
+        if status == kind or status.startswith(f"{kind}（"):
+            return kind
+    return None
+
+
+def document_id_date(identifier: str) -> dt.date | None:
+    try:
+        if LEGACY_DOCUMENT_ID.fullmatch(identifier):
+            return dt.datetime.strptime(identifier[7:15], "%Y%m%d").date()
+        if NEW_DOCUMENT_ID.fullmatch(identifier):
+            return dt.date.fromisoformat(identifier[3:13].replace(".", "-"))
+    except ValueError:
+        return None
+    return None
+
+
+def valid_document_id(identifier: str) -> bool:
+    return document_id_date(identifier) is not None
+
+
+def new_document_id(date_value: str, number: int) -> str:
+    return f"HT-{date_value.replace('-', '.')}-{number:03d}"
+
+
+def replacement_from_status(status: str) -> str:
+    match = re.search(r"已旧（被\s+`?([^`）]+)`?\s+取代）", status)
+    return match.group(1).strip() if match else ""
+
+
 def next_document_ids(documents: list[Document]) -> dict[str, str]:
     existing: dict[str, str] = {}
     used: set[str] = set()
     for document in documents:
         metadata = parse_metadata(document.path.read_text(encoding="utf-8"))
         identifier = metadata.get("编号")
-        if identifier and re.fullmatch(r"HT-DOC-\d{8}-\d{3}", identifier):
+        if identifier and valid_document_id(identifier):
             existing[document.key] = identifier
             used.add(identifier)
     next_number = 1
@@ -247,7 +284,7 @@ def next_document_ids(documents: list[Document]) -> dict[str, str]:
         if document.key in existing:
             continue
         while True:
-            candidate = f"HT-DOC-{BASELINE_DATE.replace('-', '')}-{next_number:03d}"
+            candidate = new_document_id(BASELINE_DATE, next_number)
             next_number += 1
             if candidate not in used:
                 break
@@ -262,18 +299,22 @@ def build_metadata(
     status: str,
     title: str,
 ) -> str:
-    relation = relationship(document, status)
+    if status == "现行":
+        status_label = "现行（最新版）"
+    elif status == "已旧":
+        relation = relationship(document, status)
+        replacement = replacement_from_status(status) or relation
+        status_label = f"已旧（被 {replacement} 取代）"
+    else:
+        status_label = status
     return "\n".join(
         (
             METADATA_START,
             "> **文档元数据**",
             ">",
             f"> - 编号：`{identifier}`",
-            f"> - 状态：`{status}`",
-            f"> - 修改日期：`{BASELINE_DATE}`",
-            f"> - 基线锚点：`{BASELINE_COMMIT}`",
-            f"> - 关系：{relation}",
-            f"> - 主题：{title}",
+            f"> - 状态：`{status_label}`",
+            f"> - 更新日期：`{BASELINE_DATE}`",
             METADATA_END,
             "",
             "",
@@ -321,14 +362,27 @@ def remove_metadata(plan_root: Path) -> tuple[int, int]:
 
 def inventory_table(documents: list[Document]) -> str:
     lines = [
-        "| 范围 | 路径 | 主题 | 来源日期 | 状态 | 与代码/当前基线关系 |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+        "| 范围 | 路径 | 编号 | 主题 | 状态 | 更新日期 | 取代关系 |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
     for document in documents:
         content = document.path.read_text(encoding="utf-8")
         metadata = parse_metadata(content)
         body = strip_metadata(content)
         status = metadata.get("状态", "缺失")
+        status_label = status
+        if status_kind(status) == "现行":
+            status_label = "现行（最新版）"
+            replacement = "—"
+        elif status_kind(status) == "已旧":
+            replacement = replacement_from_status(status) or (
+                metadata.get("取代关系") or metadata.get("关系") or "—"
+            )
+            if replacement_from_status(status):
+                status_label = status
+        else:
+            replacement = metadata.get("取代关系") or metadata.get("关系") or "—"
+        update_date = metadata.get("更新日期") or metadata.get("修改日期") or "缺失"
         path_label = (
             document.rel
             if document.scope == "repo"
@@ -341,10 +395,11 @@ def inventory_table(documents: list[Document]) -> str:
                 (
                     "仓库" if document.scope == "repo" else "计划",
                     path_label.replace("|", "\\|"),
+                    metadata.get("编号", "缺失"),
                     topic_label,
-                    source_date(document),
-                    status,
-                    consistency(document, status),
+                    status_label,
+                    update_date,
+                    replacement.replace("|", "\\|") or "—",
                 )
             )
             + " |"
@@ -394,7 +449,7 @@ def check_links(documents: list[Document]) -> list[str]:
     for document in documents:
         raw = document.path.read_text(encoding="utf-8")
         metadata = parse_metadata(raw)
-        if metadata.get("状态") != "现行":
+        if status_kind(metadata.get("状态")) != "现行":
             continue
         content = strip_metadata(raw)
         for target in local_link_targets(content):
@@ -411,31 +466,53 @@ def validate(plan_root: Path) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
     identifiers: dict[str, str] = {}
     counts = {status: 0 for status in VALID_STATUSES}
-    required = ("编号", "状态", "修改日期", "基线锚点", "关系")
     for document in documents:
         content = document.path.read_text(encoding="utf-8")
         metadata = parse_metadata(content)
+        is_new_style = "更新日期" in metadata and "修改日期" not in metadata
+        required = (
+            ("编号", "状态", "更新日期")
+            if is_new_style
+            else ("编号", "状态", "修改日期", "基线锚点", "关系")
+        )
         for field in required:
             if not metadata.get(field):
                 errors.append(f"{document.path}: missing metadata field {field}")
         status = metadata.get("状态")
-        if status in counts:
-            counts[status] += 1
+        kind = status_kind(status)
+        if kind in counts:
+            counts[kind] += 1
         elif status:
             errors.append(f"{document.path}: invalid status {status}")
         identifier = metadata.get("编号")
         if identifier:
-            if not re.fullmatch(r"HT-DOC-\d{8}-\d{3}", identifier):
+            if not valid_document_id(identifier):
                 errors.append(f"{document.path}: invalid id {identifier}")
             if identifier in identifiers:
                 errors.append(
                     f"duplicate id {identifier}: {identifiers[identifier]} and {document.path}"
                 )
             identifiers[identifier] = str(document.path)
-        if metadata.get("修改日期") != BASELINE_DATE:
-            errors.append(f"{document.path}: unexpected modification date")
-        if metadata.get("基线锚点") != BASELINE_COMMIT:
-            errors.append(f"{document.path}: unexpected baseline anchor")
+            if NEW_DOCUMENT_ID.fullmatch(identifier):
+                if status not in ("现行（最新版）",) and not re.fullmatch(
+                    r"已旧（被\s+`?[^`）]+`?\s+取代）",
+                    status or "",
+                ):
+                    errors.append(f"{document.path}: invalid new-style status {status}")
+        update_date = metadata.get("更新日期") or metadata.get("修改日期")
+        if update_date:
+            try:
+                dt.date.fromisoformat(update_date)
+            except ValueError:
+                errors.append(f"{document.path}: invalid update date {update_date}")
+        if is_new_style:
+            if metadata.get("更新日期") != BASELINE_DATE:
+                errors.append(f"{document.path}: unexpected update date")
+        else:
+            if metadata.get("修改日期") != BASELINE_DATE:
+                errors.append(f"{document.path}: unexpected modification date")
+            if metadata.get("基线锚点") != BASELINE_COMMIT:
+                errors.append(f"{document.path}: unexpected baseline anchor")
     errors.extend(check_links(documents))
     return errors, counts
 
