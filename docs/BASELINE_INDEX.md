@@ -75,6 +75,9 @@ and [releases/README.md](releases/README.md) for the stage and release rules.
 
 Root project entry points remain `README.md`, `CONTRIBUTING.md`,
 `TECHNICAL_ARCHITECTURE.md`, `AGENTS.md` and `.agents/PROJECT_CONTRACT.md`.
+The active workflow entry is `项目工作流/核心守则.md`; the older
+`docs/workflows/` kit is retained only for provenance, except for the current
+Windows stage-validation document listed above.
 
 ## Current Plan Documents
 
@@ -123,12 +126,27 @@ counts at this baseline are:
 | `历史归档` | 34 |
 | Total | 104 |
 
+## Workflow v2 Migration Record
+
+| Field | Value |
+| --- | --- |
+| Migration date | 2026-12-13 |
+| weed-plan-md source commit | `61ed8c3f37b6375b4e6b0439a8daaadfbf8c3598` |
+| License | MIT |
+| Installed package | `项目工作流/` |
+| Pre-migration snapshot | `../archives/harry-translate-workflow-pre-v2-20261213.tar.gz` relative to the worktree root |
+| Snapshot SHA-256 | `ce44c2783692c5727aac62e5bc610816f1809c1830d1d3b1e83ce12635562b87` |
+| L1 contract SHA-256 | `8061db5b9e853c02e4c9f84a506dda2d77fffdf5c2adec2aebeec08d1a570ce8` |
+| Current migration state | Package installed; final contract and baseline gates are being recorded |
+
 ## Current Governance Boundary
 
 - Step 1 baseline audit is complete.
 - Step 2 establishes this index, the code-derived consistency specification and
   document status metadata.
+- Step 3 installs the weed-plan-md v2 package, records the L1/L2/L3 contract,
+  writes the E3 handoff card and requires both contract and baseline gates.
 - The old branch `ui/light-lime-only` and its uncommitted files remain untouched
   in the original worktree.
-- Workflow v2 migration and UI execution have not started at this boundary.
+- UI execution has not started at this boundary.
 - Do not use old W1-W6 material as a roadmap, branch, tag or acceptance source.

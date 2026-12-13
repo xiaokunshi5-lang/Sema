@@ -29,7 +29,8 @@
   product invariants and platform scope.
 - [../TECHNICAL_ARCHITECTURE.md](../TECHNICAL_ARCHITECTURE.md): architecture,
   lifecycle, code map and protected assets.
-- [workflows/README.md](workflows/README.md): optional project workflow tools.
+- [../项目工作流/README.md](../项目工作流/README.md): authoritative weed-plan-md
+  v2 workflow package and 0-Hop entry.
 
 ## Use And Support
 
@@ -55,6 +56,8 @@
   evidence and limits.
 - [fixes/ISSUE-OVERLAY-RESIZE.md](fixes/ISSUE-OVERLAY-RESIZE.md): accepted
   native overlay resizing repair.
+- [workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md](workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md):
+  current Windows stage-candidate validation workflow.
 - [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md): third-party sources
   and licenses.
 

@@ -51,9 +51,9 @@ The following values are present in the baseline source and protected by tests:
 
 | Invariant | Baseline evidence |
 | --- | --- |
-| One subtitle overlay | `src-tauri/src/windows/overlay.rs`: `MAX_OVERLAY_WINDOWS = 1` |
-| One active main translation session | `app/main.py`, `app/session_manager.py` and `/ws/{channel}` gating |
-| One active upstream Qwen WebSocket | Session manager and Qwen engine tests |
+| Current baseline: one subtitle overlay | `src-tauri/src/windows/overlay.rs`: `MAX_OVERLAY_WINDOWS = 1` |
+| Current baseline: one main translation session | `app/main.py`, `app/session_manager.py` and `/ws/{channel}` gating |
+| Current baseline: one active translation WebSocket | Session manager and Qwen engine tests |
 | 50 ms audio frame | `SAMPLE_RATE=16_000`, `CHUNK_SAMPLES=800`, `CHUNK_BYTES=1600`, `CHUNK_DURATION_MS=50` in `app/audio/pipeline.py` |
 | Bounded audio queue with drop-oldest behavior | `TX_QUEUE_MAXSIZE=8` and pipeline tests |
 | No Token, usage, billing or cost product fields | `FORBIDDEN_METER_KEYS`, session sanitization and exporter tests |
@@ -70,6 +70,11 @@ The following values are present in the baseline source and protected by tests:
 Changing an invariant requires a new explicit decision, matching code changes,
 tests and an update to this specification. A UI-only change must not alter these
 semantics.
+
+Bilingual-mixed translation or dual windows is a future target only. It requires
+an explicit architecture decision and synchronized update to the project
+contract before implementation. Until then, the current single-window and
+single-session baseline must not be changed preemptively.
 
 ## 4. Configuration And State Ownership
 
