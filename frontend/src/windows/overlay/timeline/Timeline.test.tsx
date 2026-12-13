@@ -209,7 +209,7 @@ describe("Timeline", () => {
       source_text: "",
       target_text: "你好",
       sent_id: 1,
-      source_hash: "e3b0c44298fc",
+      source_hash: "source-hash-empty",
       is_final: true,
       window_id: "main",
     });
@@ -232,7 +232,7 @@ describe("Timeline", () => {
       source_text: "Hello",
       target_text: "你好",
       sent_id: 1,
-      source_hash: "185f8db32271",
+      source_hash: "source-hash-one",
       is_final: true,
       window_id: "main",
     });

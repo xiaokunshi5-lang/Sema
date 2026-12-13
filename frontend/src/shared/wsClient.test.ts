@@ -171,7 +171,7 @@ describe("TranscriptSessionRecorder", () => {
     recorder.observe({
       type: "subtitle", window_id: "main", sent_id: 8,
       source_text: "Good morning", target_text: "早上好",
-      source_lang: "en", target_lang: "zh", source_hash: "185f8db32271",
+      source_lang: "en", target_lang: "zh", source_hash: "source-hash-one",
       is_final: true,
     });
     recorder.observe({
@@ -182,7 +182,7 @@ describe("TranscriptSessionRecorder", () => {
     expect(recorder.snapshot().entries).toHaveLength(1);
     expect(recorder.snapshot().entries[0]).toMatchObject({
       source: "Good morning", target: "早上好",
-      source_lang: "en", target_lang: "zh", source_hash: "185f8db32271",
+      source_lang: "en", target_lang: "zh", source_hash: "source-hash-one",
     });
   });
 

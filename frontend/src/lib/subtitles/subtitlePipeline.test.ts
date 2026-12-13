@@ -86,15 +86,15 @@ describe("subtitlePipeline", () => {
     let state = createSubtitlePipelineState();
     state = applySubtitleEvent(state, {
       type: "subtitle.final", source_text: "Hello", target_text: "你好",
-      is_final: true, sent_id: 1, source_hash: "185f8db32271",
+      is_final: true, sent_id: 1, source_hash: "source-hash-one",
     });
     state = applySubtitleEvent(state, {
       type: "subtitle.final", source_text: "", target_text: "你好",
-      is_final: true, sent_id: 1, source_hash: "e3b0c44298fc",
+      is_final: true, sent_id: 1, source_hash: "source-hash-empty",
     });
     expect(state.entries).toHaveLength(1);
     expect(state.entries[0].source).toBe("Hello");
-    expect(state.entries[0].sourceHash).toBe("185f8db32271");
+    expect(state.entries[0].sourceHash).toBe("source-hash-one");
   });
 
   it("merges a final fragment into the matched main card", () => {
@@ -180,7 +180,7 @@ describe("subtitlePipeline", () => {
       target_text: "你好",
       is_final: true,
       sent_id: 1,
-      source_hash: "e3b0c44298fc",
+      source_hash: "source-hash-empty",
       window_id: "main",
     });
     const firstRevision = state.revision;
@@ -190,7 +190,7 @@ describe("subtitlePipeline", () => {
       target_text: "你好",
       is_final: true,
       sent_id: 1,
-      source_hash: "185f8db32271",
+      source_hash: "source-hash-one",
       window_id: "main",
     });
 
@@ -199,7 +199,7 @@ describe("subtitlePipeline", () => {
       sentId: 1,
       source: "Hello",
       target: "你好",
-      sourceHash: "185f8db32271",
+      sourceHash: "source-hash-one",
     });
     expect(state.revision).toBe(firstRevision + 1);
   });
