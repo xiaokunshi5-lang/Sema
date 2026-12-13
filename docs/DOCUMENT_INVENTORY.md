@@ -94,6 +94,7 @@ The table is maintained by `scripts/check_document_baseline.py --inventory`.
 | 计划 | 计划文档目录/R10_悬浮窗不可见_问题定位书.md | R10 悬浮窗不可见问题定位书 | 2026-11-23 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
 | 计划 | 计划文档目录/README.md | HARRY Translate-V2 实时同声传译系统（双平台改进工程） | 2026-11-22 | 已旧 | 正文保留；不作为现行实现依据 |
 | 计划 | 计划文档目录/参考图反向提示词.md | 参考图反向提示词（waypath 旅行 App 配色灵感图） | 2026-12-12 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 计划 | 计划文档目录/基线索引入口.md | 基线索引入口 | 2026-12-13 | 现行 | 规划依据；代码状态以基线索引为准 |
 | 计划 | 计划文档目录/开工提示词.md | HARRY Translate V2 Windows 专版开工提示词（R01-R17 唯一主线） | 2026-12-03 | 已旧 | 正文保留；不作为现行实现依据 |
 | 计划 | 计划文档目录/文档一致性审计报告_2026-12-04.md | 文档一致性审计报告（2026-12-04） | 2026-12-03 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
 | 计划 | 计划文档目录/计划文档-UI只留浅色青柠-Codex执行.md | Harry Translate UI 收口计划文档（Codex 执行） | 2026-12-12 | 现行 | 规划依据；代码状态以基线索引为准 |
@@ -103,33 +104,33 @@ The table is maintained by `scripts/check_document_baseline.py --inventory`.
 | 仓库 | docs/BASELINE_INDEX.md | HARRY Translate V2 Baseline Index | 2026-12-13 | 现行 | 与当前基线入口一致 |
 | 仓库 | docs/CROSS_PLATFORM_CONSISTENCY.md | Code-Derived Cross-Platform Consistency Specification | 2026-12-13 | 现行 | 与当前基线入口一致 |
 | 仓库 | docs/DOCUMENT_INVENTORY.md | Documentation Inventory | 2026-12-13 | 现行 | 与当前基线入口一致 |
-| 仓库 | docs/MAC_EXECUTION_PLAN.md | HARRY Translate V2 Mac 实施边界 | 2026-12-01 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/MULTIPLATFORM_RELEASE.md | Multi-Platform Development And Release | 2026-12-04 | 现行 | 与当前基线入口一致 |
-| 仓库 | docs/README.md | Documentation Index | 2026-12-04 | 现行 | 与当前基线入口一致 |
-| 仓库 | docs/RELEASE_REPORT_R18.1.md | HARRY Translate V2 Mac R18.1 发布记录 | 2026-12-01 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/RELEASE_REPORT_R18.md | HARRY Translate V2 Mac R18 验收与发布记录 | 2026-11-24 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/RELEASE_REPORT_v2.0.md | HARRY Translate V2 Mac 发布验收报告 | 2026-11-24 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/MAC_EXECUTION_PLAN.md | HARRY Translate V2 Mac 实施边界 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/MULTIPLATFORM_RELEASE.md | Multi-Platform Development And Release | 2026-12-13 | 现行 | 与当前基线入口一致 |
+| 仓库 | docs/README.md | Documentation Index | 2026-12-13 | 现行 | 与当前基线入口一致 |
+| 仓库 | docs/RELEASE_REPORT_R18.1.md | HARRY Translate V2 Mac R18.1 发布记录 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/RELEASE_REPORT_R18.md | HARRY Translate V2 Mac R18 验收与发布记录 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/RELEASE_REPORT_v2.0.md | HARRY Translate V2 Mac 发布验收报告 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
 | 仓库 | docs/REPOSITORY_GOVERNANCE.md | Repository Governance | 2026-12-13 | 现行 | 与当前基线入口一致 |
-| 仓库 | docs/WINDOWS_BACKEND_AUDIT.md | Windows 后端现状与修复基线 | 2026-12-05 | 已旧 | 正文保留；不作为现行实现依据 |
-| 仓库 | docs/WINDOWS_INSTALLER.md | Windows Installer Contract | 2026-12-05 | 现行 | 与当前基线入口一致 |
-| 仓库 | docs/fixes/ISSUE-OVERLAY-RESIZE.md | 悬浮窗口无法调整大小修复记录 | 2026-12-01 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/releases/DUAL_PLATFORM_v2.0.md | HARRY Translate V2 Dual-Platform Release | 2026-12-04 | 现行 | 与当前基线入口一致 |
+| 仓库 | docs/WINDOWS_BACKEND_AUDIT.md | Windows 后端现状与修复基线 | 2026-12-13 | 已旧 | 正文保留；不作为现行实现依据 |
+| 仓库 | docs/WINDOWS_INSTALLER.md | Windows Installer Contract | 2026-12-13 | 现行 | 与当前基线入口一致 |
+| 仓库 | docs/fixes/ISSUE-OVERLAY-RESIZE.md | 悬浮窗口无法调整大小修复记录 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/releases/DUAL_PLATFORM_v2.0.md | HARRY Translate V2 Dual-Platform Release | 2026-12-13 | 现行 | 与当前基线入口一致 |
 | 仓库 | docs/releases/README.md | Release Records | 2026-12-13 | 现行 | 与当前基线入口一致 |
-| 仓库 | docs/releases/archive/windows-w1-w6/DUAL_PLATFORM_v2.0-retired-template.md | HARRY Translate V2 双平台发布（`v2.0-dual-platform-ready`） | 2026-12-04 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/releases/archive/windows-w1-w6/W1.md | Windows W1 交付报告 | 2026-12-04 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/releases/archive/windows-w1-w6/W2.md | Windows W2 交付报告 | 2026-12-04 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/releases/archive/windows-w1-w6/W3.md | Windows W3 交付报告 | 2026-12-04 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/releases/archive/windows-w1-w6/W4.md | Windows W4 交付报告 | 2026-12-04 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/releases/archive/windows-w1-w6/W5.md | Windows W5 交付报告 | 2026-12-04 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
-| 仓库 | docs/releases/archive/windows-w1-w6/W6.md | Windows W6 交付报告 | 2026-12-04 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/releases/archive/windows-w1-w6/DUAL_PLATFORM_v2.0-retired-template.md | HARRY Translate V2 双平台发布（`v2.0-dual-platform-ready`） | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/releases/archive/windows-w1-w6/W1.md | Windows W1 交付报告 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/releases/archive/windows-w1-w6/W2.md | Windows W2 交付报告 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/releases/archive/windows-w1-w6/W3.md | Windows W3 交付报告 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/releases/archive/windows-w1-w6/W4.md | Windows W4 交付报告 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/releases/archive/windows-w1-w6/W5.md | Windows W5 交付报告 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
+| 仓库 | docs/releases/archive/windows-w1-w6/W6.md | Windows W6 交付报告 | 2026-12-13 | 历史归档 | 历史证据保留；不得据此声明当前交付 |
 | 仓库 | docs/releases/windows/STAGE-1-R01-R02.md | Windows Stage 1 record (R01-R02) | 2026-12-13 | 现行 | 与当前基线入口一致 |
-| 仓库 | docs/workflows/README.md | 开设项目时直接拖动 | 2026-12-05 | 已旧 | 正文保留；不作为现行实现依据 |
-| 仓库 | docs/workflows/UI审美与开源组件借鉴工作流.md | 通用工业级 UI 审美、微交互与开源组件借鉴工作流规范 (UI Aesthetics, Motion & Harvest Constitution) | 2026-11-24 | 已旧 | 正文保留；不作为现行实现依据 |
-| 仓库 | docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md | Windows 分阶段真机验证与协作工作流 | 2026-12-05 | 现行 | 与当前基线入口一致 |
-| 仓库 | docs/workflows/工作流完善调研与实施计划.md | 全局工作流项目化适配：调研与实施计划 | 2026-11-24 | 已旧 | 正文保留；不作为现行实现依据 |
-| 仓库 | docs/workflows/程序修复工作流.md | 通用工业级程序修复与Bug清零工作流规范 (Bug-Fix & Self-Repair Constitution) | 2026-11-24 | 已旧 | 正文保留；不作为现行实现依据 |
-| 仓库 | docs/workflows/计划工作流.md | 通用工业级软件工程与多智能体出厂验收工作流规范 (Spec-Driven & Watchdog Constitution) | 2026-11-24 | 已旧 | 正文保留；不作为现行实现依据 |
-| 仓库 | docs/workflows/项目契约模板.md | 项目专属契约 (PROJECT_CONTRACT) | 2026-11-24 | 已旧 | 正文保留；不作为现行实现依据 |
-| 仓库 | docs/workflows/项目适配与契约初始化工作流.md | 项目适配与契约初始化工作流 (Project Contract Bootstrap) | 2026-11-24 | 已旧 | 正文保留；不作为现行实现依据 |
+| 仓库 | docs/workflows/README.md | 开设项目时直接拖动 | 2026-12-13 | 已旧 | 正文保留；不作为现行实现依据 |
+| 仓库 | docs/workflows/UI审美与开源组件借鉴工作流.md | 通用工业级 UI 审美、微交互与开源组件借鉴工作流规范 (UI Aesthetics, Motion & Harvest Constitution) | 2026-12-13 | 已旧 | 正文保留；不作为现行实现依据 |
+| 仓库 | docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md | Windows 分阶段真机验证与协作工作流 | 2026-12-13 | 现行 | 与当前基线入口一致 |
+| 仓库 | docs/workflows/工作流完善调研与实施计划.md | 全局工作流项目化适配：调研与实施计划 | 2026-12-13 | 已旧 | 正文保留；不作为现行实现依据 |
+| 仓库 | docs/workflows/程序修复工作流.md | 通用工业级程序修复与Bug清零工作流规范 (Bug-Fix & Self-Repair Constitution) | 2026-12-13 | 已旧 | 正文保留；不作为现行实现依据 |
+| 仓库 | docs/workflows/计划工作流.md | 通用工业级软件工程与多智能体出厂验收工作流规范 (Spec-Driven & Watchdog Constitution) | 2026-12-13 | 已旧 | 正文保留；不作为现行实现依据 |
+| 仓库 | docs/workflows/项目契约模板.md | 项目专属契约 (PROJECT_CONTRACT) | 2026-12-13 | 已旧 | 正文保留；不作为现行实现依据 |
+| 仓库 | docs/workflows/项目适配与契约初始化工作流.md | 项目适配与契约初始化工作流 (Project Contract Bootstrap) | 2026-12-13 | 已旧 | 正文保留；不作为现行实现依据 |
 
 <!-- HT-DOC-INVENTORY END -->
