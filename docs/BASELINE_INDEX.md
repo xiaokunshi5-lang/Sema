@@ -149,6 +149,24 @@ counts at this baseline are:
 | New-session entry simulation | One 0-Hop block in `AGENTS.md`; `项目工作流/核心守则.md` and confirmed contract resolved from a clean environment |
 | Risk routing | Declared `R0` correctly escalated to `R2` with exit `110`; declared `R2` returned `0` |
 
+### Rollback
+
+The migration can be reversed without touching user data or historical tags:
+
+1. Do not run a destructive rollback until the user has reviewed
+   `项目工作流/scripts/rollback.sh <target> --dry-run`.
+2. For Git-only rollback, revert the workflow migration commit and its
+   documentation follow-ups in reverse order; keep the earlier documentation
+   baseline commits unless the user also requests undoing step 2.
+3. If file restoration is required, extract the pre-migration snapshot outside
+   the repository first, compare `AGENTS.md`, `.agents/PROJECT_CONTRACT.md` and
+   the old workflow directories, then restore only the user-approved paths.
+4. Remove `项目工作流/` only as part of an approved full rollback; the local
+   `.agents/workflow.config`, `.agents/TASK_CARD.md`, `.agents/baseline/` and
+   build environments are ignored process data and can be regenerated.
+5. Never delete or rewrite historical tags, Releases, the original
+   `ui/light-lime-only` worktree changes, user configuration, logs or exports.
+
 ## Current Governance Boundary
 
 - Step 1 baseline audit is complete.
