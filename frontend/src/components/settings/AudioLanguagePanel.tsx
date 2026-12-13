@@ -1,6 +1,6 @@
 import { useLocale, type Message } from "../../i18n/Locale";
 import type { ReactNode } from "react";
-import { AlertTriangle, ArrowRight, Mic2, Radio } from "lucide-react";
+import { AlertTriangle, ArrowRight, Info, Mic2, Radio } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAudioDevices, selectAudioInput } from "../../shared/apiClient";
 import type {
@@ -247,6 +247,16 @@ export function AudioLanguagePanel({
             : t("选择字幕的源语言与目标语言。")
         }
       >
+        {isBidirectional ? (
+          <div className="settings-notice" role="status">
+            <Info size={18} aria-hidden="true" />
+            <span>
+              <small>
+                {t("实验模式自动识别中英说话语种，并为每句字幕选择相反方向。")}
+              </small>
+            </span>
+          </div>
+        ) : null}
         <SettingsField
           label={t("源语言")}
           help={

@@ -1,3 +1,14 @@
+<!-- HT-DOC-METADATA START -->
+> **文档元数据**
+>
+> - 编号：`HT-DOC-20261213-097`
+> - 状态：`已旧`
+> - 修改日期：`2026-12-13`
+> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 关系：由第 3 步安装的 `项目工作流/` v2 入口取代
+> - 主题：通用工业级 UI 审美、微交互与开源组件借鉴工作流规范 (UI Aesthetics, Motion & Harvest Constitution)
+<!-- HT-DOC-METADATA END -->
+
 # 通用工业级 UI 审美、微交互与开源组件借鉴工作流规范 (UI Aesthetics, Motion & Harvest Constitution)
 
 > **文档代码**：`UI_AESTHETICS_WORKFLOW.md` / `UI审美与开源组件借鉴工作流.md`  

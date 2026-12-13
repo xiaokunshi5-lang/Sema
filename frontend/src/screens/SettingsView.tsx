@@ -154,7 +154,7 @@ function useCompactSettings() {
 export function SettingsView() {
   const { t } = useLocale();
   const preferences = useWorkspaceAppearance();
-  const { appearance, theme, sidebarContrast, workspaceHref } = preferences;
+  const { appearance, theme, workspaceHref } = preferences;
   const sidebar = useSettingsSplit("sidebar");
   const preview = useSettingsSplit("preview");
   const [previewChoices, setPreviewChoices] = useState<Partial<Record<TabId, boolean>>>({});
@@ -528,7 +528,7 @@ export function SettingsView() {
       data-theme={theme}
       style={sidebar.style}
     >
-      <aside className="settings-sidebar" id="settings-sidebar" data-sidebar-contrast={sidebarContrast}>
+      <aside className="settings-sidebar" id="settings-sidebar">
         <div className="settings-brand" aria-label="HARRY Translate">
           <BrandMark />
           <span>
@@ -557,7 +557,7 @@ export function SettingsView() {
         </Tabs.List>
 
         <div className="settings-sidebar__preferences">
-          <WorkspacePreferences preferences={preferences} showSidebarContrast />
+          <WorkspacePreferences compactLabel />
         </div>
         {nativeRuntime ? (
           <div className="settings-sidebar__footer settings-sidebar__footer--native">

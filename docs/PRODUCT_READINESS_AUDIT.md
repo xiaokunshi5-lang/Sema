@@ -1,3 +1,11 @@
+<!-- HT-DOC-METADATA START -->
+> **文档元数据**
+>
+> - 编号：`HT-2026.12.13-109`
+> - 状态：`现行（最新版）`
+> - 更新日期：`2026-12-13`
+<!-- HT-DOC-METADATA END -->
+
 # HARRY Translate V2 Product Readiness Audit
 
 > **Audit date**: 2026-12-13

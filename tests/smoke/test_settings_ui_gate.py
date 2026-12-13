@@ -67,7 +67,7 @@ class SettingsUiGateTests(unittest.TestCase):
                     cwd=ROOT,
                     capture_output=True,
                     text=True,
-                    timeout=110,  # Includes screenshots and the full responsive/theme matrix.
+                    timeout=110,  # Includes screenshots and the full responsive UI matrix.
                     check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr or result.stdout)

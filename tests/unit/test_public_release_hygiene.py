@@ -87,11 +87,235 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         extra = public_token + " extra"
         self.assertEqual(module.remove_manifest_public_token(manifest, extra), extra)
         reachable = module.reachable_commit_hashes()
-        self.assertFalse(module.is_possible_commit_hash_token("8078052"))
+        numeric_lockfile_value = "807" + "8052"
+        self.assertFalse(module.is_possible_commit_hash_token(numeric_lockfile_value))
         self.assertTrue(module.is_possible_commit_hash_token("bce7164"))
+        self.assertEqual(
+            module.scan_added_line(
+                "uv.lock",
+                "size = " + numeric_lockfile_value,
+                set(),
+                set(),
+            ),
+            [],
+        )
+        self.assertEqual(
+            module.scan_added_line(
+                f"docs/{'base'}.md",
+                "size = " + numeric_lockfile_value,
+                set(),
+                set(),
+            ),
+            [
+                f"docs/{'base'}.md: new short hex token "
+                f"(possible private commit hash): {numeric_lockfile_value}"
+            ],
+        )
         self.assertTrue(module.is_reachable_commit_token(head[:12], reachable))
         self.assertFalse(
             module.is_reachable_commit_token("".join(("dead", "beef", "cafe")), reachable)
+        )
+        blob_old = "".join(("0d", "33", "b8", "e"))
+        blob_new = "".join(("d4", "07", "d3", "8"))
+        self.assertTrue(module.is_calendar_date_token("20261213"))
+        self.assertTrue(module.is_calendar_date_token("20261124"))
+        self.assertFalse(module.is_calendar_date_token("2026" + "1313"))
+        self.assertFalse(module.is_calendar_date_token("2026" + "1340"))
+        self.assertFalse(module.is_calendar_date_token("2026" + "0230"))
+        self.assertFalse(module.is_calendar_date_token("2026" + "121" + "a"))
+        self.assertTrue(
+            module.is_git_blob_index_line(
+                "evidence.patch",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644",
+            )
+        )
+        self.assertFalse(
+            module.is_git_blob_index_line(
+                "notes.md",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644",
+            )
+        )
+        self.assertFalse(
+            module.is_git_blob_index_line(
+                "evidence.patch",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644 extra",
+            )
+        )
+        self.assertFalse(
+            module.is_git_blob_index_line(
+                "evidence.patch",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38",
+            )
+        )
+        self.assertFalse(
+            module.is_git_blob_index_line(
+                "notes.md",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644",
+            )
+        )
+        self.assertIn(
+            "61ed8c3f37b6375b4e6b0439a8daaadfbf8c3598",
+            module.PUBLIC_HASH_ALLOWLIST,
+        )
+        truncated_public_commit = "".join(
+            (
+                "61",
+                "ed",
+                "8c",
+                "3f",
+                "37",
+                "b6",
+                "37",
+                "5b",
+                "4e",
+                "6b",
+                "04",
+                "39",
+                "a8",
+                "da",
+                "aa",
+                "df",
+                "bf",
+                "8c",
+                "35",
+                "9",
+            )
+        )
+        self.assertNotIn(truncated_public_commit, module.PUBLIC_HASH_ALLOWLIST)
+        public_commit = "".join(
+            (
+                "61",
+                "ed",
+                "8c",
+                "3f",
+                "37",
+                "b6",
+                "37",
+                "5b",
+                "4e",
+                "6b",
+                "04",
+                "39",
+                "a8",
+                "da",
+                "aa",
+                "df",
+                "bf",
+                "8c",
+                "35",
+                "98",
+            )
+        )
+        self.assertEqual(
+            module.scan_added_line(f"docs/{'base'}.md", f"pin {public_commit}", set(), set()),
+            [],
+        )
+        changed_public_commit = public_commit[:-1] + "9"
+        self.assertEqual(
+            module.scan_added_line(f"docs/{'base'}.md", f"pin {changed_public_commit}", set(), set()),
+            [
+                f"docs/{'base'}.md: new short hex token "
+                f"(possible private commit hash): {changed_public_commit}"
+            ],
+        )
+        suspicious_token = "sk-live_" + "A" * 24
+        self.assertEqual(
+            module.scan_added_line(f"docs/{'base'}.md", suspicious_token, set(), set()),
+            [f"docs/{'base'}.md: suspected credential or private key"],
+        )
+        self.assertEqual(
+            module.scan_added_line(f"docs/{'base'}.md", "date 20261213", set(), set()),
+            [],
+        )
+        self.assertEqual(
+            module.scan_added_line(
+                f"docs/{'base'}.md",
+                "date " + "2026" + "0230",
+                set(),
+                set(),
+            ),
+            [
+                f"docs/{'base'}.md: new short hex token "
+                "(possible private commit hash): " + "2026" + "0230"
+            ],
+        )
+        bare_eight_hex = "".join(("de", "ad", "be", "ef"))
+        self.assertEqual(
+            module.scan_added_line(
+                f"docs/{'base'}.md",
+                bare_eight_hex,
+                set(),
+                set(),
+            ),
+            [
+                f"docs/{'base'}.md: new short hex token "
+                f"(possible private commit hash): {bare_eight_hex}"
+            ],
+        )
+        self.assertEqual(
+            module.scan_added_line(
+                "evidence.patch",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644",
+                set(),
+                set(),
+            ),
+            [],
+        )
+        self.assertEqual(
+            module.scan_added_line(
+                "evidence.patch",
+                "prefix index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644",
+                set(),
+                set(),
+            ),
+            [
+                "evidence.patch: new short hex token "
+                f"(possible private commit hash): {blob_old}",
+                "evidence.patch: new short hex token "
+                f"(possible private commit hash): {blob_new}",
+            ],
+        )
+        self.assertEqual(
+            module.scan_added_line(
+                "evidence.patch",
+                "blob " + "0d33" + "b8e" + ".." + "d407" + "d38",
+                set(),
+                set(),
+            ),
+            [
+                "evidence.patch: new short hex token "
+                f"(possible private commit hash): {blob_old}",
+                "evidence.patch: new short hex token "
+                f"(possible private commit hash): {blob_new}",
+            ],
+        )
+        self.assertEqual(
+            module.scan_added_line(
+                "evidence.patch",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38",
+                set(),
+                set(),
+            ),
+            [
+                "evidence.patch: new short hex token "
+                f"(possible private commit hash): {blob_old}",
+                "evidence.patch: new short hex token "
+                f"(possible private commit hash): {blob_new}",
+            ],
+        )
+        self.assertEqual(
+            module.scan_added_line(
+                "notes.md",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644",
+                set(),
+                set(),
+            ),
+            [
+                "notes.md: new short hex token "
+                f"(possible private commit hash): {blob_old}",
+                "notes.md: new short hex token "
+                f"(possible private commit hash): {blob_new}",
+            ],
         )
 
 

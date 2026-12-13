@@ -365,7 +365,7 @@ function Frame({
           onClick={() => setQuickOpen((value) => !value)}
         >
           <BookmarkPlus size={16} />{t("快捷词条")}</button>
-        <WorkspacePreferences preferences={theme} />
+        <WorkspacePreferences />
         <a href={workspaceHref("/settings")} className="monitor-settings">
           <Settings2 size={17} />{t("设置")}</a>
       </header>
