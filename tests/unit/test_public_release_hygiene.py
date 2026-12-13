@@ -91,6 +91,32 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         self.assertFalse(
             module.is_reachable_commit_token("".join(("dead", "beef", "cafe")), reachable)
         )
+        self.assertTrue(module.is_calendar_date_token("20261213"))
+        self.assertTrue(module.is_calendar_date_token("20261124"))
+        self.assertFalse(module.is_calendar_date_token("2026" + "1313"))
+        self.assertFalse(module.is_calendar_date_token("2026" + "121" + "a"))
+        self.assertTrue(
+            module.is_git_blob_index_line(
+                "evidence.patch",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644",
+            )
+        )
+        self.assertFalse(
+            module.is_git_blob_index_line(
+                "notes.md",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644",
+            )
+        )
+        self.assertFalse(
+            module.is_git_blob_index_line(
+                "evidence.patch",
+                "index " + "0d33" + "b8e" + ".." + "d407" + "d38" + " 100644 extra",
+            )
+        )
+        self.assertIn(
+            "61ed8c3f37b6375b4e6b0439a8daaadfbf8c3598",
+            module.PUBLIC_HASH_ALLOWLIST,
+        )
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ of a diff range instead of the whole tree.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import re
 import subprocess
 import sys
@@ -17,8 +18,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 HEX_TOKEN = re.compile(r"\b[0-9a-f]{7,40}\b")
+GIT_BLOB_INDEX_LINE = re.compile(r"index [0-9a-f]{7,40}\.\.[0-9a-f]{7,40}(?: [0-7]{6})?")
 # Public upstream pin (Mimi) that may legitimately appear on a new line.
-PUBLIC_HASH_ALLOWLIST = {"bce7164"}
+PUBLIC_HASH_ALLOWLIST = {
+    "bce7164",
+    # Public source commit for the MIT-licensed weed-plan-md v2 workflow.
+    "61ed8c3f37b6375b4e6b0439a8daaadfbf8c3598",
+}
 # Public Common Controls v6 assembly identity used by Windows, scoped to its manifest.
 COMMON_CONTROLS_PUBLIC_KEY_TOKEN = "6595b64144ccf1df"
 PRIVATE_TAG = re.compile(
@@ -93,6 +99,24 @@ def is_reachable_commit_token(token: str, reachable_hashes: set[str]) -> bool:
     return any(commit.startswith(token) for commit in reachable_hashes)
 
 
+def is_calendar_date_token(token: str) -> bool:
+    """Avoid treating valid compact YYYYMMDD dates as abbreviated commit IDs."""
+
+    if len(token) != 8 or not token.isdigit():
+        return False
+    try:
+        datetime.strptime(token, "%Y%m%d")
+    except ValueError:
+        return False
+    return True
+
+
+def is_git_blob_index_line(path: str, added: str) -> bool:
+    """Recognize Git blob IDs in embedded patch metadata, not commit references."""
+
+    return path.endswith((".patch", ".diff")) and GIT_BLOB_INDEX_LINE.fullmatch(added) is not None
+
+
 def remove_manifest_public_token(path: str, added: str) -> str:
     if path == "src-tauri/windows.manifest":
         attribute = f'publicKeyToken="{COMMON_CONTROLS_PUBLIC_KEY_TOKEN}"'
@@ -118,9 +142,14 @@ def scan(range_spec: str) -> list[str]:
         added = line[1:]
         if current_file in DETECTION_PATTERN_FILES:
             continue
-        for token in HEX_TOKEN.findall(remove_manifest_public_token(current_file, added)):
+        tokens = [] if is_git_blob_index_line(current_file, added) else HEX_TOKEN.findall(
+            remove_manifest_public_token(current_file, added)
+        )
+        for token in tokens:
             if not token.strip("0"):
                 # GitHub uses an all-zero SHA in first-push event payloads.
+                continue
+            if is_calendar_date_token(token):
                 continue
             if (
                 token not in known
