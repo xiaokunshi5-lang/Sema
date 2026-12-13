@@ -1914,10 +1914,14 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
 .settings-shell[data-appearance="light"][data-theme="lime"] .settings-nav { gap: 8px; margin-top: 24px; }
 .settings-shell[data-appearance="light"][data-theme="lime"] .settings-nav button[role="tab"] {
   display: flex; align-items: center; justify-content: flex-start;
+  min-width: 0; overflow: hidden;
   min-height: 52px; padding: 8px 16px 8px 8px; gap: 12px; border-radius: 999px;
   color: var(--ink); transition: background-color 120ms ease, color 120ms ease;
 }
-.settings-shell[data-appearance="light"][data-theme="lime"] .settings-nav button[role="tab"] > strong { font-size: 16px; font-weight: 700; letter-spacing: 0.01em; }
+.settings-shell[data-appearance="light"][data-theme="lime"] .settings-nav button[role="tab"] > strong {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 16px; font-weight: 700; letter-spacing: 0.01em;
+}
 .settings-shell[data-appearance="light"][data-theme="lime"] .settings-nav button[role="tab"] svg {
   box-sizing: border-box; width: 36px; height: 36px; padding: 8px; flex: none;
   border-radius: 999px; background: #dde5dd; color: #3a4a3f; stroke-width: 2.2;

@@ -177,7 +177,9 @@ The migration can be reversed without touching user data or historical tags:
 | Interface preferences | Language only, Chinese/English switching verified |
 | Backend/Tauri/subtitle/overlay | No implementation files changed |
 | Frontend checks | Typecheck PASS, `85/85` Vitest tests PASS, production build PASS |
+| Backend regression | Full unified command PASS: `407 passed`, `26 skipped`, `585 subtests passed` |
 | Runtime checks | All five settings tabs, monitor page, 900/620px layouts, focus/navigation and computed colors verified |
+| PR #11 coordination | `origin/pr-11` is not an ancestor; branch-wide overlap is `docs/README.md`, `messages.ts`, `SettingsView.tsx`; UI-local overlap is the latter two |
 | Evidence | `docs/ui-light-lime-2026-12-12/final.patch` and three PNG screenshots |
 | Current state | Locally complete, awaiting explicit user confirmation; not pushed or merged |
 
