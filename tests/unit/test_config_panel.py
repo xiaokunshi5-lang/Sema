@@ -5,10 +5,12 @@ import json
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
 from app.config_store import ConfigStore
+from app.engines.base import EngineState
 from app.main import create_app
 from tests.unit.test_bootstrap_config import PLACEHOLDER, VALID_KEY, asgi_request
 
@@ -224,6 +226,89 @@ class ConfigPanelTests(unittest.TestCase):
         self.assertTrue(probe.called)
         self.assertEqual(probe.call_args.kwargs["api_key"], VALID_KEY)
         self.assertNotIn(VALID_KEY.encode("utf-8"), response.body)
+
+    def test_provider_probe_is_rejected_during_active_realtime_session(self) -> None:
+        application = create_app(self.root, enable_audio_capture=False)
+        application.state.realtime_enabled = True
+        with patch("app.main.AidgeBidirectionalAdapter") as adapter:
+            response = asyncio_run(
+                asgi_request(
+                    application,
+                    "/api/providers/test",
+                    method="POST",
+                    payload={"provider": "aidge_bidirectional"},
+                )
+            )
+        self.assertEqual(response.status, 409)
+        self.assertEqual(
+            json.loads(response.body)["error_code"], "realtime_session_active"
+        )
+        adapter.assert_not_called()
+
+    def test_incomplete_aidge_probe_remains_registered_and_blocks_replacement(self) -> None:
+        class ProbeEngine:
+            current_state = EngineState.IDLE
+            session_update_count = 0
+            close_calls = 0
+
+            def connect(self) -> bool:
+                self.current_state = EngineState.READY
+                return True
+
+            def close(self) -> None:
+                self.close_calls += 1
+                self.current_state = EngineState.RECONNECTING
+
+            def send_audio(self, _pcm: bytes) -> bool:
+                return False
+
+            def state_event(self) -> dict[str, str]:
+                return {"type": "engine_state", "state": self.current_state.value}
+
+        store = ConfigStore(self.root)
+        store.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID", "test-access-id")
+        store.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "test-access-secret")
+        application = create_app(self.root, enable_audio_capture=False)
+        probe_engine = ProbeEngine()
+        with patch("app.main.AidgeBidirectionalAdapter", return_value=probe_engine):
+            response = asyncio_run(
+                asgi_request(
+                    application,
+                    "/api/providers/test",
+                    method="POST",
+                    payload={"provider": "aidge_bidirectional"},
+                )
+            )
+        controller = application.state.session_manager.controller("main")
+        self.assertEqual(response.status, 503)
+        self.assertEqual(
+            json.loads(response.body)["error_code"],
+            "provider_probe_shutdown_incomplete",
+        )
+        self.assertIs(controller.engine, probe_engine)
+        self.assertTrue(controller.close_incomplete)
+        application.state.session_manager.add_client("main", object())
+        self.assertFalse(asyncio_run(controller.start()))
+        self.assertIs(controller.engine, probe_engine)
+
+    def test_provider_probe_is_rejected_for_registered_ready_engine(self) -> None:
+        application = create_app(self.root, enable_audio_capture=False)
+        controller = application.state.session_manager.controller("main")
+        controller.engine = SimpleNamespace(current_state="ready")
+        with patch("app.main.AidgeBidirectionalAdapter") as adapter:
+            response = asyncio_run(
+                asgi_request(
+                    application,
+                    "/api/providers/test",
+                    method="POST",
+                    payload={"provider": "aidge_bidirectional"},
+                )
+            )
+        self.assertEqual(response.status, 409)
+        self.assertEqual(
+            json.loads(response.body)["error_code"], "realtime_session_active"
+        )
+        adapter.assert_not_called()
 
     def test_corrupt_settings_are_backed_up_and_replaced_with_defaults(self) -> None:
         store = ConfigStore(self.root)

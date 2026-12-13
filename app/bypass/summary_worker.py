@@ -520,16 +520,34 @@ class SummaryWorker:
                 return
             if utterance.generation < self._generation:
                 continue
-            self._buffer.append(utterance)
-            text = (
-                utterance.target_text
-                if utterance.target_text
-                else utterance.source_text
+            existing_index = next(
+                (
+                    index
+                    for index, existing in enumerate(self._buffer)
+                    if utterance.sent_id > 0
+                    and existing.sent_id == utterance.sent_id
+                    and existing.generation == utterance.generation
+                ),
+                None,
             )
+            if existing_index is not None:
+                previous = self._buffer[existing_index]
+                previous_text = previous.target_text or previous.source_text
+                self._pending_words = max(
+                    0, self._pending_words - _word_units(previous_text)
+                )
+                self._buffer_chars = max(
+                    0,
+                    self._buffer_chars
+                    - len(previous.source_text)
+                    - len(previous.target_text),
+                )
+                self._buffer[existing_index] = utterance
+            else:
+                self._buffer.append(utterance)
+            text = utterance.target_text or utterance.source_text
             self._pending_words += _word_units(text)
-            self._buffer_chars += len(utterance.source_text) + len(
-                utterance.target_text
-            )
+            self._buffer_chars += len(utterance.source_text) + len(utterance.target_text)
             self._trim_buffer()
 
     def _trim_buffer(self) -> None:

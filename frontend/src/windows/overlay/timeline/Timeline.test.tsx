@@ -202,6 +202,52 @@ describe("Timeline", () => {
     expect(surface.querySelector(".timeline-return-live")).toBeNull();
   });
 
+  it("keeps a late-source final on the same card and follows the live edge", () => {
+    let pipeline = createSubtitlePipelineState();
+    pipeline = applySubtitleEvent(pipeline, {
+      type: "subtitle",
+      source_text: "",
+      target_text: "你好",
+      sent_id: 1,
+      source_hash: "e3b0c44298fc",
+      is_final: true,
+      window_id: "main",
+    });
+    const surface = renderTimeline(false, pipeline);
+    const scroller = surface.querySelector(".overlay-timeline") as HTMLDivElement;
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      value: 700,
+    });
+    Object.defineProperty(scroller, "clientHeight", {
+      configurable: true,
+      value: 300,
+    });
+    const beforeCard = surface.querySelector(
+      ".overlay-timeline-entry.is-final",
+    ) as HTMLElement;
+
+    pipeline = applySubtitleEvent(pipeline, {
+      type: "subtitle",
+      source_text: "Hello",
+      target_text: "你好",
+      sent_id: 1,
+      source_hash: "185f8db32271",
+      is_final: true,
+      window_id: "main",
+    });
+    rerenderTimeline(pipeline);
+
+    const cards = surface.querySelectorAll(".overlay-timeline-entry.is-final");
+    const correctedCard = cards[0] as HTMLElement;
+    expect(cards).toHaveLength(1);
+    expect(correctedCard).toBe(beforeCard);
+    expect(correctedCard.dataset.sentId).toBe("1");
+    expect(correctedCard.textContent).toContain("Hello");
+    expect(correctedCard.textContent).toContain("你好");
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  });
+
   it("patches a finalized card in place with a stable key and no warning UI", () => {
     const rect = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")

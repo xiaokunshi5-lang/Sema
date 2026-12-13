@@ -19,6 +19,7 @@ export function ProvidersPanel({
   catalog,
   apiKeyMask,
   needsSetup,
+  realtimeActive,
   error,
   testState,
   testResult,
@@ -32,6 +33,7 @@ export function ProvidersPanel({
   catalog: ProviderCatalog | null;
   apiKeyMask: string;
   needsSetup: boolean;
+  realtimeActive: boolean;
   error: string;
   testState: "idle" | "testing" | "success" | "error";
   testResult: ProviderTestResult | null;
@@ -47,6 +49,7 @@ export function ProvidersPanel({
   const [alibabaId, setAlibabaId] = useState("");
   const [alibabaSecret, setAlibabaSecret] = useState("");
   const isAlibaba = draft.active_provider === "aidge_bidirectional";
+  const isLowCostRoute = draft.active_provider === "paraformer_qwen_mt";
   const providers = Object.values(catalog?.providers || {});
   const activeProvider =
     catalog?.providers[draft.active_provider] || providers[0] || null;
@@ -85,7 +88,9 @@ export function ProvidersPanel({
             <small>
               {isAlibaba
                 ? t("填写阿里云 AccessKey ID 和 Secret，再运行握手测验。")
-                : t("填写后先更新密钥，再运行连通性测验。")}
+                : isLowCostRoute
+                  ? t("填写 DashScope API Key 和 Workspace ID，再运行连通性检查。")
+                  : t("填写后先更新密钥，再运行连通性测验。")}
             </small>
           </span>
         </div>
@@ -98,14 +103,19 @@ export function ProvidersPanel({
       >
         <SettingsField
           label={t("翻译模式")}
-          help={t("双向模式为实验功能，仅支持中英对话。")}
+          help={t("双向实验仅支持中英。服务提供商可切换一体式语音同传或低成本分段路线。")}
         >
           <Select
             ariaLabel={t("翻译模式")}
             value={draft.translation_mode}
             onChange={(mode) => {
+              const currentProvider = catalog?.providers[draft.active_provider];
               const providerId =
-                mode === "bidirectional" ? "aidge_bidirectional" : "qwen";
+                mode === "bidirectional"
+                  ? currentProvider?.source_detection === "automatic_bidirectional"
+                    ? draft.active_provider
+                    : "aidge_bidirectional"
+                  : "qwen";
               const provider = catalog?.providers[providerId];
               onImmediate({
                 translation_mode: mode as "single" | "bidirectional",
@@ -121,7 +131,16 @@ export function ProvidersPanel({
           </Select>
         </SettingsField>
 
-        <SettingsField label={t("服务提供商")} help={t("当前使用的翻译引擎")}>
+        <SettingsField
+          label={t("服务提供商")}
+          help={
+            isLowCostRoute
+              ? t("低成本路线：Paraformer 按音频时长识别，Qwen-MT-Flash 按文本量翻译；流式延迟可能略高。")
+              : isAlibaba
+                ? t("一体式中英双向语音同传实验路线。")
+                : t("当前使用的翻译引擎")
+          }
+        >
           <Select
             ariaLabel={t("服务提供商")}
             value={draft.active_provider}
@@ -130,7 +149,10 @@ export function ProvidersPanel({
               onImmediate({
                 active_provider: providerId,
                 provider: providerId,
-                translation_mode: providerId === "aidge_bidirectional" ? "bidirectional" : "single",
+                translation_mode:
+                  catalog?.providers[providerId]?.source_detection === "automatic_bidirectional"
+                    ? "bidirectional"
+                    : "single",
                 active_model: provider?.model || draft.active_model,
                 model: provider?.model || draft.model,
               });
@@ -266,7 +288,7 @@ export function ProvidersPanel({
 
         <details className="settings-diagnostic-details">
           <summary>{t("服务目录说明")}</summary>
-          <p>{t("服务与模型列表来自 R06 能力目录；Workspace ID 仅用于私有 MaaS 域名。")}</p>
+          <p>{t("双向实验有两条路线：Aidge 一体式同传，或 Paraformer 识别加 Qwen-MT-Flash 翻译。低成本路线使用 DashScope API Key 与 Workspace ID；实际费用按识别时长和翻译文本量分别计算。")}</p>
         </details>
       </SettingsSection>
 
@@ -278,13 +300,16 @@ export function ProvidersPanel({
           <button
             type="button"
             className="settings-button settings-button--primary"
-            disabled={testState === "testing" || needsSetup}
+            disabled={testState === "testing" || needsSetup || realtimeActive}
             onClick={() => void onTest()}
           >
             <PlugZap size={17} />
             {testState === "testing" ? t("正在测验") : t("连通性测验")}
           </button>
           <div className="settings-test-result" aria-live="polite">
+            {realtimeActive ? (
+              <small>{t("实时翻译进行中，停止后可测验")}</small>
+            ) : null}
             {testResult ? (
               <>
                 <strong>{testResult.ok ? t("TLS 路由可用") : t("测验未通过")}</strong>

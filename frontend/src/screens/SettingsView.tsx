@@ -693,6 +693,7 @@ export function SettingsView() {
                     catalog={catalog}
                     apiKeyMask={apiKeyMask}
                     needsSetup={needsSetup}
+                    realtimeActive={isRealtimeOn}
                     error={error}
                     testState={testState}
                     testResult={testResult}

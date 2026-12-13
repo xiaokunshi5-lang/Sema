@@ -29,6 +29,7 @@ def entry(
         "start_ms": sent_id * 1_000,
         "end_ms": sent_id * 1_000 + 800,
         "channel": "main",
+        "source_lang": "en",
         "target_lang": "zh",
         "source_hash": f"{sent_id:012x}",
     }
@@ -138,6 +139,7 @@ class SessionExporterTests(unittest.TestCase):
             stored = manager.load("session_concurrent_01")
             self.assertEqual(stored["clientSavedAt"], 1009)
             self.assertEqual(len(stored["entries"]), 10)
+            self.assertEqual(stored["entries"][0]["source_lang"], "en")
             self.assertEqual(list((Path(temp) / "exports").glob("*.tmp")), [])
 
     def test_export_md_srt_json_use_patched_text_and_no_metering(self) -> None:
@@ -175,6 +177,8 @@ class SessionExporterTests(unittest.TestCase):
             raw_json = manager.export("session_export_01", "json")
             decoded = json.loads(raw_json.content)
             self.assertEqual(decoded["id"], "session_export_01")
+            self.assertEqual(decoded["entries"][0]["source_lang"], "en")
+            self.assertEqual(decoded["entries"][0]["target_lang"], "zh")
             self.assertNotIn("usage_stats", json.dumps(decoded))
             self.assertNotRegex(raw_json.content, r"(?i)total_tokens|usage_stats")
 

@@ -84,6 +84,10 @@
   white-space: pre-wrap;
 }
 
+.lcp-tail {
+  opacity: 0.72;
+}
+
 .timeline-return-live {
   position: absolute;
   right: 12px;

@@ -85,6 +85,7 @@ def _normalize_entry(raw: Any) -> dict[str, Any] | None:
         "source": str(raw.get("source", "")),
         "target": str(raw.get("target", "")),
         "channel": str(raw.get("channel", "main")),
+        "source_lang": str(raw.get("source_lang", "")),
         "target_lang": str(raw.get("target_lang", "")),
         "source_hash": str(raw.get("source_hash", "")),
     }

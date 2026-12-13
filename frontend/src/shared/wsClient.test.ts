@@ -36,6 +36,8 @@ describe("TranscriptSessionRecorder", () => {
       source_hash: "a1b2c3d4e5f6",
       source_text: "Hello world.",
       target_text: "你好，世界。",
+      source_lang: "en",
+      target_lang: "zh",
       audio_source: "microphone",
       is_final: true,
     });
@@ -53,6 +55,40 @@ describe("TranscriptSessionRecorder", () => {
     expect(snapshot.entries[0].patched_target).toBe("你好，修正后的世界。");
     expect(snapshot.entries[0].source_hash).toBe("123456789abc");
     expect(snapshot.entries[0].window_id).toBe("main");
+    expect(snapshot.entries[0].source_lang).toBe("en");
+    expect(snapshot.entries[0].target_lang).toBe("zh");
+  });
+
+  it("stores each bilingual sentence with its actual translation direction", () => {
+    const recorder = new TranscriptSessionRecorder({
+      storage: fakeStorage(),
+      now: () => Date.now(),
+    });
+    recorder.observe({
+      type: "subtitle",
+      window_id: "main",
+      sent_id: 1,
+      source_text: "Hello",
+      target_text: "你好",
+      source_lang: "en",
+      target_lang: "zh",
+      is_final: true,
+    });
+    recorder.observe({
+      type: "subtitle",
+      window_id: "main",
+      sent_id: 2,
+      source_text: "早上好",
+      target_text: "Good morning",
+      source_lang: "zh",
+      target_lang: "en",
+      is_final: true,
+    });
+
+    expect(recorder.snapshot().entries.map(({ source_lang, target_lang }) => [
+      source_lang,
+      target_lang,
+    ])).toEqual([["en", "zh"], ["zh", "en"]]);
   });
 
   it("debounces a local save and posts only the current session", async () => {
@@ -88,6 +124,66 @@ describe("TranscriptSessionRecorder", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("corrects a target-only history entry in place when its source arrives", () => {
+    const recorder = new TranscriptSessionRecorder({
+      storage: fakeStorage(),
+      now: () => Date.now(),
+    });
+    recorder.observe({
+      type: "subtitle",
+      window_id: "main",
+      sent_id: 8,
+      source_text: "",
+      target_text: "早上好",
+      source_lang: "en",
+      target_lang: "zh",
+      is_final: true,
+    });
+    recorder.observe({
+      type: "subtitle",
+      window_id: "main",
+      sent_id: 8,
+      source_text: "Good morning",
+      target_text: "早上好",
+      source_lang: "en",
+      target_lang: "zh",
+      is_final: true,
+    });
+
+    const entries = recorder.snapshot().entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      sent_id: 8,
+      source: "Good morning",
+      target: "早上好",
+      source_lang: "en",
+      target_lang: "zh",
+    });
+  });
+
+  it("preserves corrected history fields on a target-only replay", () => {
+    const recorder = new TranscriptSessionRecorder({
+      storage: fakeStorage(),
+      now: () => Date.now(),
+    });
+    recorder.observe({
+      type: "subtitle", window_id: "main", sent_id: 8,
+      source_text: "Good morning", target_text: "早上好",
+      source_lang: "en", target_lang: "zh", source_hash: "185f8db32271",
+      is_final: true,
+    });
+    recorder.observe({
+      type: "subtitle", window_id: "main", sent_id: 8,
+      source_text: "", target_text: "早上好", is_final: true,
+    });
+
+    expect(recorder.snapshot().entries).toHaveLength(1);
+    expect(recorder.snapshot().entries[0]).toMatchObject({
+      source: "Good morning", target: "早上好",
+      source_lang: "en", target_lang: "zh", source_hash: "185f8db32271",
+    });
   });
 
   it("starts a fresh session after a reset", () => {

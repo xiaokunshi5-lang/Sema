@@ -324,6 +324,8 @@ export interface EngineEvent {
   window_id?: string;
   audio_source?: string;
   sent_id?: number;
+  segment_id?: string;
+  source_is_final?: boolean;
   source_hash?: string;
   merged_with_prev_id?: number;
   para_id?: string;
@@ -367,6 +369,7 @@ export interface StoredSessionEntry {
   start_ms?: number;
   end_ms?: number;
   channel?: string;
+  source_lang?: string;
   target_lang?: string;
   source_hash?: string;
   para_id?: string;

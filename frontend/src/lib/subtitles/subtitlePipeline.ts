@@ -163,25 +163,59 @@ export function applySubtitleEvent(
 
   if (hasExplicitId && candidateId <= state.lastSentId) {
     const matchedIndex = state.entries.findIndex(
-      (entry) => entry.sentId === candidateId,
+      (item) => item.sentId === candidateId,
     );
-    if (matchedIndex < 0) return state;
+    if (matchedIndex >= 0) {
+      const entries = state.entries.slice();
+      const matched = entries[matchedIndex];
+      const nextSource = source.trim() ? source : matched.source;
+      const nextTarget = target.trim() ? target : matched.target;
+      const nextSourceHash = source.trim()
+        ? sourceHash || matched.sourceHash
+        : matched.sourceHash || sourceHash;
+      entries[matchedIndex] = {
+        ...matched,
+        source: nextSource,
+        target: nextTarget,
+        sourceHash: nextSourceHash,
+        paraId: paraId || matched.paraId,
+        patchVersion:
+          matched.sourceHash === nextSourceHash ? matched.patchVersion : 0,
+      };
+      return {
+        ...state,
+        entries,
+        revision: state.revision + 1,
+      };
+    }
+
+    const oldestAcceptedId = Math.max(1, state.lastSentId - MAX_TIMELINE_ENTRIES + 1);
+    if (candidateId === state.lastSentId || candidateId < oldestAcceptedId) {
+      return state;
+    }
+    const foundInsertAt = state.entries.findIndex(
+      (item) => (item.sentId ?? Number.POSITIVE_INFINITY) > candidateId,
+    );
+    const insertAt = foundInsertAt < 0 ? state.entries.length : foundInsertAt;
     const entries = state.entries.slice();
-    entries[matchedIndex] = {
-      ...entries[matchedIndex],
+    entries.splice(insertAt, 0, {
+      key: `sent-main-${sentId}-${state.entries.length}`,
+      windowId: "main",
+      audioSource,
       source,
       target,
+      previousSource: "",
+      previousTarget: "",
+      final: true,
+      sentId,
       sourceHash,
+      mergedWithPrevId,
       paraId,
-      patchVersion:
-        entries[matchedIndex].sourceHash === sourceHash
-          ? entries[matchedIndex].patchVersion
-          : 0,
-    };
+      patchVersion: 0,
+    });
     return {
       ...state,
-      entries,
-      draft: null,
+      entries: entries.slice(-MAX_TIMELINE_ENTRIES),
       revision: state.revision + 1,
     };
   }

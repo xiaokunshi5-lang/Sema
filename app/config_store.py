@@ -260,6 +260,13 @@ class ConfigStore:
                 self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID").strip()
                 and self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET").strip()
             )
+        if provider == "paraformer_qwen_mt":
+            workspace_id = (
+                str(settings.get("workspace_id") or "").strip()
+                or self.get_env_value("WORKSPACE_ID").strip()
+                or self.get_env_value("DASHSCOPE_WORKSPACE_ID").strip()
+            )
+            return not (self.get_api_key() and workspace_id)
         valid, _reason = KeyValidator.is_valid_api_key(self.get_api_key())
         return not valid
 
@@ -554,12 +561,13 @@ class ConfigStore:
         normalized["provider"] = provider
         mode = str(normalized.get("translation_mode", "single")).strip().casefold()
         normalized["translation_mode"] = mode if mode in {"single", "bidirectional"} else "single"
-        if active_provider == "aidge_bidirectional":
+        bidirectional_providers = {"aidge_bidirectional", "paraformer_qwen_mt"}
+        if active_provider in bidirectional_providers:
             normalized["translation_mode"] = "bidirectional"
         elif normalized["translation_mode"] == "bidirectional":
             active_provider = "aidge_bidirectional"
         normalized["active_provider"] = active_provider
-        if active_provider == "aidge_bidirectional":
+        if active_provider in bidirectional_providers:
             normalized["provider"] = active_provider
 
         model = str(normalized.get("model", "")).strip()

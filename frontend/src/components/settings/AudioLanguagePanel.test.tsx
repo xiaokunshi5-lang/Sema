@@ -120,6 +120,32 @@ describe("bidirectional settings localization", () => {
     expectNoChineseCopy(rendered);
   });
 
+  it("disables provider connectivity probes during live translation", async () => {
+    const rendered = await render(
+      <ProvidersPanel
+        draft={DRAFT}
+        catalog={CATALOG}
+        apiKeyMask=""
+        needsSetup={false}
+        realtimeActive
+        error=""
+        testState="idle"
+        testResult={null}
+        onImmediate={() => undefined}
+        onSaveSecret={async () => true}
+        onSaveAlibabaSecret={async () => true}
+        onTest={async () => undefined}
+      />,
+    );
+    const button = Array.from(rendered.querySelectorAll("button")).find(
+      (candidate) => candidate.textContent?.includes("Test connection"),
+    );
+    expect(button?.disabled).toBe(true);
+    expect(rendered.textContent).toContain(
+      "Stop live translation before testing the connection.",
+    );
+  });
+
   it("renders Alibaba Cloud mode controls and guidance in English", async () => {
     const rendered = await render(
       <ProvidersPanel
@@ -127,6 +153,7 @@ describe("bidirectional settings localization", () => {
         catalog={CATALOG}
         apiKeyMask=""
         needsSetup
+        realtimeActive={false}
         error=""
         testState="idle"
         testResult={null}

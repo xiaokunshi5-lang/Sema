@@ -43,6 +43,60 @@ describe("subtitlePipeline", () => {
     expect(state.draft?.previousTarget).toBe("你");
   });
 
+  it("inserts out-of-order new final IDs without losing the current draft", () => {
+    let state = createSubtitlePipelineState();
+    state = applySubtitleEvent(state, {
+      type: "subtitle.final", source_text: "second", target_text: "第二句",
+      is_final: true, sent_id: 2,
+    });
+    state = applySubtitleEvent(state, {
+      type: "subtitle", source_text: "draft", target_text: "草稿", is_final: false,
+    });
+    state = applySubtitleEvent(state, {
+      type: "subtitle.final", source_text: "first", target_text: "第一句",
+      is_final: true, sent_id: 1,
+    });
+
+    expect(state.entries.map((item) => item.sentId)).toEqual([1, 2]);
+    expect(state.entries.map((item) => item.source)).toEqual(["first", "second"]);
+    expect(state.draft?.source).toBe("draft");
+    expect(state.lastSentId).toBe(2);
+  });
+
+  it("keeps the current draft when a late final corrects an existing card", () => {
+    let state = createSubtitlePipelineState();
+    state = applySubtitleEvent(state, {
+      type: "subtitle.final", source_text: "first", target_text: "第一句",
+      is_final: true, sent_id: 1,
+    });
+    state = applySubtitleEvent(state, {
+      type: "subtitle", source_text: "current draft", target_text: "当前草稿",
+      is_final: false,
+    });
+    state = applySubtitleEvent(state, {
+      type: "subtitle.final", source_text: "corrected first", target_text: "修正第一句",
+      is_final: true, sent_id: 1,
+    });
+
+    expect(state.entries[0].source).toBe("corrected first");
+    expect(state.draft?.source).toBe("current draft");
+  });
+
+  it("does not erase a corrected source on a target-only same-ID replay", () => {
+    let state = createSubtitlePipelineState();
+    state = applySubtitleEvent(state, {
+      type: "subtitle.final", source_text: "Hello", target_text: "你好",
+      is_final: true, sent_id: 1, source_hash: "185f8db32271",
+    });
+    state = applySubtitleEvent(state, {
+      type: "subtitle.final", source_text: "", target_text: "你好",
+      is_final: true, sent_id: 1, source_hash: "e3b0c44298fc",
+    });
+    expect(state.entries).toHaveLength(1);
+    expect(state.entries[0].source).toBe("Hello");
+    expect(state.entries[0].sourceHash).toBe("185f8db32271");
+  });
+
   it("merges a final fragment into the matched main card", () => {
     let state = createSubtitlePipelineState();
     state = applySubtitleEvent(state, {
@@ -116,6 +170,38 @@ describe("subtitlePipeline", () => {
     expect(state.entries).toHaveLength(1);
     expect(state.entries[0].sentId).toBe(3);
     expect(state.lastSentId).toBe(3);
+  });
+
+  it("updates a finalized bidirectional card when its source arrives late", () => {
+    let state = createSubtitlePipelineState();
+    state = applySubtitleEvent(state, {
+      type: "subtitle",
+      source_text: "",
+      target_text: "你好",
+      is_final: true,
+      sent_id: 1,
+      source_hash: "e3b0c44298fc",
+      window_id: "main",
+    });
+    const firstRevision = state.revision;
+    state = applySubtitleEvent(state, {
+      type: "subtitle",
+      source_text: "Hello",
+      target_text: "你好",
+      is_final: true,
+      sent_id: 1,
+      source_hash: "185f8db32271",
+      window_id: "main",
+    });
+
+    expect(state.entries).toHaveLength(1);
+    expect(state.entries[0]).toMatchObject({
+      sentId: 1,
+      source: "Hello",
+      target: "你好",
+      sourceHash: "185f8db32271",
+    });
+    expect(state.revision).toBe(firstRevision + 1);
   });
 
   it("applies a matching patch to a finalized card without touching the draft", () => {
