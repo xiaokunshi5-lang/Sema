@@ -160,6 +160,13 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
             self._handle_event(event)
         raise RuntimeError("aidge_stopped")
 
+    def _discard_queued_audio(self) -> None:
+        while True:
+            try:
+                self._audio.get_nowait()
+            except queue.Empty:
+                return
+
     def _run(self) -> None:
         delay = 1.0
         while not self._stop.is_set():
@@ -197,6 +204,9 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
                     message = str(error).casefold()
                     state = EngineState.AUTH_ERROR if any(x in message for x in ("401", "403", "auth", "accesskey")) else EngineState.RECONNECTING
                     self._set_state(state, "aidge_connection_failed")
+                    # Audio captured for the failed upstream session must never
+                    # be replayed into a newly-created session after reconnect.
+                    self._discard_queued_audio()
             finally:
                 with self._socket_lock:
                     if self._socket is socket:
@@ -217,12 +227,14 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
         while len(mapping) > MAX_TRACKED_SEGMENTS:
             mapping.popitem(last=False)
 
-    def _source_for(self, start: Any, end: Any) -> str:
+    def _source_for(self, start: Any, end: Any, *, final_only: bool = False) -> str:
         if not isinstance(start, (int, float)):
             return ""
         segment_end = end if isinstance(end, (int, float)) else start
         candidates = []
         for item in self._transcriptions.values():
+            if final_only and not item.get("final"):
+                continue
             left, right = item.get("start"), item.get("end")
             if isinstance(left, (int, float)) and isinstance(right, (int, float)):
                 overlap = max(0, min(segment_end, right) - max(start, left))
@@ -242,7 +254,8 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
         self._emit({"type": "subtitle", "window_id": self.window_id, "channel_id": self.channel_id,
                     "id": sid, "sentence_id": sid, "source_text": source, "target_text": target,
                     "source": source, "target": target, "source_lang": src, "target_lang": tgt,
-                    "direction": f"{src}->{tgt}", "is_final": bool(item.get("final") and source)})
+                    "direction": f"{src}->{tgt}",
+                    "is_final": bool(item.get("final") and item.get("source_final") and source)})
 
     def _handle_event(self, event: dict[str, Any]) -> None:
         kind = str(event.get("type") or "")
@@ -263,9 +276,12 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
             if item is not None:
                 item["end"] = event.get("end_ms", item.get("end"))
                 item["source"] = self._source_for(item.get("start"), item.get("end"))
+                item["source_final"] = bool(self._source_for(
+                    item.get("start"), item.get("end"), final_only=True
+                ))
                 if event.get("finish_reason") in {"direction_changed", "direction_unconfirmed"}:
                     self._segments.pop(segment_id, None)
-                elif item.get("final") and item.get("source"):
+                elif item.get("final") and item.get("source_final") and item.get("source"):
                     self._emit_segment(segment_id, item)
                     self._segments.pop(segment_id, None)
             return
@@ -275,11 +291,17 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
                 return
             item = {"text": str(event.get("text") or "") + str(event.get("stash") or ""),
                     "start": event.get("start_ms", event.get("start_time")),
-                    "end": event.get("end_ms", event.get("end_time"))}
+                    "end": event.get("end_ms", event.get("end_time")),
+                    "final": kind == "TranscriptionDone"}
             self._remember(self._transcriptions, transcription_id, item)
             for sid, segment in list(self._segments.items()):
-                if not segment.get("source"):
-                    self._emit_segment(sid, segment)
+                segment["source"] = self._source_for(segment.get("start"), segment.get("end"))
+                segment["source_final"] = bool(self._source_for(
+                    segment.get("start"), segment.get("end"), final_only=True
+                ))
+                self._emit_segment(sid, segment)
+                if segment.get("final") and segment.get("source_final") and segment.get("source"):
+                    self._segments.pop(sid, None)
             return
         if kind not in {"TranslationTextDelta", "TranslationTextDone"} or not segment_id:
             return
@@ -291,19 +313,28 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
                      "target": str(event.get("text") or "") + (str(event.get("stash") or "") if kind.endswith("Delta") else ""),
                      "final": kind == "TranslationTextDone"})
         item["source"] = self._source_for(item["start"], item["end"])
+        item["source_final"] = bool(self._source_for(
+            item["start"], item["end"], final_only=True
+        ))
         self._remember(self._segments, segment_id, item)
         self._emit_segment(segment_id, item)
-        if item["final"] and item.get("source"):
+        if item["final"] and item.get("source_final") and item.get("source"):
             self._segments.pop(segment_id, None)
 
     def send_audio_chunk(self, pcm_bytes: bytes) -> bool:
-        if not pcm_bytes or len(pcm_bytes) > 10_240 or len(pcm_bytes) % 2 or self.current_state != EngineState.READY:
+        if not pcm_bytes or len(pcm_bytes) > 10_240 or len(pcm_bytes) % 2:
             return False
-        try:
-            self._audio.put_nowait(bytes(pcm_bytes))
-            return True
-        except queue.Full:
-            return False
+        # Serialize the READY check and enqueue with connection-state changes.
+        # Once a disconnect switches the state away from READY, no producer can
+        # race in and repopulate the queue after stale audio has been discarded.
+        with self._lock:
+            if self._state != EngineState.READY:
+                return False
+            try:
+                self._audio.put_nowait(bytes(pcm_bytes))
+                return True
+            except queue.Full:
+                return False
 
     def commit_turn(self) -> bool:
         return False
