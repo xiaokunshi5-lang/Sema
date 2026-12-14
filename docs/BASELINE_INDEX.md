@@ -3,8 +3,8 @@
 >
 > - 编号：`HT-DOC-20261213-073`
 > - 状态：`现行`
-> - 修改日期：`2026-12-13`
-> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 修改日期：`2026-12-14`
+> - 基线锚点：`fd11ef0`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
 > - 主题：HARRY Translate V2 Baseline Index
 <!-- HT-DOC-METADATA END -->
@@ -21,13 +21,17 @@ or historical material only when provenance is required.
 | --- | --- |
 | Repository | `xiaokunshi5-lang/harry-translate-v2` |
 | Integration/release branch | `main` |
-| Baseline source commit | `cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7` |
-| Baseline commit subject | `docs: reconcile Stage 1 acceptance status (#12)` |
+| Original audit baseline commit | `cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7` |
+| Original baseline commit subject | `docs: reconcile Stage 1 acceptance status (#12)` |
+| Current public tree / PR #13 merge anchor | `fd11ef0` |
+| Current public anchor subject | `UI/light lime only v2 (#13)` |
 | Documentation governance date | 2026-12-13 |
 | Governance branch | Local `docs/baseline-governance` candidate; not pushed or merged |
 
-The baseline commit is the source revision used to audit the documents and code.
-It is not a release tag and does not close any Windows stage.
+The original audit baseline above is the source revision used to audit the
+documents and code. `fd11ef0` identifies the current public tree after PR #13;
+it is a public merge anchor, not the original audit baseline. Neither anchor is
+a release tag or closes any Windows stage.
 
 ## Current Project State
 
@@ -184,7 +188,8 @@ The migration can be reversed without touching user data or historical tags:
 
 | Field | Value |
 | --- | --- |
-| Start branch/commit | `ui/light-lime-only-v2` from `57401174005248ade18edbc8c3f46147b46e76ec` |
+| Start branch/commit | `ui/light-lime-only-v2` began from a local unpublished commit (identifier omitted); run record `HT-2026.12.13-107`, 2026-12-13 |
+| Public PR #13 merge record | `fd11ef0` (public merge record; not the local branch start) |
 | Old worktree | `ui/light-lime-only` remains unchanged with its original uncommitted work |
 | Visual system | Only `light + lime`; system dark mode, URL overrides and three legacy localStorage keys are cleared or ignored |
 | Interface preferences | Language only, Chinese/English switching verified |
@@ -193,7 +198,7 @@ The migration can be reversed without touching user data or historical tags:
 | Backend regression | Full unified command PASS: `407 passed`, `26 skipped`, `585 subtests passed` |
 | Runtime checks | All five settings tabs, monitor page, 900/620px layouts, focus/navigation and computed colors verified |
 | PR #11 coordination | `origin/pr-11` is not an ancestor; branch-wide overlap is `docs/README.md`, `messages.ts`, `SettingsView.tsx`; UI-local overlap is the latter two |
-| Evidence | `docs/ui-light-lime-2026-12-12/final.patch` and three PNG screenshots |
+| Evidence | Three PNG screenshots; the original patch remains at `docs/ui-light-lime-2026-12-12/final.patch` in PR #13 commit `fd11ef0` history (recover with `git show fd11ef0:docs/ui-light-lime-2026-12-12/final.patch`) |
 | Current state | Locally complete, awaiting explicit user confirmation; not pushed or merged |
 
 ## Current Governance Boundary

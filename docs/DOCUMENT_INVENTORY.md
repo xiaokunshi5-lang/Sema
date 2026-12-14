@@ -3,7 +3,7 @@
 >
 > - 编号：`HT-DOC-20261213-075`
 > - 状态：`现行`
-> - 修改日期：`2026-12-13`
+> - 修改日期：`2026-12-14`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
 > - 主题：Documentation Inventory
@@ -105,10 +105,10 @@ The table is maintained by `scripts/check_document_baseline.py --inventory`.
 | 计划 | 计划文档目录/计划文档-文档基线与工作流迁移-Codex执行.md | HT-DOC-20261213-071 | Harry Translate 文档基线与工作流迁移计划文档（Codex 执行） | 已旧 | 2026-12-13 | 由 `计划文档-基线与工作流先行-Codex执行.md` 取代 |
 | 计划 | 计划文档目录/跨平台一致性设计规范.md | HT-DOC-20261213-072 | HARRY Translate 跨平台一致性设计规范（Mac 基准 × Windows 强绑定） | 已旧 | 2026-12-13 | 由 `docs/CROSS_PLATFORM_CONSISTENCY.md` 取代 |
 | 计划 | 计划文档目录/问题报告-后端测试失败-2026-12-13.md | HT-2026.12.13-108 | 问题报告：全量测试中的旧 UI 门禁失败（2026-12-13） | 现行（最新版） | 2026-12-13 | — |
-| 仓库 | docs/BASELINE_INDEX.md | HT-DOC-20261213-073 | HARRY Translate V2 Baseline Index | 现行（最新版） | 2026-12-13 | — |
+| 仓库 | docs/BASELINE_INDEX.md | HT-DOC-20261213-073 | HARRY Translate V2 Baseline Index | 现行（最新版） | 2026-12-14 | — |
 | 仓库 | docs/CROSS_PLATFORM_CONSISTENCY.md | HT-DOC-20261213-074 | Code-Derived Cross-Platform Consistency Specification | 现行（最新版） | 2026-12-13 | — |
-| 仓库 | docs/DOCUMENT_INVENTORY.md | HT-DOC-20261213-075 | Documentation Inventory | 现行（最新版） | 2026-12-13 | — |
-| 仓库 | docs/DOCUMENT_NUMBERING_POLICY.md | HT-2026.12.13-105 | Document Numbering Policy | 现行（最新版） | 2026-12-13 | — |
+| 仓库 | docs/DOCUMENT_INVENTORY.md | HT-DOC-20261213-075 | Documentation Inventory | 现行（最新版） | 2026-12-14 | — |
+| 仓库 | docs/DOCUMENT_NUMBERING_POLICY.md | HT-2026.12.13-105 | Document Numbering Policy | 现行（最新版） | 2026-12-14 | — |
 | 仓库 | docs/MAC_EXECUTION_PLAN.md | HT-DOC-20261213-076 | HARRY Translate V2 Mac 实施边界 | 历史归档 | 2026-12-13 | 历史 Mac 验收证据；当前状态以 `docs/BASELINE_INDEX.md` 为准 |
 | 仓库 | docs/MULTIPLATFORM_RELEASE.md | HT-DOC-20261213-077 | Multi-Platform Development And Release | 现行（最新版） | 2026-12-13 | — |
 | 仓库 | docs/PRODUCT_READINESS_AUDIT.md | HT-2026.12.13-109 | HARRY Translate V2 Product Readiness Audit | 现行（最新版） | 2026-12-13 | — |

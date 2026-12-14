@@ -245,14 +245,46 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Public sanitization
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          BASE="${{ github.event.before }}"
-          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
-            BASE="HEAD~1"
+          set -euo pipefail
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          case "$EVENT_NAME" in
+            pull_request)
+              BASE="$PR_BASE_SHA"
+              ;;
+            push)
+              BASE="$EVENT_BEFORE"
+              if [ -z "$BASE" ] || [ "$BASE" = "$ZERO_SHA" ]; then
+                if ! BASE="$(git merge-base origin/main "$EVENT_SHA")"; then
+                  echo "ERROR: cannot determine the base for this new push" >&2
+                  exit 1
+                fi
+              fi
+              ;;
+            workflow_dispatch)
+              if ! BASE="$(git merge-base origin/main "$EVENT_SHA")"; then
+                echo "ERROR: cannot determine the manual run base" >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "ERROR: no sanitization range is defined for event $EVENT_NAME" >&2
+              exit 1
+              ;;
+          esac
+          if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "ERROR: sanitization base commit is unavailable: $BASE" >&2
+            exit 1
           fi
-          if ! git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
-            BASE="HEAD~1"
+          if ! git cat-file -e "${EVENT_SHA}^{commit}" 2>/dev/null; then
+            echo "ERROR: sanitization target commit is unavailable: $EVENT_SHA" >&2
+            exit 1
           fi
-          python scripts/release/check_public_sanitization.py --range "${BASE}..${{ github.sha }}"
+          python scripts/release/check_public_sanitization.py --range "${BASE}..${EVENT_SHA}"
       - name: Markdown links
         run: bash tests/check_markdown_links.sh
