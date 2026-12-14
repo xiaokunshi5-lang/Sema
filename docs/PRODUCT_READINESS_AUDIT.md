@@ -529,3 +529,24 @@ Structural acceptance criteria:
   proposed transcript delete/clear flow.
 - Any test outcome not already stated in the cited accepted release/stage
   reports; this documentation-only audit did not rerun the product test matrix.
+
+## 10. Luna Translator comparison: bidirectional design
+
+**Reviewed:** Luna Translator `main` at `ffda816c04832601fcefb1d15d26e0406d2e457b` (2026-12-14). This is a source-level design comparison, not an acceptance result for HARRY.
+
+Luna's face-to-face conversation showcase is turn-based: the user selects which side is speaking, the selected side's language becomes the source, and the other side becomes the target. Switching turns drains/stops the previous session before starting the reverse route. Its public streaming request also carries a fixed source and target language. The repository roadmap lists automatic language identification (Auto-LID) as planned work. Therefore this interaction is useful for deliberate turn-taking, but it is not evidence of automatic direction switching inside a mixed meeting recording.
+
+Reference implementation: [ConversationShowcase.tsx](https://github.com/VUILabsAI/Luna-Translator/blob/ffda816c04832601fcefb1d15d26e0406d2e457b/web/src/components/ConversationShowcase.tsx), [conversationAudio.ts](https://github.com/VUILabsAI/Luna-Translator/blob/ffda816c04832601fcefb1d15d26e0406d2e457b/web/src/lib/conversationAudio.ts), [provider documentation](https://github.com/VUILabsAI/Luna-Translator/blob/ffda816c04832601fcefb1d15d26e0406d2e457b/docs/providers.md), and [roadmap](https://github.com/VUILabsAI/Luna-Translator/blob/ffda816c04832601fcefb1d15d26e0406d2e457b/docs/roadmap.zh-CN.md).
+
+### Design decisions for HARRY
+
+- Keep automatic per-segment Chinese-English direction for meeting audio. A manual direction lock or explicit turn-taking UI can be considered as a separate user-controlled fallback; do not make manual turn switching a prerequisite for meetings.
+- Keep one selected translation route and one live audio path. Do not start parallel provider sessions to simulate bidirectionality.
+- Drain and fence session generations at lifecycle boundaries so delayed events from a prior session cannot overwrite current subtitles. The existing channel-generation reset and bounded Aidge segment state are the applicable HARRY mechanisms.
+- Preserve draft/final distinction, incremental stable-prefix rendering, timeline follow-live with an explicit history-reading state, and late-source updates on the same sentence ID. These mechanisms already exist in the shared subtitle/timeline path and are covered by automated regressions; they need confirmation in the packaged meeting-video workflow.
+- Record a sentence only when its final semantics and direction are known. If source/translation timing cannot establish a reliable sentence pairing, retain the truthful available text rather than inventing alignment.
+- Treat per-side microphone/output routing, TTS, conversation archives and subtitle export as distinct product features. They do not follow automatically from a bidirectional ASR/translation engine, and deferred export remains deferred.
+
+### Remaining evidence
+
+Automated tests do not establish real meeting quality. For each experimental route, acceptance should capture both language directions, direction metadata, final transcript and late correction, continuous scroll and manual history reading, stop/drain behavior, reconnect behavior, end-to-end latency, and route-specific usage/cost. HARRY's current Aidge candidate previously produced bilingual translation events in a Windows meeting test, but final transcript history, correction and scrolling still require re-verification after the candidate fixes. The Paraformer plus Qwen-MT route also needs real-credential handshake and audio validation. Keep both routes labeled experimental until that evidence is reviewed.
