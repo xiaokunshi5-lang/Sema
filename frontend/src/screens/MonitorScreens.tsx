@@ -18,7 +18,10 @@ import { BrandMark, WorkspacePreferences, useWorkspaceAppearance } from "../comp
 import { QuickTermBar } from "../components/glossary/QuickTermBar";
 import { SummaryWidget } from "../components/summary/SummaryWidget";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
-import { sanitizeTargetForLang } from "../lib/subtitles/languagePurity";
+import {
+  resolveSubtitleTargetLanguage,
+  sanitizeTargetForLang,
+} from "../lib/subtitles/languagePurity";
 import { getConfig, getHealth, switchSession } from "../shared/apiClient";
 import type {
   ConfigResponse,
@@ -146,13 +149,17 @@ function useChannel(
             }
             const source = event.patched_source as string;
             const rawTarget = event.patched_target as string;
+            const targetLang = resolveSubtitleTargetLanguage(
+              event.target_lang,
+              targetLangRef.current,
+            );
             return {
               ...current,
               source,
               target: sanitizeTargetForLang(
                 rawTarget,
                 source,
-                targetLangRef.current,
+                targetLang,
               ),
               sourceHash: event.new_source_hash as string,
               patchVersion: current.patchVersion + 1,
@@ -195,8 +202,12 @@ function useChannel(
             const hasIncomingTarget =
               event.target_text !== undefined || event.target !== undefined;
             const rawTarget = String(event.target_text ?? event.target ?? "");
+            const targetLang = resolveSubtitleTargetLanguage(
+              event.target_lang,
+              targetLangRef.current,
+            );
             const nextTarget = hasIncomingTarget
-              ? sanitizeTargetForLang(rawTarget, nextSource, targetLangRef.current)
+              ? sanitizeTargetForLang(rawTarget, nextSource, targetLang)
               : current.target;
             const final = Boolean(
               event.is_final || event.type === "subtitle.final",

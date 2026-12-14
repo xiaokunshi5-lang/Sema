@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeTargetForLang } from "./languagePurity";
+import {
+  resolveSubtitleTargetLanguage,
+  sanitizeTargetForLang,
+} from "./languagePurity";
 import {
   computeResizeForOnlyMode,
   OVERLAY_METRICS,
@@ -26,6 +29,23 @@ describe("sanitizeTargetForLang", () => {
     );
     expect(sanitizeTargetForLang("안녕하세요", "你好", "ko")).toBe("안녕하세요");
     expect(sanitizeTargetForLang("España üöß", "西班牙", "es")).toBe("España üöß");
+  });
+});
+
+describe("resolveSubtitleTargetLanguage", () => {
+  it("uses each subtitle's dynamic target language in a bidirectional session", () => {
+    const configuredTarget = "en";
+    const englishTarget = resolveSubtitleTargetLanguage("en", configuredTarget);
+    const chineseTarget = resolveSubtitleTargetLanguage("zh", configuredTarget);
+
+    expect(sanitizeTargetForLang("你好，我们周五开会。", "Can we meet Friday?", chineseTarget))
+      .toBe("你好，我们周五开会。");
+    expect(sanitizeTargetForLang("Let's meet Friday.", "我们周五开会。", englishTarget))
+      .toBe("Let's meet Friday.");
+  });
+
+  it("falls back to the configured target for older subtitle events", () => {
+    expect(resolveSubtitleTargetLanguage(undefined, "zh")).toBe("zh");
   });
 });
 
