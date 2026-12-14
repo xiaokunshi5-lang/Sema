@@ -532,11 +532,11 @@ Structural acceptance criteria:
 
 ## 10. Luna Translator comparison: bidirectional design
 
-**Reviewed:** Luna Translator `main` at `ffda816c04832601fcefb1d15d26e0406d2e457b` (2026-12-14). This is a source-level design comparison, not an acceptance result for HARRY.
+**Reviewed:** Luna Translator `main` reviewed on 2026-12-14. This is a source-level design comparison, not an acceptance result for HARRY.
 
 Luna's face-to-face conversation showcase is turn-based: the user selects which side is speaking, the selected side's language becomes the source, and the other side becomes the target. Switching turns drains/stops the previous session before starting the reverse route. Its public streaming request also carries a fixed source and target language. The repository roadmap lists automatic language identification (Auto-LID) as planned work. Therefore this interaction is useful for deliberate turn-taking, but it is not evidence of automatic direction switching inside a mixed meeting recording.
 
-Reference implementation: [ConversationShowcase.tsx](https://github.com/VUILabsAI/Luna-Translator/blob/ffda816c04832601fcefb1d15d26e0406d2e457b/web/src/components/ConversationShowcase.tsx), [conversationAudio.ts](https://github.com/VUILabsAI/Luna-Translator/blob/ffda816c04832601fcefb1d15d26e0406d2e457b/web/src/lib/conversationAudio.ts), [provider documentation](https://github.com/VUILabsAI/Luna-Translator/blob/ffda816c04832601fcefb1d15d26e0406d2e457b/docs/providers.md), and [roadmap](https://github.com/VUILabsAI/Luna-Translator/blob/ffda816c04832601fcefb1d15d26e0406d2e457b/docs/roadmap.zh-CN.md).
+Reference implementation: [ConversationShowcase.tsx](https://github.com/VUILabsAI/Luna-Translator/blob/main/web/src/components/ConversationShowcase.tsx), [conversationAudio.ts](https://github.com/VUILabsAI/Luna-Translator/blob/main/web/src/lib/conversationAudio.ts), [provider documentation](https://github.com/VUILabsAI/Luna-Translator/blob/main/docs/providers.md), and [roadmap](https://github.com/VUILabsAI/Luna-Translator/blob/main/docs/roadmap.zh-CN.md).
 
 ### Design decisions for HARRY
 
