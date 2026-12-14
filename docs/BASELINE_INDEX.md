@@ -4,7 +4,7 @@
 > - 编号：`HT-DOC-20261213-073`
 > - 状态：`现行`
 > - 修改日期：`2026-12-14`
-> - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
+> - 基线锚点：`fd11ef0`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
 > - 主题：HARRY Translate V2 Baseline Index
 <!-- HT-DOC-METADATA END -->
@@ -21,13 +21,17 @@ or historical material only when provenance is required.
 | --- | --- |
 | Repository | `xiaokunshi5-lang/harry-translate-v2` |
 | Integration/release branch | `main` |
-| Baseline source commit | `cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7` |
-| Baseline commit subject | `docs: reconcile Stage 1 acceptance status (#12)` |
+| Original audit baseline commit | `cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7` |
+| Original baseline commit subject | `docs: reconcile Stage 1 acceptance status (#12)` |
+| Current public tree / PR #13 merge anchor | `fd11ef0` |
+| Current public anchor subject | `UI/light lime only v2 (#13)` |
 | Documentation governance date | 2026-12-13 |
 | Governance branch | Local `docs/baseline-governance` candidate; not pushed or merged |
 
-The baseline commit is the source revision used to audit the documents and code.
-It is not a release tag and does not close any Windows stage.
+The original audit baseline above is the source revision used to audit the
+documents and code. `fd11ef0` identifies the current public tree after PR #13;
+it is a public merge anchor, not the original audit baseline. Neither anchor is
+a release tag or closes any Windows stage.
 
 ## Current Project State
 
