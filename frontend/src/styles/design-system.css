@@ -266,7 +266,7 @@
 
 .settings-slider { color: var(--muted); }
 .settings-slider input { accent-color: var(--blue-ink); }
-.settings-swatches button.is-selected { border-color: var(--blue-ink); }
+.settings-swatches button.is-selected .settings-swatch__dot { border-color: var(--blue-ink); }
 
 .settings-realtime-switch,
 .settings-engine-pill,
@@ -452,7 +452,7 @@
 .settings-appearance > span:last-child { min-inline-size: 4em; text-align: start; }
 .settings-shell .settings-sidebar__footer { margin-top: 12px; }
 
-.settings-content { grid-template-rows: auto auto minmax(0, 1fr) 68px; }
+.settings-content { grid-template-rows: auto auto minmax(0, 1fr); }
 .settings-realtime-actions {
   display: flex;
   align-items: center;
@@ -1014,6 +1014,10 @@ button.monitor-display-control:not(:disabled) { cursor: pointer; }
 }
 
 /* The divider is centered over the grid track edge. */
+.settings-shell {
+  --settings-sidebar-handle-inset: 7px;
+  --settings-preview-handle-inset: 7px;
+}
 .settings-split-handle { display: none; }
 .settings-split-handle::after {
   position: absolute;
@@ -1046,7 +1050,7 @@ button.monitor-display-control:not(:disabled) { cursor: pointer; }
   }
   .settings-sidebar { overflow-y: auto; }
   .settings-sidebar-resize {
-    inset-inline-start: calc(var(--settings-sidebar-track) - 7px);
+    inset-inline-start: calc(var(--settings-sidebar-track) - var(--settings-sidebar-handle-inset));
     display: block;
   }
 }
@@ -1497,7 +1501,7 @@ button.monitor-display-control:not(:disabled) { cursor: pointer; }
   .settings-workspace[data-preview-open="true"] .settings-main-column { grid-column: 1; grid-row: 2; }
   .settings-preview-rail { grid-column: 2; }
   .settings-preview-resize {
-    inset-inline-end: calc(var(--settings-preview-track) + 7px);
+    inset-inline-end: calc(var(--settings-preview-track) + var(--settings-preview-handle-inset));
     inset-block-start: 50px;
     display: block;
   }
@@ -1811,12 +1815,13 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
 }
 
 /* Windows uses an integrated client-side titlebar while macOS keeps native chrome. */
+.settings-content { --windows-titlebar-height: 36px; }
 .windows-titlebar {
   display: flex;
   position: relative;
   z-index: 8;
   min-width: 0;
-  height: 36px;
+  height: var(--windows-titlebar-height);
   align-items: stretch;
   justify-content: space-between;
   color: var(--ink);
@@ -1825,40 +1830,34 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
   user-select: none;
 }
 .windows-titlebar__drag {
-  display: inline-flex;
+  display: block;
   min-width: 0;
   flex: 1;
-  align-items: center;
-  gap: 9px;
   padding: 0 12px;
   border: 0;
   color: inherit;
   background: transparent;
-  font: 600 12px/1 var(--workspace-font);
-  text-align: start;
   cursor: default;
+  touch-action: none;
 }
-.windows-titlebar__drag .settings-brand__mark {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-}
-.windows-titlebar__drag .settings-brand__mark svg { width: 15px; height: 15px; }
 .windows-titlebar__actions { display: flex; }
 .windows-titlebar__actions button {
   display: grid;
   width: 46px;
+  flex: none;
+  padding: 0;
   place-items: center;
   border: 0;
   border-radius: 0;
   color: inherit;
   background: transparent;
   cursor: default;
+  touch-action: manipulation;
 }
-.windows-titlebar__actions button:hover { background: var(--blue-surface); }
-.windows-titlebar__actions .windows-titlebar__close:hover { color: #fff; background: #c42b1c; }
+.windows-titlebar__actions button:is(:hover, :active) { background: var(--blue-surface); }
+.windows-titlebar__actions .windows-titlebar__close:is(:hover, :active) { color: #fff; background: #c42b1c; }
 .settings-content:has(.windows-titlebar) {
-  grid-template-rows: 36px auto auto minmax(0, 1fr) 68px;
+  grid-template-rows: var(--windows-titlebar-height) auto auto minmax(0, 1fr);
 }
 @media (max-width: 760px) {
   .windows-titlebar { position: sticky; top: 0; }
@@ -2126,3 +2125,114 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
   background: #3e8257; color: #ffffff; border-radius: 999px; min-height: 44px; padding-inline: 20px;
 }
 .workspace-preferences__footer button:hover { background: #35704b; }
+
+/* Touch-screen affordances for Windows tablets and hybrid laptops.
+   Mouse-only desktops and macOS keep the accepted compact density. */
+@media (any-pointer: coarse) {
+  .settings-content { --windows-titlebar-height: 45px; }
+  .windows-titlebar__actions button { width: 48px; min-height: 44px; }
+  .windows-titlebar__actions button svg { width: 18px; height: 18px; }
+
+  .settings-shell {
+    --settings-sidebar-handle-inset: 22px;
+    --settings-preview-handle-inset: -8px;
+  }
+  .settings-shell .settings-split-handle { inline-size: 44px; }
+  .settings-shell .settings-split-handle::after {
+    inline-size: 4px;
+    block-size: 42px;
+    opacity: 0.72;
+  }
+
+  :is(.settings-shell, .monitor-shell)[data-appearance="light"][data-theme="lime"] .settings-toggle {
+    width: 64px;
+    height: 44px;
+  }
+  :is(.settings-shell, .monitor-shell)[data-appearance="light"][data-theme="lime"] .settings-toggle__thumb {
+    top: 5px;
+    left: 5px;
+    width: 32px;
+    height: 32px;
+  }
+  :is(.settings-shell, .monitor-shell)[data-appearance="light"][data-theme="lime"] .settings-toggle.is-on .settings-toggle__thumb {
+    transform: translateX(20px);
+  }
+  :is(.settings-shell, .monitor-shell)[data-appearance="light"][data-theme="lime"] .settings-toggle.is-on:active:not(:disabled) .settings-toggle__thumb {
+    transform: translateX(20px) scaleX(1.08);
+  }
+  :is(.settings-shell, .monitor-shell)[data-appearance="light"][data-theme="lime"] .settings-toggle[aria-busy="true"]::after {
+    top: 16px;
+    left: 26px;
+  }
+
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-segmented button {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-slider input {
+    min-height: 44px;
+    height: 44px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-swatches {
+    gap: 8px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-swatches button {
+    width: 44px;
+    height: 44px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-swatch__dot {
+    width: 28px;
+    height: 28px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-swatch-custom {
+    width: 44px;
+    height: 44px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-swatch-custom::after {
+    inset: 10px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-auxiliary-action .settings-back {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .glossary-category-tabs button,
+  .settings-shell[data-appearance="light"][data-theme="lime"] .glossary-pagination button {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .quick-term-bar__close,
+  .settings-shell[data-appearance="light"][data-theme="lime"] .quick-term-bar__swap {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .quick-term-bar__form :is(input, select, button) {
+    min-height: 44px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .quick-term-bar__chip button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .quick-term-bar__clear {
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+  .settings-shell[data-appearance="light"][data-theme="lime"] .settings-diagnostic-details > summary {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .workspace-preferences__header button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .workspace-preferences__options label > span {
+    min-height: 44px;
+  }
+  .workspace-select-option {
+    min-height: 44px;
+  }
+  .workspace-select-scroll {
+    min-height: 44px;
+  }
+}

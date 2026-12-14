@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useLocale } from "../../../i18n/Locale";
 import { shouldStartOverlayDrag } from "./overlayContentDrag";
 import { invokeOverlayStartDrag } from "./resizeIpc";
 
@@ -13,8 +14,22 @@ export function OverlayDragArea({
   onBrowserDragDelta,
   children,
 }: OverlayDragAreaProps) {
-  const handleMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (disabled || !shouldStartOverlayDrag(event.target, event.button)) {
+  const { t } = useLocale();
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled || event.button !== 0) {
+      return;
+    }
+    if (event.pointerType === "touch" && event.isPrimary === false) {
+      return;
+    }
+    if (
+      !shouldStartOverlayDrag(
+        event.target,
+        event.button,
+        event.pointerType || "mouse",
+      )
+    ) {
       return;
     }
 
@@ -25,10 +40,18 @@ export function OverlayDragArea({
       return;
     }
 
+    const pointerId = event.pointerId;
     let lastX = event.screenX;
     let lastY = event.screenY;
+    const target = event.currentTarget;
+    try {
+      target.setPointerCapture?.(pointerId);
+    } catch {
+      // Window-level listeners still track the drag without pointer capture.
+    }
 
-    const handleMove = (moveEvent: MouseEvent) => {
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
       const dx = moveEvent.screenX - lastX;
       const dy = moveEvent.screenY - lastY;
       lastX = moveEvent.screenX;
@@ -38,21 +61,40 @@ export function OverlayDragArea({
       }
     };
 
-    const handleUp = () => {
-      window.removeEventListener("mousemove", handleMove);
-      window.removeEventListener("mouseup", handleUp);
+    const handleUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
+      try {
+        if (target.hasPointerCapture?.(pointerId)) {
+          target.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // The pointer may already have been released by the browser.
+      }
     };
 
-    window.addEventListener("mousemove", handleMove);
-    window.addEventListener("mouseup", handleUp);
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
   };
 
   return (
     <div
       className="overlay-drag-surface"
       data-tauri-drag-region={!disabled ? "" : undefined}
-      onMouseDown={handleMouseDown}
+      onPointerDown={handlePointerDown}
     >
+      {!disabled ? (
+        <div
+          className="overlay-touch-drag-handle"
+          data-overlay-touch-drag=""
+          role="img"
+          aria-label={t("拖动悬浮窗")}
+          title={t("拖动悬浮窗")}
+        />
+      ) : null}
       {children}
     </div>
   );
