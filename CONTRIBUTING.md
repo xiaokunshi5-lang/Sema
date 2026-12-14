@@ -60,6 +60,10 @@ behavior. Never remove or weaken an assertion just to obtain a passing run.
   python scripts/release/check_public_sanitization.py --range origin/main..HEAD
   ```
 
+  The Hygiene CI job also scans the full pull request diff from its base commit
+  through GitHub's pull request merge commit, so a clean final commit cannot
+  hide an earlier added reference in the same pull request.
+
 ## Branches, Pull Requests, And Releases
 
 - `main` is the integration and release branch.
