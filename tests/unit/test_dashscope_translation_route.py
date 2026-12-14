@@ -33,6 +33,15 @@ class FakeResponse:
         yield b'data: [DONE]\n'
 
 
+class JsonResponse(FakeResponse):
+    def __init__(self, payload: dict[str, Any]) -> None:
+        super().__init__()
+        self.payload = payload
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield json.dumps(self.payload).encode("utf-8")
+
+
 class DashScopeRouteTests(unittest.TestCase):
     def test_paraformer_codec_builds_duplex_frames_and_parses_final(self) -> None:
         codec = DashScopeParaformerCodec()
@@ -152,6 +161,39 @@ class DashScopeRouteTests(unittest.TestCase):
         self.assertEqual(body["translation_options"]["terms"], [{"source": "你好", "target": "hello"}])
         self.assertNotIn("usage", body)
         self.assertEqual(http_request.get_header("Authorization"), "Bearer test-key")
+        self.assertEqual(http_request.get_header("X-dashscope-sse"), "enable")
+
+    def test_qwen_mt_translator_accepts_complete_json_fallback(self) -> None:
+        translator = DashScopeQwenMTFlashTranslator(
+            api_key="test-key",
+            opener=lambda *_args, **_kwargs: JsonResponse(
+                {"choices": [{"message": {"content": "你好"}}]}
+            ),
+        )
+        request = TranslationRequest(
+            segment_id="s1", sentence_id=1, source_text="Hello", source_lang="en",
+            target_lang="zh", source_revision=1, source_is_final=True,
+        )
+
+        chunks = list(translator.stream(request))
+
+        self.assertEqual(chunks[0].text, "你好")
+        self.assertTrue(chunks[-1].is_final)
+
+    def test_qwen_mt_translator_surfaces_json_error_code(self) -> None:
+        translator = DashScopeQwenMTFlashTranslator(
+            api_key="test-key",
+            opener=lambda *_args, **_kwargs: JsonResponse(
+                {"error": {"code": "ModelNotAvailable", "message": "private details"}}
+            ),
+        )
+        request = TranslationRequest(
+            segment_id="s1", sentence_id=1, source_text="Hello", source_lang="en",
+            target_lang="zh", source_revision=1, source_is_final=True,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "ModelNotAvailable"):
+            list(translator.stream(request))
 
 
 if __name__ == "__main__":

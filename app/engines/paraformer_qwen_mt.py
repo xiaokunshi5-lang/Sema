@@ -389,6 +389,7 @@ class DashScopeQwenMTFlashTranslator:
                 "Authorization": f"Bearer {self._api_key}",
                 "Content-Type": "application/json",
                 "Accept": "text/event-stream",
+                "X-DashScope-SSE": "enable",
             },
             method="POST",
         )
@@ -407,10 +408,15 @@ class DashScopeQwenMTFlashTranslator:
                 raise RuntimeError("translation_client_closed")
         try:
             with response:
+                saw_sse_data = False
+                non_sse_lines: list[str] = []
                 for raw_line in response:
                     line = raw_line.decode("utf-8", errors="replace").strip()
                     if not line.startswith("data:"):
+                        if not saw_sse_data and line:
+                            non_sse_lines.append(line)
                         continue
+                    saw_sse_data = True
                     data = line[5:].strip()
                     if not data or data == "[DONE]":
                         continue
@@ -418,6 +424,10 @@ class DashScopeQwenMTFlashTranslator:
                         event = json.loads(data)
                     except json.JSONDecodeError:
                         continue
+                    if isinstance(event, dict) and isinstance(event.get("error"), dict):
+                        error = event["error"]
+                        code = str(error.get("code") or "qwen_mt_stream_failed")
+                        raise RuntimeError(code)
                     choices = event.get("choices") if isinstance(event, dict) else None
                     if not isinstance(choices, list) or not choices:
                         continue
@@ -426,6 +436,24 @@ class DashScopeQwenMTFlashTranslator:
                     content = delta.get("content") if isinstance(delta, dict) else None
                     if isinstance(content, str) and content:
                         yield TranslationChunk(delta=content)
+                if not saw_sse_data and non_sse_lines:
+                    try:
+                        event = json.loads("\n".join(non_sse_lines))
+                    except json.JSONDecodeError:
+                        event = None
+                    if isinstance(event, dict) and isinstance(event.get("error"), dict):
+                        error = event["error"]
+                        code = str(error.get("code") or "qwen_mt_request_failed")
+                        raise RuntimeError(code)
+                    choices = event.get("choices") if isinstance(event, dict) else None
+                    if isinstance(choices, list) and choices:
+                        choice = choices[0] if isinstance(choices[0], dict) else {}
+                        message = choice.get("message") or choice.get("delta") or {}
+                        content = message.get("content") if isinstance(message, dict) else None
+                        if isinstance(content, str) and content:
+                            yield TranslationChunk(text=content)
+                    else:
+                        raise RuntimeError("qwen_mt_response_unrecognized")
                 yield TranslationChunk(is_final=True)
         finally:
             with self._response_lock:
