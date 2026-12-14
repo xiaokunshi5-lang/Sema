@@ -233,9 +233,14 @@ export function ColorSwatches({
           aria-label={color}
           aria-pressed={value.toUpperCase() === color}
           className={value.toUpperCase() === color ? "is-selected" : ""}
-          style={{ background: color }}
           onClick={() => onChange(color)}
-        />
+        >
+          <span
+            className="settings-swatch__dot"
+            style={{ backgroundColor: color }}
+            aria-hidden="true"
+          />
+        </button>
       ))}
       <label className="settings-swatch-custom" title={t("自定义颜色")}>
         <input

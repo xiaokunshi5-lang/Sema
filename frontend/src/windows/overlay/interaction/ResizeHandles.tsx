@@ -33,6 +33,7 @@ export function ResizeHandles({
     event: React.PointerEvent<HTMLDivElement>,
   ) => {
     if (event.button !== 0) return;
+    if (event.pointerType === "touch" && event.isPrimary === false) return;
     event.preventDefault();
     event.stopPropagation();
 

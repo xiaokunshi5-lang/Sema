@@ -558,7 +558,7 @@ export function SettingsView() {
         <div className="settings-sidebar__preferences">
           <WorkspacePreferences compactLabel />
         </div>
-        {nativeRuntime ? (
+        {nativeRuntime && !isWindows ? (
           <div className="settings-sidebar__footer settings-sidebar__footer--native">
             <div className="settings-native-exit">
               <button

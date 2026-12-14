@@ -86,6 +86,7 @@ body:has(.overlay-stage:not(.overlay-stage--browser)),
 }
 
 .overlay-drag-surface {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
@@ -95,6 +96,31 @@ body:has(.overlay-stage:not(.overlay-stage--browser)),
 
 .overlay-drag-surface:active {
   cursor: grabbing;
+}
+
+.overlay-touch-drag-handle {
+  position: absolute;
+  z-index: 25;
+  top: 0;
+  left: 50%;
+  display: none;
+  width: 88px;
+  height: 44px;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 5px;
+  touch-action: none;
+  transform: translateX(-50%);
+  cursor: grab;
+}
+
+.overlay-touch-drag-handle::after {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.48);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  content: "";
 }
 
 .overlay-capsule {
@@ -196,6 +222,8 @@ body:has(.overlay-stage:not(.overlay-stage--browser)),
 .overlay-resize-handle {
   position: absolute;
   z-index: 20;
+  touch-action: none;
+  user-select: none;
 }
 
 .overlay-resize-handle--n {
@@ -266,6 +294,83 @@ body:has(.overlay-stage:not(.overlay-stage--browser)),
 .overlay-stage .timeline-return-live--button:focus-visible {
   outline: 1px solid var(--hud-focus);
   outline-offset: 2px;
+}
+
+@media (any-pointer: coarse) {
+  .overlay-touch-drag-handle {
+    display: flex;
+  }
+
+  .overlay-resize-handle--n,
+  .overlay-resize-handle--s {
+    right: 44px;
+    left: 44px;
+    height: 24px;
+  }
+
+  .overlay-resize-handle--e,
+  .overlay-resize-handle--w {
+    top: 44px;
+    bottom: 44px;
+    width: 24px;
+  }
+
+  .overlay-resize-handle--ne,
+  .overlay-resize-handle--nw,
+  .overlay-resize-handle--se,
+  .overlay-resize-handle--sw {
+    width: 44px;
+    height: 44px;
+  }
+
+  .overlay-resize-handle--ne::after,
+  .overlay-resize-handle--nw::after,
+  .overlay-resize-handle--se::after,
+  .overlay-resize-handle--sw::after {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border: 0 solid rgba(255, 255, 255, 0.58);
+    content: "";
+    pointer-events: none;
+  }
+
+  .overlay-resize-handle--ne::after {
+    top: 10px;
+    right: 10px;
+    border-top-width: 2px;
+    border-right-width: 2px;
+    border-top-right-radius: 3px;
+  }
+
+  .overlay-resize-handle--nw::after {
+    top: 10px;
+    left: 10px;
+    border-top-width: 2px;
+    border-left-width: 2px;
+    border-top-left-radius: 3px;
+  }
+
+  .overlay-resize-handle--se::after {
+    right: 10px;
+    bottom: 10px;
+    border-right-width: 2px;
+    border-bottom-width: 2px;
+    border-bottom-right-radius: 3px;
+  }
+
+  .overlay-resize-handle--sw::after {
+    bottom: 10px;
+    left: 10px;
+    border-bottom-width: 2px;
+    border-left-width: 2px;
+    border-bottom-left-radius: 3px;
+  }
+
+  .overlay-debug-bar button {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
