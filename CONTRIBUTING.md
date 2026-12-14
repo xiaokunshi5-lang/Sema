@@ -42,6 +42,24 @@ On macOS, use `.venv-v2/bin/python` for Python commands. Run platform-specific
 checks on that operating system; CI or mocks do not prove physical-device
 behavior. Never remove or weaken an assertion just to obtain a passing run.
 
+### Public documentation before commit
+
+- [ ] Classify commit-like values and hash-shaped text by context using the
+  [Document Numbering Policy](docs/DOCUMENT_NUMBERING_POLICY.md). Cite this
+  repository's commits as durable evidence only when reachable from
+  `origin/main` or a public official release tag. Treat remote topic branches
+  as non-stable evidence anchors.
+- [ ] For local-only starting points, use a registered `HT-YYYY.MM.DD-NNN`
+  identifier with its real date or state that the local identifier is omitted.
+  Do not label a later merge commit as the start. Identify upstream repositories
+  for external source pins, and preserve historical patches or clearly label
+  normalized derivatives with their changed scope and public-record anchor.
+- [ ] Run the public sanitization check over the full branch range:
+
+  ```bash
+  python scripts/release/check_public_sanitization.py --range origin/main..HEAD
+  ```
+
 ## Branches, Pull Requests, And Releases
 
 - `main` is the integration and release branch.
