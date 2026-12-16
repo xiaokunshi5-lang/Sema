@@ -8,4 +8,6 @@ description = "Exact dummy API keys used by unit tests; never add real credentia
 regexTarget = "match"
 regexes = [
   '''sk-(?:test1234567890abcd|ws-private123|your-dashscope-api-key-here|existing987654321|preloaded-secret-1234|bom-valid-123456|synthetic-123456)''',
+  '''admin-token-for-tests-[0-9]+''',
+  '''synthetic-(?:admin-token-for-tests|ai-usage-material-for-tests)''',
 ]

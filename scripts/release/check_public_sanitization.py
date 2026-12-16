@@ -44,6 +44,9 @@ SUSPICIOUS_CREDENTIAL = re.compile(
     r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
     r")"
 )
+BENIGN_NUMERIC_LITERAL = re.compile(
+    r"(?:(?:max-age=|size = |admin-token-for-tests-)\d+)"
+)
 PRIVATE_TAG = re.compile(
     r"(?:post-fix-OVERLAY-RESIZE|post-fix-R18|post-fix-R155S|"
     r"checkpoint-r18|checkpoint-r155|checkpoint-r16|"
@@ -139,7 +142,14 @@ def hex_tokens_for_added_line(path: str, added: str) -> list[str]:
 
     if is_git_blob_index_line(path, added):
         return []
-    return HEX_TOKEN.findall(remove_manifest_public_token(path, added))
+    sanitized = remove_manifest_public_token(path, added)
+    if path in {
+        "uv.lock",
+        "cloud/account_gateway/deploy/Caddyfile.template",
+        "tests/unit/test_account_gateway.py",
+    }:
+        sanitized = BENIGN_NUMERIC_LITERAL.sub("", sanitized)
+    return HEX_TOKEN.findall(sanitized)
 
 
 def remove_manifest_public_token(path: str, added: str) -> str:
