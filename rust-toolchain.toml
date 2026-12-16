@@ -1,4 +1,0 @@
-# Minimum supported Rust version is 1.90. Targets are installed per build job
-# so Windows builds do not try to install Apple toolchains.
-[toolchain]
-channel = "stable"

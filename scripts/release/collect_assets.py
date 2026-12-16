@@ -14,10 +14,22 @@ import json
 import os
 import re
 import shutil
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.build_edition import (  # noqa: E402
+    DEFAULT_BUILD_EDITION,
+    ENV_VAR as BUILD_EDITION_ENV,
+    BuildEditionError,
+    normalize_build_edition,
+)
+from scripts.release import anti_ai_notice  # noqa: E402
+
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 MACOS_TARGET = "aarch64-apple-darwin"
 
@@ -36,6 +48,40 @@ def read_version() -> str:
 def round_suffix(tag: str) -> str:
     match = re.fullmatch(r"win-w([1-6])-ok(?:-r\d+)?", tag)
     return f"-w{match.group(1)}" if match else ""
+
+
+def resolve_edition(requested: str | None) -> str:
+    environment_edition: str | None = None
+    raw_environment = os.environ.get(BUILD_EDITION_ENV)
+    if raw_environment is not None and raw_environment.strip():
+        environment_edition = normalize_build_edition(
+            raw_environment,
+            source=BUILD_EDITION_ENV,
+        )
+    cli_edition: str | None = None
+    if requested is not None and str(requested).strip():
+        normalized = str(requested).strip()
+        if normalized == "local-key":
+            normalized = "local_key"
+        cli_edition = normalize_build_edition(normalized, source="--edition")
+    if (
+        environment_edition is not None
+        and cli_edition is not None
+        and environment_edition != cli_edition
+    ):
+        raise BuildEditionError(
+            f"{BUILD_EDITION_ENV}={environment_edition!r} conflicts with "
+            f"--edition {cli_edition!r}"
+        )
+    return cli_edition or environment_edition or DEFAULT_BUILD_EDITION
+
+
+def edition_suffix(edition: str) -> str:
+    return edition.replace("_", "-")
+
+
+def metadata_filename(platform: str, edition: str) -> str:
+    return f"BUILD-METADATA-{platform}-{edition_suffix(edition)}.json"
 
 
 def newest(paths: list[Path], description: str) -> Path:
@@ -72,7 +118,15 @@ def copy_asset(source: Path, destination: Path) -> Path:
     return destination
 
 
-def write_metadata(output: Path, *, platform: str, tag: str, version: str, assets: list[Path]) -> Path:
+def write_metadata(
+    output: Path,
+    *,
+    platform: str,
+    edition: str,
+    tag: str,
+    version: str,
+    assets: list[Path],
+) -> Path:
     commit = os.environ.get("GITHUB_SHA") or os.environ.get("HARRY_RELEASE_COMMIT") or ""
     if not commit:
         try:
@@ -99,13 +153,14 @@ def write_metadata(output: Path, *, platform: str, tag: str, version: str, asset
     else:
         signature_mode = "developer_id" if os.environ.get("APPLE_SIGNING_IDENTITY") else "adhoc_local"
         boundary = (
-            "macOS DMG is the accepted R18.1 artifact; Developer ID signing and "
-            "notarization are not configured in this release."
+            "macOS DMG is built from the release source on an Apple Silicon runner; "
+            "Developer ID signing and notarization depend on configured secrets."
         )
     payload = {
         "tag": tag,
         "commit": commit,
         "platform": platform,
+        "build_edition": edition,
         "version": version,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "signature_mode": signature_mode,
@@ -115,7 +170,7 @@ def write_metadata(output: Path, *, platform: str, tag: str, version: str, asset
             for path in sorted(assets, key=lambda item: item.name)
         ],
     }
-    metadata_path = output / "BUILD-METADATA.json"
+    metadata_path = output / metadata_filename(platform, edition)
     write_text_lf(metadata_path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return metadata_path
 
@@ -137,41 +192,74 @@ def combine_checksums(directory: Path) -> Path:
     return checksum_path
 
 
-def collect_windows(dist: Path, output: Path, tag: str) -> list[Path]:
+def collect_windows(
+    dist: Path,
+    output: Path,
+    tag: str,
+    edition: str | None = None,
+) -> list[Path]:
+    edition = resolve_edition(edition)
     version = read_version()
-    suffix = round_suffix(tag)
-    target_dir = ROOT / os.environ.get("CARGO_TARGET_DIR", "src-tauri/target")
-    nsis_dir = target_dir / WINDOWS_TARGET / "release" / "bundle" / "nsis"
-    installer = newest(
-        list(nsis_dir.glob(f"*_{version}_x64-setup.exe")),
-        f"Windows NSIS installer for {version} in {nsis_dir}",
-    )
-    portable = dist / f"HARRY.Translate_{version}_x64-portable.zip"
+    label = f"{round_suffix(tag)}-{edition_suffix(edition)}"
+    installer_name = f"HARRY.Translate_{version}_x64{label}-setup.exe"
+    portable_name = f"HARRY.Translate_{version}_x64{label}-portable.zip"
+    installer = dist / installer_name
+    if not installer.is_file():
+        target_dir = ROOT / os.environ.get("CARGO_TARGET_DIR", "src-tauri/target")
+        nsis_dir = target_dir / WINDOWS_TARGET / "release" / "bundle" / "nsis"
+        installer = newest(
+            list(nsis_dir.glob(f"*_{version}_x64-setup.exe")),
+            f"Windows NSIS installer for {version} in {nsis_dir}",
+        )
+    portable = dist / portable_name
     if not portable.is_file():
         raise SystemExit(f"ERROR: Windows portable ZIP not found: {portable}")
 
-    installer_destination = output / f"HARRY.Translate_{version}_x64{suffix}-setup.exe"
-    portable_destination = output / f"HARRY.Translate_{version}_x64{suffix}-portable.zip"
+    installer_destination = output / installer_name
+    portable_destination = output / portable_name
     assets = [
         copy_asset(installer, installer_destination),
         copy_asset(portable, portable_destination),
     ]
     for asset in assets:
         write_checksum(asset)
-    write_metadata(output, platform="windows", tag=tag, version=version, assets=assets)
+    write_metadata(
+        output,
+        platform="windows",
+        edition=edition,
+        tag=tag,
+        version=version,
+        assets=assets,
+    )
     return assets
 
 
-def collect_macos(dist: Path, output: Path, tag: str) -> list[Path]:
+def collect_macos(
+    dist: Path,
+    output: Path,
+    tag: str,
+    edition: str | None = None,
+) -> list[Path]:
+    edition = resolve_edition(edition)
     version = read_version()
-    candidates = list((ROOT / "src-tauri" / "target" / MACOS_TARGET / "release" / "bundle" / "dmg").glob("*.dmg"))
-    candidates += list(dist.glob("*.dmg"))
-    candidates += list(output.glob("*.dmg"))
-    dmg = newest(candidates, "macOS DMG")
-    destination = output / f"HARRY.Translate_{version}_aarch64.dmg"
+    filename = f"HARRY.Translate_{version}_aarch64-{edition_suffix(edition)}.dmg"
+    candidates = [dist / filename, output / filename]
+    dmg = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if dmg is None:
+        raise SystemExit(
+            f"ERROR: macOS {edition} DMG not found: {candidates[0]}"
+        )
+    destination = output / filename
     asset = copy_asset(dmg, destination)
     write_checksum(asset)
-    write_metadata(output, platform="macos", tag=tag, version=version, assets=[asset])
+    write_metadata(
+        output,
+        platform="macos",
+        edition=edition,
+        tag=tag,
+        version=version,
+        assets=[asset],
+    )
     return [asset]
 
 
@@ -181,21 +269,43 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "release")
     parser.add_argument("--tag", default=os.environ.get("HARRY_RELEASE_TAG", ""))
+    parser.add_argument(
+        "--edition",
+        choices=("account", "local_key", "local-key"),
+        default=None,
+    )
     args = parser.parse_args(argv)
 
     args.output.mkdir(parents=True, exist_ok=True)
-    if args.platform == "windows":
-        assets = collect_windows(args.dist, args.output, args.tag)
-    elif args.platform == "macos":
-        assets = collect_macos(args.dist, args.output, args.tag)
-    else:
+    if args.platform == "combine":
         checksum_path = combine_checksums(args.output)
         print(f"combined checksums: {checksum_path}")
         return 0
 
+    try:
+        edition = resolve_edition(args.edition)
+    except BuildEditionError as error:
+        raise SystemExit(f"ERROR: {error}") from error
+    if args.platform == "windows":
+        assets = collect_windows(args.dist, args.output, args.tag, edition)
+    else:
+        assets = collect_macos(args.dist, args.output, args.tag, edition)
+    notice_exit = anti_ai_notice.main(
+        [
+            "--target-dir",
+            str(args.output),
+            "--edition",
+            edition,
+            "--platform",
+            args.platform,
+        ]
+    )
+    if notice_exit != 0:
+        raise SystemExit(notice_exit)
+
     for asset in assets:
         print(f"asset: {asset.name} {asset.stat().st_size} bytes sha256={sha256(asset)}")
-    print(f"metadata: {args.output / 'BUILD-METADATA.json'}")
+    print(f"metadata: {args.output / metadata_filename(args.platform, edition)}")
     return 0
 
 

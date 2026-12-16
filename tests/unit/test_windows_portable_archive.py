@@ -30,10 +30,12 @@ def portable_package(tmp_path):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(data)
     env = {**os.environ, "CARGO_TARGET_DIR": "target"}
+    env.pop("HARRY_BUILD_EDITION", None)
+    env.pop("VITE_HARRY_EDITION", None)
     # Start Desktop PowerShell with its own module search path.
     env.pop("PSMODULEPATH", None)
     command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass"]
-    artifact = tmp_path / "dist" / "HARRY.Translate_1.2.3_x64-portable.zip"
+    artifact = tmp_path / "dist" / "HARRY.Translate_1.2.3_x64-account-portable.zip"
     return script, command, env, artifact
 
 
@@ -41,7 +43,10 @@ def portable_package(tmp_path):
 def test_portable_zip_matches_the_build_inputs(portable_package):
     script, command, env, artifact = portable_package
     result = subprocess.run(
-        [*command, "-File", str(script)], env=env, capture_output=True, timeout=35,
+        [*command, "-File", str(script), "-Edition", "account"],
+        env=env,
+        capture_output=True,
+        timeout=35,
     )
     assert result.returncode == 0, result.stderr
     with ZipFile(artifact) as archive:
@@ -51,6 +56,44 @@ def test_portable_zip_matches_the_build_inputs(portable_package):
             "LICENSE": b"license fixture",
             "THIRD_PARTY_NOTICES.md": b"notices fixture",
         }
+
+
+@unittest.skipUnless(os.name == "nt", "Windows PowerShell packaging")
+def test_portable_zip_supports_local_key_edition(portable_package):
+    script, command, env, artifact = portable_package
+    local_artifact = artifact.with_name(
+        "HARRY.Translate_1.2.3_x64-local-key-portable.zip"
+    )
+    result = subprocess.run(
+        [*command, "-File", str(script), "-Edition", "local_key"],
+        env=env,
+        capture_output=True,
+        timeout=35,
+    )
+    assert result.returncode == 0, result.stderr
+    assert local_artifact.is_file()
+    assert not artifact.exists()
+    with ZipFile(local_artifact) as archive:
+        assert set(archive.namelist()) == {
+            "harry-translate.exe",
+            "harry-sidecar.exe",
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md",
+        }
+
+
+@unittest.skipUnless(os.name == "nt", "Windows PowerShell packaging")
+def test_portable_zip_rejects_conflicting_edition_environment(portable_package):
+    script, command, env, artifact = portable_package
+    conflicting = {**env, "HARRY_BUILD_EDITION": "account"}
+    result = subprocess.run(
+        [*command, "-File", str(script), "-Edition", "local_key"],
+        env=conflicting,
+        capture_output=True,
+        timeout=35,
+    )
+    assert result.returncode != 0
+    assert not artifact.exists()
 
 
 @unittest.skipUnless(os.name == "nt", "Windows PowerShell packaging")

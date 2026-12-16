@@ -71,7 +71,8 @@ class PackageContractTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertNotIn("01/02/09", build_script)
-        self.assertNotIn(".env", build_script)
+        # `os.environ` is code, not a packaged dotenv input.
+        self.assertNotIn(".env", build_script.replace("os.environ", ""))
         self.assertNotIn("projects", build_script)
         self.assertIn("provider_catalog.json", build_script)
         self.assertNotIn(f"{ROOT / 'config'}:config", build_script)
@@ -80,6 +81,11 @@ class PackageContractTests(unittest.TestCase):
         )
         self.assertIn("aarch64-apple-darwin", package_script)
         self.assertNotIn("--target x86_64", package_script)
+        self.assertIn("--edition", build_script)
+        self.assertIn("os.pathsep", build_script)
+        self.assertIn("export HARRY_BUILD_EDITION", package_script)
+        self.assertIn("export VITE_HARRY_EDITION", package_script)
+        self.assertIn("HARRY.Translate_${APP_VERSION}_aarch64-${EDITION_KEY}.dmg", package_script)
 
     def test_signature_classifier_distinguishes_developer_id_adhoc_and_unsigned(self) -> None:
         self.assertEqual(

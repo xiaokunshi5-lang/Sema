@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { BrandMark } from "./WorkspaceChrome";
 import { useAccountStore } from "../store/accountStore";
+import { IS_ACCOUNT_EDITION } from "../shared/buildEdition";
 
 function BrandHeader() {
   return (
@@ -182,6 +183,13 @@ function LoginGate() {
 }
 
 export function AccountGate({ children }: { children: ReactNode }) {
+  if (!IS_ACCOUNT_EDITION) {
+    return <>{children}</>;
+  }
+  return <AccountEditionGate>{children}</AccountEditionGate>;
+}
+
+function AccountEditionGate({ children }: { children: ReactNode }) {
   const phase = useAccountStore((state) => state.phase);
   const refreshAccount = useAccountStore((state) => state.refreshAccount);
 

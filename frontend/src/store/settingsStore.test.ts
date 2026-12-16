@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigResponse, UserSettings } from "../shared/types";
+import { BUILD_EDITION } from "../shared/buildEdition";
 
 const api = vi.hoisted(() => ({
   getConfig: vi.fn(),
@@ -91,6 +92,7 @@ function config(overrides: Partial<UserSettings> = {}): ConfigResponse {
     key_mask: "sk-****test",
     api_key_masked: "sk-****test",
     needs_setup: false,
+    build_edition: BUILD_EDITION,
   };
 }
 
@@ -129,6 +131,7 @@ describe("settingsStore realtime save coordinator", () => {
       needs_setup: false,
       key_mask: "sk-****test",
       permission_hint: "",
+      build_edition: BUILD_EDITION,
     });
     api.getProviderCatalog.mockResolvedValue(null);
     moduleUnderTest = await import("./settingsStore");

@@ -117,8 +117,23 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
         mac_job = workflow.split("  python-macos:\n", 1)[1].split("  python-windows:\n", 1)[0]
         self.assertIn("runs-on: macos-15", mac_job)
         self.assertIn('test "$(uname -m)" = arm64', mac_job)
+        self.assertIn("rustup target add aarch64-apple-darwin", mac_job)
+        self.assertIn("frontend-dist-account", mac_job)
         package_job = workflow.split("  windows-package:\n", 1)[1].split("  hygiene:\n", 1)[0]
         self.assertIn("(github.event_name == 'workflow_dispatch' && inputs.windows_package)", package_job)
+        self.assertIn("edition: [account, local_key]", package_job)
+        self.assertIn("windows-${{ matrix.edition }}-release-assets", package_job)
+
+        frontend_job = workflow.split("  frontend:\n", 1)[1].split("  python-macos:\n", 1)[0]
+        self.assertIn("edition: [account, local_key]", frontend_job)
+        self.assertIn("VITE_HARRY_EDITION: ${{ matrix.edition }}", frontend_job)
+        self.assertIn("frontend-dist-${{ matrix.edition }}", frontend_job)
+
+        windows_test_job = workflow.split("  python-windows:\n", 1)[1].split("  windows-package:\n", 1)[0]
+        self.assertIn("Create temporary Rust sidecar placeholder", windows_test_job)
+        self.assertIn("harry-sidecar-x86_64-pc-windows-msvc.exe", windows_test_job)
+        self.assertIn("Remove temporary Rust sidecar placeholder", windows_test_job)
+        self.assertIn("if: always()", windows_test_job)
 
     def test_windows_stage_pr_packages_the_candidate_commit(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -128,6 +143,7 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
         self.assertIn("startsWith(github.head_ref, 'windows/stage-')", package_job)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", package_job)
         self.assertIn("$env:GITHUB_SHA = git rev-parse HEAD", package_job)
+        self.assertIn("--edition ${{ matrix.edition }}", package_job)
 
     def test_windows_package_job_reports_missing_scripts_before_building(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

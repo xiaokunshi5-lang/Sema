@@ -1,8 +1,16 @@
 import { LogOut, ShieldCheck, WifiOff } from "lucide-react";
 import { useState } from "react";
 import { useAccountStore } from "../../store/accountStore";
+import { IS_ACCOUNT_EDITION } from "../../shared/buildEdition";
 
 export function AccountControl() {
+  if (!IS_ACCOUNT_EDITION) {
+    return null;
+  }
+  return <AccountEditionControl />;
+}
+
+function AccountEditionControl() {
   const session = useAccountStore((state) => state.session);
   const busy = useAccountStore((state) => state.busy);
   const logout = useAccountStore((state) => state.logout);

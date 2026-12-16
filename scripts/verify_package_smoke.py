@@ -17,6 +17,12 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.build_edition import BuildEditionError  # noqa: E402
+from scripts.build_sidecar import resolve_script_edition  # noqa: E402
+
 RELEASE_BUNDLE_ROOT = (
     ROOT / "src-tauri" / "target" / "aarch64-apple-darwin" / "release" / "bundle"
 )
@@ -143,9 +149,15 @@ def inspect_signature(
     }
 
 
-def check_static() -> list[str]:
+def check_static(edition: str = "account") -> list[str]:
     result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "build_sidecar.py"), "--check"],
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "build_sidecar.py"),
+            "--check",
+            "--edition",
+            edition,
+        ],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -182,7 +194,10 @@ def fetch_json(url: str) -> dict[str, object]:
         return json.loads(response.read().decode("utf-8"))
 
 
-def run_lifecycle_smoke(binary: Path | None = None) -> None:
+def run_lifecycle_smoke(
+    binary: Path | None = None,
+    expected_edition: str = "account",
+) -> None:
     with tempfile.TemporaryDirectory(prefix="harry-r16-sidecar-") as temp:
         runtime_port = Path(temp) / ".agents" / "runtime_port"
         project_root = Path(temp) / "project"
@@ -201,6 +216,10 @@ def run_lifecycle_smoke(binary: Path | None = None) -> None:
             "--no-audio-capture",
         ]
         environment = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONUNBUFFERED": "1"}
+        environment.pop("HARRY_BUILD_EDITION", None)
+        environment.pop("VITE_HARRY_EDITION", None)
+        if binary is None:
+            environment["HARRY_BUILD_EDITION"] = expected_edition
         process = subprocess.Popen(
             command,
             cwd=ROOT,
@@ -224,6 +243,11 @@ def run_lifecycle_smoke(binary: Path | None = None) -> None:
             health = fetch_json(f"http://127.0.0.1:{port}/api/health?fast=1")
             if health.get("status") != "ok":
                 raise AssertionError(f"health failed: {health}")
+            if health.get("build_edition") != expected_edition:
+                raise AssertionError(
+                    "sidecar build edition mismatch: "
+                    f"expected {expected_edition}, received {health.get('build_edition')!r}"
+                )
             save_payload = {
                 "id": "session_package_smoke",
                 "clientSavedAt": int(time.time() * 1000),
@@ -275,8 +299,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--app", type=Path)
     parser.add_argument("--dmg", type=Path)
+    parser.add_argument(
+        "--edition",
+        choices=("account", "local_key", "local-key"),
+        default=None,
+    )
     args = parser.parse_args(argv)
-    errors = check_static()
+    try:
+        edition = resolve_script_edition(args.edition)
+    except BuildEditionError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
+    errors = check_static(edition)
     for label, path in (("app", args.app), ("dmg", args.dmg), ("binary", args.binary)):
         if path is not None and not path.exists():
             errors.append(f"requested {label} artifact does not exist: {path}")
@@ -301,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check and not args.lifecycle:
         return 0
     try:
-        run_lifecycle_smoke(args.binary)
+        run_lifecycle_smoke(args.binary, edition)
     except Exception as error:
         print(f"ERROR: package lifecycle smoke failed: {error}", file=sys.stderr)
         return 2

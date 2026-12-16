@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.build_edition import resolve_build_edition
 from app.secure_io import atomic_write_text, secure_file
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -174,6 +175,8 @@ class ConfigStore:
     """Persist secrets in `.env` and non-secret settings in an atomic JSON file."""
 
     def __init__(self, project_root: Path | str = PROJECT_ROOT) -> None:
+        # Resolve before touching disk so an invalid or mixed edition fails startup.
+        self.build_edition = resolve_build_edition()
         self.project_root = Path(project_root).resolve()
         self.env_path = self.project_root / ".env"
         self.env_example_path = self.project_root / ".env.example"
@@ -214,7 +217,7 @@ class ConfigStore:
 
     def get_env_value(self, key: str, default: str = "") -> str:
         managed = self._managed_env
-        if managed is not None and key in managed:
+        if self.build_edition == "account" and managed is not None and key in managed:
             return managed.get(key, "")
         file_value = self.read_env().get(key, "")
         if key == "DASHSCOPE_API_KEY" and file_value:
@@ -343,7 +346,7 @@ class ConfigStore:
 
     @property
     def managed_credential_active(self) -> bool:
-        return self._managed_env is not None
+        return self.build_edition == "account" and self._managed_env is not None
 
     def set_managed_credential(
         self,
@@ -354,6 +357,8 @@ class ConfigStore:
     ) -> str:
         """Hold an account-assigned key in memory without overwriting manual .env data."""
 
+        if self.build_edition != "account":
+            raise ValueError("本地 Key 版不启用账号托管凭据")
         candidate = (api_key or "").strip()
         valid, reason = KeyValidator.is_valid_api_key(candidate)
         if not valid:
@@ -737,4 +742,5 @@ class ConfigStore:
             "api_key_masked": self.key_mask,
             "needs_setup": self.needs_setup,
             "aidge_credentials": self.alibaba_credentials_status(),
+            "build_edition": self.build_edition,
         }

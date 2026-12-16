@@ -16,13 +16,15 @@ SRC_TAURI = ROOT / "src-tauri"
 
 class TauriManifestContractTests(unittest.TestCase):
     def test_rust_toolchain_and_cargo_manifest_are_locked(self) -> None:
-        toolchain = (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
-        self.assertIn("1.90", toolchain)
-        self.assertNotIn("aarch64-apple-darwin", toolchain)
         release_workflow = (
             ROOT / ".github" / "workflows" / "release.yml"
         ).read_text(encoding="utf-8")
+        ci_workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("stable-x86_64-pc-windows-msvc", release_workflow)
         self.assertIn("aarch64-apple-darwin", release_workflow)
+        self.assertIn("aarch64-apple-darwin", ci_workflow)
 
         cargo_toml = (SRC_TAURI / "Cargo.toml").read_text(encoding="utf-8")
         self.assertIn('rust-version = "1.90"', cargo_toml)
@@ -38,6 +40,8 @@ class TauriManifestContractTests(unittest.TestCase):
 
     def test_tauri_configs_preserve_overlay_and_separate_platform_bundles(self) -> None:
         conf = json.loads((SRC_TAURI / "tauri.conf.json").read_text(encoding="utf-8"))
+        self.assertEqual(conf["productName"], "HARRY Translate")
+        self.assertEqual(conf["identifier"], "com.harry.translate.mac")
         self.assertTrue(conf["app"]["macOSPrivateApi"])
         windows = conf["app"]["windows"]
         self.assertEqual(len(windows), 1)
@@ -66,6 +70,7 @@ class TauriManifestContractTests(unittest.TestCase):
         self.assertEqual(conf["bundle"]["targets"], ["app", "dmg"])
         self.assertEqual(windows_conf["bundle"]["targets"], ["nsis"])
         self.assertNotEqual(conf["identifier"], windows_conf["identifier"])
+        self.assertEqual(windows_conf["identifier"], "com.harry.translate.windows")
         self.assertEqual(windows_bundle["bundle"]["externalBin"], ["binaries/harry-sidecar"])
 
     def test_info_plist_entitlements_and_least_privilege_capabilities(self) -> None:

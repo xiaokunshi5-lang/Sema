@@ -54,6 +54,7 @@ import {
   type SessionExportFormat,
 } from "../shared/wsClient";
 import { useSettingsStore } from "../store/settingsStore";
+import { IS_ACCOUNT_EDITION } from "../shared/buildEdition";
 
 type TabId = "providers" | "audio" | "subtitles" | "glossary" | "general";
 
@@ -542,6 +543,7 @@ export function SettingsView() {
       className="settings-shell workspace-theme"
       data-appearance={appearance}
       data-theme={theme}
+      data-build-edition={IS_ACCOUNT_EDITION ? "account" : "local_key"}
       style={sidebar.style}
     >
       <aside className="settings-sidebar" id="settings-sidebar">
@@ -572,7 +574,7 @@ export function SettingsView() {
           })}
         </Tabs.List>
 
-        <AccountControl />
+        {IS_ACCOUNT_EDITION ? <AccountControl /> : null}
         <div className="settings-sidebar__preferences">
           <WorkspacePreferences compactLabel />
         </div>
@@ -719,7 +721,9 @@ export function SettingsView() {
                     onSaveSecret={saveSecret}
                     onSaveAlibabaSecret={saveAlibabaSecret}
                     onTest={runConnectionTest}
-                    accountManaged={config?.account_managed === true}
+                    accountManaged={
+                      IS_ACCOUNT_EDITION && config?.account_managed === true
+                    }
                   />
                 ) : null}
                 {activeTab === "audio" ? (

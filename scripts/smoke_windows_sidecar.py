@@ -8,11 +8,13 @@ import json
 import os
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
-from scripts.build_sidecar import WINDOWS_OUTPUT
+from app.build_edition import BuildEditionError
+from scripts.build_sidecar import WINDOWS_OUTPUT, resolve_script_edition
 from tests.sidecar_support import read_sidecar_ready
 
 
@@ -27,10 +29,15 @@ def require_amd64_executable(binary: Path) -> None:
             raise ValueError("the Sidecar binary is not a Windows AMD64 PE executable")
 
 
-def verify_sidecar(binary: Path) -> None:
+def verify_sidecar(binary: Path, expected_edition: str) -> None:
     require_amd64_executable(binary)
     environment = os.environ.copy()
-    for key in ("DASHSCOPE_API_KEY", "WORKSPACE_ID"):
+    for key in (
+        "DASHSCOPE_API_KEY",
+        "WORKSPACE_ID",
+        "HARRY_BUILD_EDITION",
+        "VITE_HARRY_EDITION",
+    ):
         environment.pop(key, None)
     opener = build_opener(ProxyHandler({}))
     with tempfile.TemporaryDirectory(prefix="harry-windows-sidecar-") as temporary:
@@ -58,6 +65,11 @@ def verify_sidecar(binary: Path) -> None:
                     raise RuntimeError("packed Sidecar health PID does not match the ready record")
                 if Path(health["project_root"]) != root:
                     raise RuntimeError("packed Sidecar health data directory does not match the disposable root")
+                if health.get("build_edition") != expected_edition:
+                    raise RuntimeError(
+                        "packed Sidecar embedded build edition mismatch: "
+                        f"expected {expected_edition}, received {health.get('build_edition')!r}"
+                    )
                 if not runtime.is_file() or not state.is_file():
                     raise RuntimeError("packed Sidecar did not publish runtime records")
                 process.stdin.close()
@@ -80,11 +92,24 @@ def verify_sidecar(binary: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=WINDOWS_OUTPUT)
+    parser.add_argument(
+        "--edition",
+        choices=("account", "local_key", "local-key"),
+        default=None,
+    )
     arguments = parser.parse_args()
     if os.name != "nt":
         parser.error("the smoke check requires Windows")
-    verify_sidecar(arguments.binary.resolve(strict=True))
-    print("WINDOWS PACKAGED SIDECAR PASS: AMD64, HTTP health, process identity, stdin shutdown, cleanup")
+    try:
+        edition = resolve_script_edition(arguments.edition)
+    except BuildEditionError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
+    verify_sidecar(arguments.binary.resolve(strict=True), edition)
+    print(
+        "WINDOWS PACKAGED SIDECAR PASS: "
+        f"edition={edition}, AMD64, HTTP health, process identity, stdin shutdown, cleanup"
+    )
     return 0
 
 

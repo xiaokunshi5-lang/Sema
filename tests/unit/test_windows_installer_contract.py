@@ -10,6 +10,7 @@ WINDOWS_CONFIG = SRC_TAURI / "tauri.windows.conf.json"
 BUNDLE_CONFIG = SRC_TAURI / "tauri.windows.bundle.conf.json"
 HOOKS = SRC_TAURI / "nsis" / "harry-installer-hooks.nsh"
 ENGLISH = SRC_TAURI / "nsis" / "languages" / "English.nsh"
+PACKAGE_SCRIPT = ROOT / "scripts" / "windows" / "package-windows.ps1"
 
 
 class WindowsInstallerContractTests(unittest.TestCase):
@@ -83,6 +84,20 @@ class WindowsInstallerContractTests(unittest.TestCase):
     def test_existing_external_sidecar_bundle_contract_is_preserved(self) -> None:
         bundle = json.loads(BUNDLE_CONFIG.read_text(encoding="utf-8"))
         self.assertEqual(bundle["bundle"]["externalBin"], ["binaries/harry-sidecar"])
+
+    def test_windows_packager_builds_edition_named_nsis_and_portable_inputs(self) -> None:
+        script = PACKAGE_SCRIPT.read_text(encoding="utf-8")
+        for needle in (
+            'ValidateSet("account", "local_key", "local-key")',
+            "$env:HARRY_BUILD_EDITION = $editionValue",
+            "$env:VITE_HARRY_EDITION = $editionValue",
+            "scripts/build_sidecar.py --platform windows --edition $editionValue",
+            "--edition $editionValue",
+            "HARRY.Translate_${version}_x64-${editionKey}-setup.exe",
+            "Copy-Item -LiteralPath $installer.FullName -Destination $artifact -Force",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, script)
 
 
 if __name__ == "__main__":

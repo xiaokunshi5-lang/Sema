@@ -17,6 +17,7 @@ import type {
   ProviderTestResult,
   UserSettings,
 } from "../shared/types";
+import { BUILD_EDITION } from "../shared/buildEdition";
 
 type LoadState = "idle" | "loading" | "ready" | "error";
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -69,6 +70,14 @@ function mergePatches(
     } as UserSettings["ui_appearance"];
   }
   return merged;
+}
+
+function assertBuildEdition(config: ConfigResponse): void {
+  if (config.build_edition !== BUILD_EDITION) {
+    throw new Error(
+      `build_edition_mismatch: frontend=${BUILD_EDITION} backend=${config.build_edition}`,
+    );
+  }
 }
 
 function mergeDraft(
@@ -124,6 +133,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         getProviderCatalog().catch(() => null),
         getHealth(),
       ]);
+      assertBuildEdition(config);
       set({
         status: "ready",
         config,

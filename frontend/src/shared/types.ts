@@ -1,3 +1,5 @@
+import type { BuildEdition } from "./buildEdition";
+
 export type LanguageCode =
   | "auto"
   | "zh"
@@ -94,6 +96,7 @@ export interface ConfigResponse {
   engine_states?: Record<string, EngineEvent>;
   account_managed?: boolean;
   account?: AccountPublicInfo;
+  build_edition: BuildEdition;
 }
 
 export interface AidgeCredentialStatus {
@@ -279,6 +282,7 @@ export interface HealthResponse {
   pid?: number;
   project_root?: string;
   frontend_fingerprint?: string;
+  build_edition: BuildEdition;
 }
 
 export interface AudioInputProbe {
@@ -350,6 +354,7 @@ export interface EngineEvent {
   needs_setup?: boolean;
   key_mask?: string;
   aidge_credentials?: AidgeCredentialStatus;
+  build_edition?: BuildEdition;
   account_managed?: boolean;
   account?: AccountPublicInfo;
   state?: string;

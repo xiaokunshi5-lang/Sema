@@ -838,3 +838,36 @@ def test_anti_ai_notice_cli_repeated_target_without_edition() -> None:
             assert (target / "AI_USAGE_NOTICE.txt").is_file()
             metadata = json.loads((target / "BUILD-AI-NOTICE.json").read_text("utf-8"))
             assert "edition" not in metadata
+
+
+def test_anti_ai_notice_cli_uses_unique_platform_filenames() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        target = Path(temp_dir) / "windows-account"
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(NOTICE_SCRIPT),
+                "--target-dir",
+                str(target),
+                "--edition",
+                "account",
+                "--platform",
+                "windows",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+        notice_name = "AI_USAGE_NOTICE-windows-account.txt"
+        metadata_name = "BUILD-AI-NOTICE-windows-account.json"
+        assert (target / notice_name).read_bytes() == NOTICE_PATH.read_bytes()
+        metadata = json.loads((target / metadata_name).read_text("utf-8"))
+        assert metadata["platform"] == "windows"
+        assert metadata["edition"] == "account"
+        assert metadata["notice_file"] == notice_name

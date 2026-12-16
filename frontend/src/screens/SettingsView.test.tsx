@@ -13,6 +13,7 @@ import type {
   OverlayStatus,
   UserSettings,
 } from "../shared/types";
+import { BUILD_EDITION } from "../shared/buildEdition";
 import {
   configSyncOptions,
   fallbackUrlForLaunch,
@@ -80,7 +81,9 @@ vi.mock("../components/settings/PreviewStage", () => ({
   PreviewStage: () => null,
 }));
 vi.mock("../components/settings/ProvidersPanel", () => ({
-  ProvidersPanel: () => null,
+  ProvidersPanel: ({ accountManaged }: { accountManaged?: boolean }) => (
+    <span data-testid="providers-panel" data-account-managed={String(accountManaged)} />
+  ),
 }));
 vi.mock("../components/settings/SubtitlePanel", () => ({
   SubtitlePanel: () => null,
@@ -153,6 +156,7 @@ function config(needsSetup = false): ConfigResponse {
     key_mask: needsSetup ? "" : "sk-****test",
     api_key_masked: needsSetup ? "" : "sk-****test",
     needs_setup: needsSetup,
+    build_edition: BUILD_EDITION,
   };
 }
 
@@ -459,6 +463,26 @@ describe("SettingsView authoritative realtime switch", () => {
     expect(
       viewMocks.sockets.some((socket) => socket.channel === "main"),
     ).toBe(false);
+  });
+
+  it("isolates account controls and managed credential mode by build edition", async () => {
+    installStore();
+    if (viewMocks.store.config) {
+      (viewMocks.store.config as ConfigResponse).account_managed = true;
+    }
+    installFetch({});
+    const rendered = await renderSettings();
+    expect(Boolean(rendered.querySelector(".settings-account-control"))).toBe(
+      BUILD_EDITION === "account",
+    );
+    expect(
+      rendered
+        .querySelector('[data-testid="providers-panel"]')
+        ?.getAttribute("data-account-managed"),
+    ).toBe(String(BUILD_EDITION === "account"));
+    expect(
+      rendered.querySelector(".settings-shell")?.getAttribute("data-build-edition"),
+    ).toBe(BUILD_EDITION);
   });
 
   it("exposes the settings navigation as an accessible tab set", async () => {

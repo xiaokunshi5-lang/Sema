@@ -2263,6 +2263,26 @@ def create_app(
     )
     account_client_instance = account_gateway_client
 
+    def account_edition_enabled() -> bool:
+        return store().build_edition == "account"
+
+    def account_managed_active() -> bool:
+        return account_edition_enabled() and account_sessions.is_authenticated()
+
+    def public_account_session() -> dict[str, Any]:
+        if not account_edition_enabled():
+            return {}
+        return account_sessions.public_session()
+
+    def account_edition_disabled_response() -> dict[str, Any]:
+        return {
+            "authenticated": False,
+            "disabled": True,
+            "error": "account_edition_disabled",
+            "message": "当前为本地 Key 版，账号登录与托管凭据接口已禁用。",
+            "build_edition": store().build_edition,
+        }
+
     def get_account_client() -> Any:
         nonlocal account_client_instance
         if account_client_instance is None:
@@ -2881,6 +2901,7 @@ def create_app(
             "env_exists": config.env_path.is_file(),
             "needs_setup": config.needs_setup,
             "key_mask": config.key_mask,
+            "build_edition": config.build_edition,
             "engine_states": engine_states,
             "permission_hint": (
                 "请在设置页填写有效的 DASHSCOPE_API_KEY。"
@@ -3278,6 +3299,11 @@ def create_app(
 
     @application.get("/api/account/session")
     async def get_account_session(request: Request) -> JSONResponse:
+        if not account_edition_enabled():
+            return JSONResponse(
+                status_code=403,
+                content=account_edition_disabled_response(),
+            )
         cached = account_sessions.load()
         if cached is None:
             return JSONResponse(
@@ -3449,6 +3475,11 @@ def create_app(
 
     @application.post("/api/account/login")
     async def login_account(request: Request) -> JSONResponse:
+        if not account_edition_enabled():
+            return JSONResponse(
+                status_code=403,
+                content=account_edition_disabled_response(),
+            )
         try:
             payload = await request.json()
         except Exception:
@@ -3559,6 +3590,11 @@ def create_app(
 
     @application.post("/api/account/logout")
     async def logout_account() -> JSONResponse:
+        if not account_edition_enabled():
+            return JSONResponse(
+                status_code=403,
+                content=account_edition_disabled_response(),
+            )
         cached = account_sessions.load()
         token = str(cached.get("access_token") or "") if cached else ""
         if manager.total_active_clients() > 0 or application.state.realtime_enabled:
@@ -3590,8 +3626,8 @@ def create_app(
         payload["engine_states"] = {
             channel: manager.current_state_event(channel) for channel in SUPPORTED_CHANNELS
         }
-        payload["account_managed"] = account_sessions.is_authenticated()
-        payload["account"] = account_sessions.public_session()
+        payload["account_managed"] = account_managed_active()
+        payload["account"] = public_account_session()
         return payload
 
     @application.get("/api/summary")
@@ -3685,8 +3721,9 @@ def create_app(
             "needs_setup": store().needs_setup,
             "key_mask": store().key_mask,
             "aidge_credentials": store().alibaba_credentials_status(),
-            "account_managed": account_sessions.is_authenticated(),
-            "account": account_sessions.public_session(),
+            "build_edition": store().build_edition,
+            "account_managed": account_managed_active(),
+            "account": public_account_session(),
             "engine_states": _safe_engine_states_snapshot(),
         }
 
@@ -4054,7 +4091,7 @@ def create_app(
             payload = await request.json()
         except Exception:
             return JSONResponse(status_code=400, content={"error": "invalid_json"})
-        if account_sessions.is_authenticated():
+        if account_managed_active():
             return JSONResponse(
                 status_code=403,
                 content={
@@ -4367,7 +4404,8 @@ def create_app(
                     "credentials": credentials,
                     "missing_fields": list(credentials["missing_fields"]),
                     "needs_setup": current_store.needs_setup,
-                    "account_managed": account_sessions.is_authenticated(),
+                    "build_edition": current_store.build_edition,
+                    "account_managed": account_managed_active(),
                     "ready_for_realtime": bool(
                         active_provider == "aidge_bidirectional"
                         and credentials["ready"]
@@ -4804,6 +4842,7 @@ async def run_server(arguments: argparse.Namespace) -> int:
             "port": actual_port,
             "pid": os.getpid(),
             "needs_setup": store.needs_setup,
+            "build_edition": store.build_edition,
         }
         print(json.dumps(ready, ensure_ascii=False), flush=True)
         await serve_task

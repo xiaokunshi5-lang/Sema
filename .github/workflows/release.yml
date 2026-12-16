@@ -4,6 +4,23 @@ on:
   push:
     tags:
       - "v2.0-dual-platform-ready"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to publish; must not already have a GitHub Release"
+        required: true
+        type: string
+        default: "v2.0-dual-platform-ready"
+      publish_release:
+        description: "Publish the GitHub Release after all four platform/edition builds pass"
+        required: true
+        type: boolean
+        default: false
+      prerelease:
+        description: "Mark a manually published Release as prerelease"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +33,7 @@ env:
   PYTHON_VERSION: "3.12"
   NODE_VERSION: "24"
   UV_PROJECT_ENVIRONMENT: ".venv-v2"
+  HARRY_RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
 
 jobs:
   validate:
@@ -25,11 +43,18 @@ jobs:
       release_validation: true
 
   build-windows:
-    name: Build Windows assets
+    name: Windows (${{ matrix.edition }})
+    needs: validate
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [account, local_key]
     env:
       RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
-    runs-on: windows-2022
-    timeout-minutes: 60
+      HARRY_BUILD_EDITION: ${{ matrix.edition }}
+      VITE_HARRY_EDITION: ${{ matrix.edition }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,76 +70,89 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --prefix frontend
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
-      - name: Confirm Windows packaging is implemented
-        shell: pwsh
-        run: |
-          $required = @(
-            "scripts/windows/package-windows.ps1",
-            "scripts/windows/package-windows-portable.ps1"
-          )
-          $missing = $required | Where-Object { -not (Test-Path $_ -PathType Leaf) }
-          if ($missing) {
-            Write-Error "Windows release is not ready; missing: $($missing -join ', ')"
-          }
-      - name: Install cargo-tauri
-        run: cargo install tauri-cli --version 2.9.4 --locked
       - name: Build NSIS installer and portable ZIP
         shell: pwsh
         run: |
           $env:PYTHONUTF8 = "1"
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1 -Edition ${{ matrix.edition }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1 -Edition ${{ matrix.edition }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Collect Windows release assets
         shell: pwsh
-        env:
-          HARRY_RELEASE_TAG: ${{ github.ref_name }}
-        run: python scripts/release/collect_assets.py --platform windows --dist dist --output dist/release
-      - name: Identify Windows build metadata
-        shell: pwsh
-        run: Rename-Item dist/release/BUILD-METADATA.json BUILD-METADATA-windows.json
+        run: |
+          python scripts/release/collect_assets.py --platform windows --edition ${{ matrix.edition }} --dist dist --output dist/release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-release-assets
+          name: windows-${{ matrix.edition }}-release-assets
           path: dist/release/*
           if-no-files-found: error
           retention-days: 14
 
-  build-macos-asset:
-    name: Attach accepted macOS DMG
-    runs-on: ubuntu-latest
+  build-macos:
+    name: macOS (${{ matrix.edition }})
+    needs: validate
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [account, local_key]
+    env:
+      HARRY_BUILD_EDITION: ${{ matrix.edition }}
+      VITE_HARRY_EDITION: ${{ matrix.edition }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify macOS runner architecture
+        run: test "$(uname -m)" = arm64
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - name: Download accepted R18.1 DMG
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Install Apple Silicon Rust target
+        run: rustup target add aarch64-apple-darwin
+      - name: Build macOS app and DMG from source
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HARRY_RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          mkdir -p dist/release
-          gh release download v2.0-r18.1-ready \
-            --repo xiaokunshi5-lang/harry-translate-v2 \
-            --pattern '*.dmg' --pattern '*.sha256' --dir dist/release
-          python scripts/release/collect_assets.py \
-            --platform macos --dist dist/release --output dist/release
-          mv dist/release/BUILD-METADATA.json dist/release/BUILD-METADATA-macos.json
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEYCHAIN_PROFILE: ${{ secrets.APPLE_NOTARY_KEYCHAIN_PROFILE }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash scripts/macos/prepare-macos-release.sh --edition "${{ matrix.edition }}"
+      - name: Collect macOS release assets
+        run: .venv-v2/bin/python scripts/release/collect_assets.py --platform macos --edition ${{ matrix.edition }} --dist dist --output dist/release
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-release-assets
+          name: macos-${{ matrix.edition }}-release-assets
           path: dist/release/*
           if-no-files-found: error
           retention-days: 14
 
   publish:
-    name: Publish final dual-platform Release
+    name: Publish dual-platform dual-edition Release
     runs-on: ubuntu-latest
     needs:
-      - build-windows
-      - build-macos-asset
       - validate
-    if: github.ref == 'refs/tags/v2.0-dual-platform-ready' && needs.build-windows.result == 'success' && needs.build-macos-asset.result == 'success' && needs.validate.result == 'success'
+      - build-windows
+      - build-macos
+    if: >-
+      always() &&
+      needs.validate.result == 'success' &&
+      needs.build-windows.result == 'success' &&
+      needs.build-macos.result == 'success' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))
     permissions:
       contents: write
     steps:
@@ -123,24 +161,97 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Verify four platform/edition groups before combining
+        run: |
+          python - <<'PY'
+          from __future__ import annotations
+
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path("release-assets")
+          required = {
+              "BUILD-METADATA-windows-account.json": ("windows", "account", 2),
+              "BUILD-METADATA-windows-local-key.json": ("windows", "local_key", 2),
+              "BUILD-METADATA-macos-account.json": ("macos", "account", 1),
+              "BUILD-METADATA-macos-local-key.json": ("macos", "local_key", 1),
+          }
+          errors: list[str] = []
+          for filename, (platform, edition, expected_assets) in required.items():
+              path = root / filename
+              if not path.is_file():
+                  errors.append(f"missing metadata: {filename}")
+                  continue
+              metadata = json.loads(path.read_text(encoding="utf-8"))
+              if metadata.get("platform") != platform:
+                  errors.append(f"{filename}: unexpected platform {metadata.get('platform')!r}")
+              if metadata.get("build_edition") != edition:
+                  errors.append(f"{filename}: unexpected build_edition {metadata.get('build_edition')!r}")
+              assets = metadata.get("assets")
+              if not isinstance(assets, list) or len(assets) != expected_assets:
+                  errors.append(f"{filename}: expected {expected_assets} assets")
+                  continue
+              for asset in assets:
+                  name = str(asset.get("name") or "")
+                  asset_path = root / name
+                  if not name or not asset_path.is_file():
+                      errors.append(f"{filename}: missing asset {name!r}")
+                      continue
+                  digest = hashlib.sha256(asset_path.read_bytes()).hexdigest()
+                  if digest != asset.get("sha256"):
+                      errors.append(f"{filename}: checksum mismatch for {name}")
+          if errors:
+              print("\n".join(f"ERROR: {error}" for error in errors), file=sys.stderr)
+              raise SystemExit(1)
+          print("Verified Windows/macOS account/local_key release groups.")
+          PY
       - name: Combine checksums
         run: python scripts/release/collect_assets.py --platform combine --output release-assets
       - name: Create immutable GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ env.HARRY_RELEASE_TAG }}
+          PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$TAG" != "v2.0-dual-platform-ready" ]; then
-            echo "Refusing non-final tag: $TAG" >&2
+          TAG="$RELEASE_TAG"
+          if [[ ! "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "Refusing invalid release tag: $TAG" >&2
             exit 2
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release already exists; historical releases are immutable: $TAG" >&2
+            echo "Release already exists; published releases are immutable: $TAG" >&2
             exit 3
           fi
-          gh release create "$TAG" --verify-tag \
-            --title "HARRY Translate V2 $TAG" \
-            --notes-file docs/releases/DUAL_PLATFORM_v2.0.md \
-            release-assets/*
+          EXTRA_ARGS=()
+          if [[ "$PRERELEASE" == "true" ]]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            gh release create "$TAG" \
+              --verify-tag \
+              "${EXTRA_ARGS[@]}" \
+              --title "HARRY Translate V2 $TAG" \
+              --notes-file docs/releases/DUAL_PLATFORM_v2.0.md \
+              release-assets/*
+          else
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              gh release create "$TAG" \
+                --verify-tag \
+                "${EXTRA_ARGS[@]}" \
+                --title "HARRY Translate V2 $TAG" \
+                --notes-file docs/releases/DUAL_PLATFORM_v2.0.md \
+                release-assets/*
+            else
+              gh release create "$TAG" \
+                --target "$GITHUB_SHA" \
+                "${EXTRA_ARGS[@]}" \
+                --title "HARRY Translate V2 $TAG" \
+                --notes-file docs/releases/DUAL_PLATFORM_v2.0.md \
+                release-assets/*
+            fi
+          fi

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UserSettings } from "../../shared/types";
+import { BUILD_EDITION } from "../../shared/buildEdition";
 import {
   buildAudioDiagnosticsSample,
   buildDiagnosticReport,
@@ -80,6 +81,7 @@ function readyHealth(
     needs_setup: false,
     key_mask: "sk-MASK-CANARY-1234",
     permission_hint: "",
+    build_edition: BUILD_EDITION,
     engine_states: {
       main: {
         type: "engine_state",

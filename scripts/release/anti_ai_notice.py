@@ -85,20 +85,35 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="Optional build edition label recorded in BUILD-AI-NOTICE.json.",
     )
+    parser.add_argument(
+        "--platform",
+        choices=("windows", "macos"),
+        default="",
+        help="Optional platform label for unique per-artifact notice filenames.",
+    )
     args = parser.parse_args(argv)
 
     notice_bytes, version = _read_notice(NOTICE_SOURCE)
     notice_sha256 = hashlib.sha256(notice_bytes).hexdigest()
     build_time = _utc_build_time()
     edition = args.edition.strip()
+    platform = args.platform.strip()
+    notice_filename = NOTICE_FILENAME
+    metadata_filename = METADATA_FILENAME
+    if platform:
+        edition_key = (edition or "default").replace("_", "-")
+        notice_filename = f"AI_USAGE_NOTICE-{platform}-{edition_key}.txt"
+        metadata_filename = f"BUILD-AI-NOTICE-{platform}-{edition_key}.json"
     metadata: dict[str, str] = {
         "version": version,
         "sha256": notice_sha256,
         "build_time": build_time,
-        "notice_file": NOTICE_FILENAME,
+        "notice_file": notice_filename,
     }
     if edition:
         metadata["edition"] = edition
+    if platform:
+        metadata["platform"] = platform
     metadata_bytes = (
         json.dumps(metadata, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     ).encode("utf-8")
@@ -106,10 +121,10 @@ def main(argv: list[str] | None = None) -> int:
     targets = _flatten_targets(args.target_dir)
     for target in targets:
         target.mkdir(parents=True, exist_ok=True)
-        notice_destination = target / NOTICE_FILENAME
+        notice_destination = target / notice_filename
         if notice_destination.resolve() != NOTICE_SOURCE.resolve():
             _atomic_write_bytes(notice_destination, notice_bytes)
-        _atomic_write_bytes(target / METADATA_FILENAME, metadata_bytes)
+        _atomic_write_bytes(target / metadata_filename, metadata_bytes)
         print(f"AI usage notice: {notice_destination} version={version} sha256={notice_sha256}")
     return 0
 

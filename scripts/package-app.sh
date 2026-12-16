@@ -6,9 +6,61 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
 cd "$ROOT_DIR"
 
 DRY_RUN=0
-if [[ "${1:-}" == "--dry-run" || "${1:-}" == "--check" ]]; then
-  DRY_RUN=1
+EDITION_REQUEST=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run|--check)
+      DRY_RUN=1
+      shift
+      ;;
+    --edition)
+      [[ $# -ge 2 ]] || {
+        echo "ERROR: --edition requires account or local_key." >&2
+        exit 2
+      }
+      EDITION_REQUEST="$2"
+      shift 2
+      ;;
+    --edition=*)
+      EDITION_REQUEST="${1#*=}"
+      shift
+      ;;
+    *)
+      echo "ERROR: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+EDITION=""
+if [[ -n "$EDITION_REQUEST" ]]; then
+  case "$EDITION_REQUEST" in
+    account) EDITION="account" ;;
+    local_key|local-key) EDITION="local_key" ;;
+    *)
+      echo "ERROR: invalid --edition value: $EDITION_REQUEST (expected account or local_key)." >&2
+      exit 2
+      ;;
+  esac
 fi
+ENVIRONMENT_EDITION="${HARRY_BUILD_EDITION:-}"
+if [[ -n "$ENVIRONMENT_EDITION" ]]; then
+  case "$ENVIRONMENT_EDITION" in
+    account|local_key) ;;
+    *)
+      echo "ERROR: HARRY_BUILD_EDITION must be account or local_key." >&2
+      exit 2
+      ;;
+  esac
+  if [[ -n "$EDITION" && "$EDITION" != "$ENVIRONMENT_EDITION" ]]; then
+    echo "ERROR: HARRY_BUILD_EDITION=$ENVIRONMENT_EDITION conflicts with --edition $EDITION." >&2
+    exit 2
+  fi
+  EDITION="$ENVIRONMENT_EDITION"
+fi
+EDITION="${EDITION:-account}"
+export HARRY_BUILD_EDITION="$EDITION"
+export VITE_HARRY_EDITION="$EDITION"
 
 SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:-}"
 NOTARY_PROFILE="${APPLE_NOTARY_KEYCHAIN_PROFILE:-}"
@@ -86,6 +138,7 @@ validate_signing_environment() {
 }
 
 print_signing_plan() {
+  log "build edition: $EDITION"
   log "projected signature mode: $PROJECTED_SIGNATURE_MODE"
   log "notarization mode: $NOTARY_MODE"
   if [[ "$PROJECTED_SIGNATURE_MODE" == "adhoc_local" ]]; then
@@ -171,7 +224,7 @@ if [[ "$DRY_RUN" != "1" ]]; then
     echo "ERROR: install the public PyInstaller build dependency." >&2
     exit 1
   fi
-  "$PYTHON_BIN" "$ROOT_DIR/scripts/build_sidecar.py"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/build_sidecar.py" --edition "$EDITION"
   if [[ -n "$SIGNING_IDENTITY" ]]; then
     log "signing inner sidecar with hardened runtime..."
     codesign \
@@ -188,7 +241,7 @@ fi
 echo ">> Verifying frontend production bundle..."
 if [[ "$DRY_RUN" == "1" ]]; then
   echo "DRY_RUN: would run npm --prefix frontend run typecheck && npm --prefix frontend run build"
-  echo "DRY_RUN: would run the selected Python build environment scripts/build_sidecar.py"
+  echo "DRY_RUN: would run the selected Python build environment scripts/build_sidecar.py --edition $EDITION"
   if [[ -n "$SIGNING_IDENTITY" ]]; then
     echo "DRY_RUN: would sign the inner sidecar with --options runtime --timestamp --entitlements"
   fi
@@ -294,6 +347,21 @@ else:
   spctl -a -vvv -t install "$APP_PATH"
 fi
 
+APP_VERSION="$(
+  "$PYTHON_BIN" -c '
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    print(json.load(handle)["version"])
+' "$ROOT_DIR/src-tauri/tauri.conf.json"
+)"
+EDITION_KEY="${EDITION//_/-}"
+EDITION_DMG="$ROOT_DIR/dist/HARRY.Translate_${APP_VERSION}_aarch64-${EDITION_KEY}.dmg"
+mkdir -p "$ROOT_DIR/dist"
+rm -f "$EDITION_DMG"
+cp -p "$DMG_PATH" "$EDITION_DMG"
+DMG_PATH="$EDITION_DMG"
+
 log "DMG: $DMG_PATH"
 shasum -a 256 "$DMG_PATH"
 
@@ -302,6 +370,7 @@ VERIFY_ARGS=(
   --binary "$SIDECAR_BIN"
   --app "$APP_PATH"
   --dmg "$DMG_PATH"
+  --edition "$EDITION"
 )
 "$PYTHON_BIN" "$ROOT_DIR/scripts/verify_package_smoke.py" "${VERIFY_ARGS[@]}"
-log "package build complete (projected mode: $PROJECTED_SIGNATURE_MODE)"
+log "package build complete (edition: $EDITION, projected mode: $PROJECTED_SIGNATURE_MODE)"

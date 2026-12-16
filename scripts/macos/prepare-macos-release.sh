@@ -6,9 +6,62 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)"
 cd "$ROOT_DIR"
 
 CHECK_ONLY=0
-if [[ "${1:-}" == "--check" || "${1:-}" == "--dry-run" ]]; then
-  CHECK_ONLY=1
+EDITION_REQUEST=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --check|--dry-run)
+      CHECK_ONLY=1
+      shift
+      ;;
+    --edition)
+      [[ $# -ge 2 ]] || {
+        echo "ERROR: --edition requires account or local_key." >&2
+        exit 2
+      }
+      EDITION_REQUEST="$2"
+      shift 2
+      ;;
+    --edition=*)
+      EDITION_REQUEST="${1#*=}"
+      shift
+      ;;
+    *)
+      echo "ERROR: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+EDITION=""
+if [[ -n "$EDITION_REQUEST" ]]; then
+  case "$EDITION_REQUEST" in
+    account) EDITION="account" ;;
+    local_key|local-key) EDITION="local_key" ;;
+    *)
+      echo "ERROR: invalid --edition value: $EDITION_REQUEST (expected account or local_key)." >&2
+      exit 2
+      ;;
+  esac
 fi
+ENVIRONMENT_EDITION="${HARRY_BUILD_EDITION:-}"
+if [[ -n "$ENVIRONMENT_EDITION" ]]; then
+  case "$ENVIRONMENT_EDITION" in
+    account|local_key) ;;
+    *)
+      echo "ERROR: HARRY_BUILD_EDITION must be account or local_key." >&2
+      exit 2
+      ;;
+  esac
+  if [[ -n "$EDITION" && "$EDITION" != "$ENVIRONMENT_EDITION" ]]; then
+    echo "ERROR: HARRY_BUILD_EDITION=$ENVIRONMENT_EDITION conflicts with --edition $EDITION." >&2
+    exit 2
+  fi
+  EDITION="$ENVIRONMENT_EDITION"
+fi
+EDITION="${EDITION:-account}"
+export HARRY_BUILD_EDITION="$EDITION"
+export VITE_HARRY_EDITION="$EDITION"
+echo "BUILD-EDITION edition=$EDITION"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "ERROR: macOS release preparation is Darwin-only." >&2
@@ -68,15 +121,15 @@ if [[ -z "$python_bin" ]]; then
   echo "ERROR: install the public PyInstaller build dependency." >&2
   exit 1
 fi
-"$python_bin" scripts/build_sidecar.py --check
+"$python_bin" scripts/build_sidecar.py --check --edition "$EDITION"
 plutil -lint src-tauri/Info.plist src-tauri/Entitlements.plist
 
 if [[ "$CHECK_ONLY" == "1" ]]; then
-  ./scripts/package-app.sh --check
+  ./scripts/package-app.sh --check --edition "$EDITION"
   echo "MACOS-RELEASE-CHECK PASS"
   exit 0
 fi
 
-echo ">> Preparing release artifacts with optional Developer ID signing and notarization."
-./scripts/package-app.sh
+echo ">> Preparing $EDITION release artifacts with optional Developer ID signing and notarization."
+./scripts/package-app.sh --edition "$EDITION"
 echo "MACOS-RELEASE PREPARED"

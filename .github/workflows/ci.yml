@@ -34,9 +34,15 @@ env:
 
 jobs:
   frontend:
-    name: Frontend
+    name: Frontend (${{ matrix.edition }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [account, local_key]
+    env:
+      VITE_HARRY_EDITION: ${{ matrix.edition }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,7 +56,7 @@ jobs:
       - run: npm --prefix frontend run build
       - uses: actions/upload-artifact@v4
         with:
-          name: frontend-dist
+          name: frontend-dist-${{ matrix.edition }}
           path: frontend/dist
           if-no-files-found: error
           retention-days: 7
@@ -60,8 +66,6 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     needs: frontend
-    # Run the accepted macOS regression on Windows candidates and manual checks.
-    if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/stage-')) || github.event_name == 'workflow_dispatch' || inputs.release_validation
     steps:
       - uses: actions/checkout@v4
       - name: Verify macOS runner architecture
@@ -80,8 +84,10 @@ jobs:
       - run: npm ci --prefix frontend
       - uses: actions/download-artifact@v4
         with:
-          name: frontend-dist
+          name: frontend-dist-account
           path: frontend/dist
+      - name: Install Apple Silicon Rust target
+        run: rustup target add aarch64-apple-darwin
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
       - name: Prepare local workflow config fixture
         run: cp scripts/ci/workflow.config.fixture .agents/workflow.config
@@ -111,7 +117,6 @@ jobs:
     needs: frontend
     env:
       RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/windows/stage-')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/stage-')) || github.event_name == 'workflow_dispatch' || inputs.release_validation
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -128,7 +133,7 @@ jobs:
       - run: npm ci --prefix frontend
       - uses: actions/download-artifact@v4
         with:
-          name: frontend-dist
+          name: frontend-dist-account
           path: frontend/dist
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
       - name: Prepare local workflow config fixture
@@ -158,6 +163,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .venv-v2\Scripts\python.exe scripts/release/build_windows_stage_validation.py --check
 
+      - name: Create temporary Rust sidecar placeholder
+        shell: pwsh
+        run: |
+          $sidecar = "src-tauri/binaries/harry-sidecar-x86_64-pc-windows-msvc.exe"
+          if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
+            New-Item -ItemType Directory -Path (Split-Path -Parent $sidecar) -Force | Out-Null
+            [IO.File]::WriteAllText($sidecar, "harry-ci-placeholder")
+          }
       - name: Windows native tests
         env:
           HARRY_TEST_PYTHON: ${{ github.workspace }}\.venv-v2\Scripts\python.exe
@@ -165,17 +178,32 @@ jobs:
       - name: Windows Python regressions
         # The desktop contract invokes Cargo offline and reuses the native build.
         run: .venv-v2\Scripts\python.exe -m pytest -q
+      - name: Remove temporary Rust sidecar placeholder
+        if: always()
+        shell: pwsh
+        run: |
+          $sidecar = "src-tauri/binaries/harry-sidecar-x86_64-pc-windows-msvc.exe"
+          if ((Test-Path -LiteralPath $sidecar -PathType Leaf) -and
+              ((Get-Content -LiteralPath $sidecar -Raw) -eq "harry-ci-placeholder")) {
+            Remove-Item -LiteralPath $sidecar -Force
+          }
 
   windows-package:
-    name: Windows package check
+    name: Windows package check (${{ matrix.edition }})
     runs-on: windows-2022
     timeout-minutes: 60
     needs: python-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [account, local_key]
     if: >-
       (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/stage-')) ||
       (github.event_name == 'workflow_dispatch' && inputs.windows_package)
     env:
       RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+      HARRY_BUILD_EDITION: ${{ matrix.edition }}
+      VITE_HARRY_EDITION: ${{ matrix.edition }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -204,15 +232,13 @@ jobs:
           if ($missing) {
             throw "Windows packaging is not implemented yet. Missing required scripts: $($missing -join ', ')"
           }
-      - name: Install cargo-tauri
-        run: cargo install tauri-cli --version 2.9.4 --locked
       - name: Build NSIS installer and portable ZIP
         shell: pwsh
         run: |
           $env:PYTHONUTF8 = "1"
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1 -Edition ${{ matrix.edition }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1 -Edition ${{ matrix.edition }}
       - name: Collect Windows release assets
         shell: pwsh
         env:
@@ -221,10 +247,10 @@ jobs:
           # Record the checked-out source, which is the candidate SHA on PRs.
           $env:GITHUB_SHA = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/release/collect_assets.py --platform windows --dist dist --output dist/release
+          python scripts/release/collect_assets.py --platform windows --edition ${{ matrix.edition }} --dist dist --output dist/release
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-release-assets
+          name: windows-${{ matrix.edition }}-release-assets
           path: dist/release/*
           if-no-files-found: error
           retention-days: 14
