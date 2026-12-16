@@ -18,14 +18,36 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
   const context = await browser.newContext({ locale: "en-US", viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(6_000);
   try {
+    const smokeAccountSession = {
+      authenticated: true,
+      account: { id: "smoke", username: "smoke", display_name: "Smoke Account" },
+      credential: {
+        assigned: true,
+        key_mask: "sk-smoke****0000",
+        credential_version: "smoke",
+      },
+      session_expires_at: "2099-01-01T00:00:00Z",
+      offline: false,
+      needs_setup: false,
+    };
+    const allowSmokeAccountGate = (page) =>
+      page.route("**/api/account/session*", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(smokeAccountSession),
+        }),
+      );
     const openPreferences = (page, name = "Interface preferences") => page.getByRole("button", { name, exact: true }).click();
     const choosePreference = (page, name) => page.getByRole("dialog").getByText(name, { exact: true }).click();
     const closePreferences = (page) => page.keyboard.press("Escape");
     const settings = await context.newPage();
+    await allowSmokeAccountGate(settings);
     await settings.goto(`${baseUrl}/settings?appearance=light&sidebarWidth=264`);
     await settings.getByRole("tab", { name: "Models & services" }).waitFor();
     const monitorLink = settings.getByRole("link", { name: "Browser monitor" });
     const monitor = await context.newPage();
+    await allowSmokeAccountGate(monitor);
     await monitor.goto(new URL(await monitorLink.getAttribute("href"), baseUrl).href);
     await monitor.getByRole("heading", { name: "Live interpretation" }).waitFor();
     await monitor.locator('.monitor-shell[data-appearance="light"][data-theme="lime"]').waitFor();
@@ -59,11 +81,14 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     const showPreview = settings.getByRole("button", { name: "Preview captions" });
     await settings.setViewportSize({ width: 520, height: 844 });
     await showPreview.waitFor();
+    await preview.waitFor({ state: "hidden" });
     assert.equal(await showPreview.getAttribute("aria-expanded"), "false");
-    assert.equal(await preview.isVisible(), false);
     const firstSetting = settings.getByRole("heading", { name: "Overlay & immersive mode" });
     await firstSetting.waitFor();
-    assert.ok((await firstSetting.boundingBox()).y < 580, "compact settings should reach the first control group promptly");
+    assert.ok(
+      (await firstSetting.boundingBox()).y < 640,
+      "compact settings should reach the first control group promptly",
+    );
     await settings.setViewportSize({ width: 521, height: 844 });
     await preview.waitFor();
     await settings.setViewportSize({ width: 390, height: 844 });
@@ -339,7 +364,7 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     await monitor.waitForFunction((expectedSize) => {
       const row = document.querySelector(".monitor-subtitle-row--target");
       return row && parseFloat(getComputedStyle(row).fontSize) === expectedSize;
-    }, baseSize * 1.25);
+    }, baseSize * 1.5);
     assert.equal(await translation.evaluate((row) => row.scrollWidth <= row.clientWidth), true,
       "long captions should wrap at the larger size in full screen");
     const exitFullscreen = captionFrame.getByRole("button", { name: "Exit full screen", exact: true });

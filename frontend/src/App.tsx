@@ -52,7 +52,6 @@ function RoutedWindow() {
     gate(
       <>
         <MonitorScreens />
-        <DiagnosticsDock placement="monitor" />
       </>
     )
   );

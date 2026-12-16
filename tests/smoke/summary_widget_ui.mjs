@@ -13,6 +13,18 @@ const baseUrl = process.argv[2];
 const outputDir = process.argv[3] || path.join(root, ".tmp", "r15-artifacts");
 if (!baseUrl) throw new Error("base url is required");
 const executablePath = resolveBrowser(chromium);
+const smokeAccountSession = {
+  authenticated: true,
+  account: { id: "smoke", username: "smoke", display_name: "Smoke Account" },
+  credential: {
+    assigned: true,
+    key_mask: "sk-smoke****0000",
+    credential_version: "smoke",
+  },
+  session_expires_at: "2099-01-01T00:00:00Z",
+  offline: false,
+  needs_setup: false,
+};
 
 fs.mkdirSync(outputDir, { recursive: true });
 
@@ -79,6 +91,13 @@ try {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(summaryPayload),
+      }),
+    );
+    await page.route("**/api/account/session*", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(smokeAccountSession),
       }),
     );
 

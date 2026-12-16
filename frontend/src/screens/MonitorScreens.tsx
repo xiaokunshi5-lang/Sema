@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { QuickTermBar } from "../components/glossary/QuickTermBar";
+import { DiagnosticsDock } from "../components/diagnostics/DiagnosticsDock";
 import { Select } from "../components/settings/Controls";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
 import { SummaryWidget } from "../components/summary/SummaryWidget";
@@ -455,6 +456,7 @@ function Frame({
           {t("快捷词条")}
         </button>
         <WorkspacePreferences />
+        <DiagnosticsDock placement="monitor" />
         <a href={workspaceHref("/settings")} className="monitor-settings">
           <Settings2 size={17} aria-hidden="true" />
           {t("设置")}

@@ -39,6 +39,7 @@
 
 .broadcast-topbar .monitor-quick-toggle,
 .broadcast-topbar .monitor-settings,
+.broadcast-topbar .harry-diagnostics-launcher.is-monitor,
 .broadcast-topbar .workspace-preferences-trigger {
   display: inline-flex;
   min-height: 42px;
@@ -55,7 +56,15 @@
   cursor: pointer;
 }
 
-.broadcast-topbar :is(.monitor-quick-toggle, .monitor-settings, .workspace-preferences-trigger):hover {
+.broadcast-topbar .harry-diagnostics-launcher.is-monitor {
+  position: static;
+  right: auto;
+  bottom: auto;
+  z-index: auto;
+  box-shadow: none;
+}
+
+.broadcast-topbar :is(.monitor-quick-toggle, .monitor-settings, .harry-diagnostics-launcher.is-monitor, .workspace-preferences-trigger):hover {
   color: #2f7350;
   background: #ffffff;
 }

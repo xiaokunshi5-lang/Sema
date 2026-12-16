@@ -369,7 +369,8 @@ def test_single_window_ws_soak_degrade_and_finish_boundaries() -> None:
     assert HEALTH_CHECK_INTERVAL_SEC == 10.0
     assert HEALTH_PROBE_TIMEOUT_SEC == 4.0
     assert SESSION_FINISH_DRAIN_SEC == 0.25
-    assert AUTO_COMMIT_LOW_ENERGY_RMS == 380.0
+    # Far-field and loopback speech can sit below the old 380 RMS floor.
+    assert AUTO_COMMIT_LOW_ENERGY_RMS == 140.0
 
     engine = QwenRealtimeAdapter(
         api_key="sk-test-r17-local-only",
