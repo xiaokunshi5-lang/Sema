@@ -275,6 +275,19 @@ if [[ "$NOTARY_MODE" == "api_key" ]]; then
   export APPLE_API_KEY="$API_KEY_ID"
   export APPLE_API_ISSUER="$API_ISSUER"
 fi
+if [[ -z "$SIGNING_IDENTITY" ]]; then
+  unset APPLE_SIGNING_IDENTITY
+fi
+for apple_var in \
+  APPLE_NOTARY_KEYCHAIN_PROFILE \
+  APPLE_API_KEY \
+  APPLE_API_KEY_PATH \
+  APPLE_API_KEY_ID \
+  APPLE_API_ISSUER; do
+  if [[ -z "${!apple_var:-}" ]]; then
+    unset "$apple_var"
+  fi
+done
 
 (
   cd "$ROOT_DIR/src-tauri"
