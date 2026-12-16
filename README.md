@@ -23,6 +23,14 @@ Windows 端已有部分前端与原生宿主代码，并配置了 Windows x64 CI
 `v2.0-r18.1-ready` 仍是旧品牌的 R18.1 历史归档；从当前源码重新打包会生成
 `Sema.app` 与 `Sema_0.2.1_aarch64.dmg`。旧的 `harry-translate-v2-mac` 仓库
 地址保留为历史镜像，历史 W1-W6 文档只作归档保留，不作为计划或验收依据。
+为保留既有安装的签名、权限与覆盖升级关系，底层 bundle identifier
+`com.harry.translate.mac` / `com.harry.translate.windows` 有意保持不变；
+用户可见的产品名、窗口、安装包与数据目录均已切换为 Sema，并在首次启动时迁移
+旧数据目录。
+
+> 仓库改名待办：当前 GitHub 远程仍为 `xiaokunshi5-lang/harry-translate-v2`，
+> 需要仓库管理员将其改名为 `sema` 后再更新 `origin` 与文档链接；GitHub 会对
+> 旧地址保留自动重定向，发布工作流已使用 `github.repository` 动态读取当前仓名。
 
 ## 下载与安装（macOS）
 

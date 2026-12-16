@@ -149,7 +149,7 @@ function Stop-ProjectResidents {
         $executable = [string]$process.ExecutablePath
         $commandLine = [string]$process.CommandLine
         $insideProject = $executable.StartsWith($projectPrefix, [StringComparison]::OrdinalIgnoreCase)
-        $projectProduct = $insideProject -and $name -match '^(sema-sidecar|Sema).*\.exe$'
+        $projectProduct = $insideProject -and $name -match '^(sema-sidecar|harry-sidecar|Sema|HARRY Translate|harry-translate).*\.exe$'
         $projectPython = $name -match '^python(w)?\.exe$' -and
             $commandLine -match '(?:^|\s)-m\s+app\.main(?:\s|$)' -and (
             $insideProject -or $commandLine -match $projectArgument

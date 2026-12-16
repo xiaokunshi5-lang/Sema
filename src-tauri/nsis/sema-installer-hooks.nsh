@@ -14,9 +14,14 @@ Var SemaInstalledVersion
 !macro SemaAbortIfSidecarRunning Phase
   nsis_tauri_utils::FindProcessCurrentUser "sema-sidecar.exe"
   Pop $SemaSidecarProbe
+  ${If} $SemaSidecarProbe != 0
+    ; Upgrade compatibility: an older HARRY sidecar must also block installation.
+    nsis_tauri_utils::FindProcessCurrentUser "harry-sidecar.exe"
+    Pop $SemaSidecarProbe
+  ${EndIf}
   ${If} $SemaSidecarProbe = 0
     IfSilent SemaSidecarSilent_${Phase} 0
-    MessageBox MB_OK|MB_ICONSTOP "Sema Sidecar is still running. Exit the application and retry. The installer will not terminate processes."
+    MessageBox MB_OK|MB_ICONSTOP "Sema Sidecar (or a legacy HARRY sidecar) is still running. Exit the application and retry. The installer will not terminate processes."
     Abort
     SemaSidecarSilent_${Phase}:
       SetErrorLevel 2

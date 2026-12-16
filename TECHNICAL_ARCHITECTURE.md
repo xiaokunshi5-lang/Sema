@@ -205,3 +205,20 @@ Timeline 使用稳定卡片 ID、`sent_id`、`source_hash` 和 `para_id`。滚�
 - 性能相对可信基线劣化不超过 3%。
 
 不得通过跳过测试、放宽门限、缩小压测规模或伪造 Mock 证据来通过发布。
+
+## 11. Sema 品牌资源与升级兼容
+
+- 方案二线稿的唯一几何主源是 `src-tauri/icons/icon.svg` 中的两条破壳曲线与
+  中央种子轮廓；`frontend/src/components/WorkspaceChrome.tsx` 的 `BrandMark`
+  使用同一路径坐标，只改为 `currentColor` 内联矢量以融入青柠界面。
+- 常规应用图标和 128px/512px 资源使用标准线宽；16/24/32px 光栅图标、Windows
+  ICO、浏览器 favicon 和 64px 托盘 RGBA 使用 `icon-compact.svg` 的小尺寸光学
+  版本（更大主体占比、更粗描边），避免缩小后断线或锯齿。
+- 托盘 `appearance/light.rgba` 与 `appearance/dark.rgba` 固定为 64x64 透明底
+  黑白像素，分别由 `set_brand_appearance` 按系统外观选择。
+- 为保留已有安装的覆盖升级、签名与系统权限关系，底层 bundle identifier
+  `com.harry.translate.mac` / `com.harry.translate.windows` 有意不改；显示品牌、
+  安装包、窗口标题与用户数据目录已切换到 Sema。
+- 启动时一次性迁移 `HARRY Translate` / `HARRY Translate Data` 到 Sema 数据目录；
+  若新旧目录并存，只补齐新目录缺失文件，不覆盖已有 Sema 配置。旧环境变量、
+  服务标识和 sidecar 进程名仅作为升级兼容别名保留。

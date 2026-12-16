@@ -43,6 +43,7 @@ class WindowsInstallerContractTests(unittest.TestCase):
         self.assertIn("NSIS_HOOK_PREUNINSTALL", text)
         self.assertIn("NSIS_HOOK_POSTINSTALL", text)
         self.assertIn('FindProcessCurrentUser "sema-sidecar.exe"', text)
+        self.assertIn('FindProcessCurrentUser "harry-sidecar.exe"', text)
         self.assertIn('"$INSTDIR\\sema-sidecar.exe"', text)
         forbidden = (
             "Kill" + "Process",

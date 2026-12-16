@@ -95,7 +95,7 @@ jobs:
         run: |
           mkdir -p dist/release
           gh release download v2.0-r18.1-ready \
-            --repo xiaokunshi5-lang/harry-translate-v2 \
+            --repo "${{ github.repository }}" \
             --pattern '*.dmg' --pattern '*.sha256' --dir dist/release
           python scripts/release/collect_assets.py \
             --platform macos --dist dist/release --output dist/release

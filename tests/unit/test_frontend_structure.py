@@ -115,7 +115,8 @@ class FrontendStructureTests(unittest.TestCase):
             (ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
         )
         self.assertEqual(tauri["productName"], "Sema")
-        self.assertEqual(tauri["identifier"], "com.sema.translate.mac")
+        self.assertEqual(tauri["identifier"], "com.harry.translate.mac")
+        self.assertEqual(tauri["bundle"]["publisher"], "Sema")
         self.assertEqual(tauri["app"]["windows"][0]["title"], "Sema")
 
         index = (FRONTEND / "index.html").read_text(encoding="utf-8")
@@ -125,6 +126,11 @@ class FrontendStructureTests(unittest.TestCase):
         self.assertTrue((FRONTEND / "public" / "brand" / "sema-mark.svg").is_file())
         self.assertTrue((FRONTEND / "public" / "brand" / "sema-lockup.svg").is_file())
         self.assertTrue((ROOT / "src-tauri" / "icons" / "icon.svg").is_file())
+        self.assertTrue((ROOT / "src-tauri" / "icons" / "icon-compact.svg").is_file())
+        self.assertIn(
+            'stroke-width="13.2"',
+            (FRONTEND / "public" / "favicon.svg").read_text(encoding="utf-8"),
+        )
 
         chrome = (
             FRONTEND / "src" / "components" / "WorkspaceChrome.tsx"

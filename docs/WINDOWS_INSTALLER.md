@@ -68,7 +68,7 @@ application data directory:
 
 is always retained by the installer, whether the checkbox is selected or not.
 With the checkbox selected, the Tauri-generated uninstaller removes the
-`com.sema.translate.windows` directories under the current user's local and
+`com.harry.translate.windows` directories under the current user's local and
 roaming AppData folders and clears its installer settings. This includes the
 WebView2 profile, which can hold cookies, site storage and cache.
 

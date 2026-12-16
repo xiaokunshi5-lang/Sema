@@ -24,7 +24,7 @@ REUSED_PID=""
 LOCK_OWNED=0
 LEGACY_MODE=0
 DESKTOP_MODE=0
-PREPARE_ONLY="${SEMA_BOOTSTRAP_PREPARE_ONLY:-0}"
+PREPARE_ONLY="${SEMA_BOOTSTRAP_PREPARE_ONLY:-${HARRY_BOOTSTRAP_PREPARE_ONLY:-0}}"
 
 while (( $# > 0 )); do
     case "$1" in
@@ -36,6 +36,7 @@ while (( $# > 0 )); do
             ;;
         --no-open-settings)
             export SEMA_NO_OPEN_SETTINGS=1
+            export HARRY_NO_OPEN_SETTINGS=1
             ;;
         *)
             break
@@ -227,7 +228,7 @@ health_is_current() {
         return 1
     fi
     rm -f "$temporary"
-    [[ "$ID_SERVICE" == "sema-translate" ]] || return 1
+    [[ "$ID_SERVICE" == "sema-translate" || "$ID_SERVICE" == "harry-translate-v2" ]] || return 1
     [[ "$ID_PROJECT_ROOT" == "$ROOT_DIR" ]] || return 1
     [[ "$ID_PID" =~ ^[0-9]+$ ]] || return 1
     [[ "$ID_PORT" == "$port" ]] || return 1
@@ -293,9 +294,13 @@ process_is_tauri_for_project() {
     cwd="$(process_working_directory "$pid")"
     [[ "$cwd" == "$ROOT_DIR" ]] || return 1
     [[ "$command" == "$ROOT_DIR/src-tauri/target/debug/sema" ]] \
+        || [[ "$command" == "$ROOT_DIR/src-tauri/target/debug/harry-translate-mac" ]] \
         || [[ "$command" == "$ROOT_DIR/src-tauri/target/release/sema" ]] \
+        || [[ "$command" == "$ROOT_DIR/src-tauri/target/release/harry-translate-mac" ]] \
         || [[ "$command" == "$ROOT_DIR/src-tauri/target/release/bundle/macos/Sema.app/Contents/MacOS/sema" ]] \
-        || [[ "$command" == "$ROOT_DIR/dist/Sema.app/Contents/MacOS/sema" ]]
+        || [[ "$command" == "$ROOT_DIR/src-tauri/target/release/bundle/macos/HARRY Translate.app/Contents/MacOS/harry-translate-mac" ]] \
+        || [[ "$command" == "$ROOT_DIR/dist/Sema.app/Contents/MacOS/sema" ]] \
+        || [[ "$command" == "$ROOT_DIR/dist/HARRY Translate.app/Contents/MacOS/harry-translate-mac" ]]
 }
 
 stop_verified_process() {
@@ -342,14 +347,14 @@ cleanup_tauri_instances() {
         if process_is_tauri_for_project "$pid"; then
             stop_verified_process "$pid" "Tauri " ""
         fi
-    done < <(pgrep -f 'src-tauri/target/(debug|release)/sema|/Sema\.app/Contents/MacOS/sema' 2>/dev/null || true)
+    done < <(pgrep -f 'src-tauri/target/(debug|release)/(sema|harry-translate-mac)|/(Sema|HARRY Translate)\.app/Contents/MacOS/(sema|harry-translate-mac)' 2>/dev/null || true)
 }
 
 remove_confirmed_runtime_files() {
     local expected_pid="$1"
     local expected_port="$2"
     if [[ -f "$RUNTIME_STATE_FILE" ]] && read_json_identity "$RUNTIME_STATE_FILE"; then
-        if [[ "$ID_SERVICE" == "sema-translate" ]] \
+        if [[ "$ID_SERVICE" == "sema-translate" || "$ID_SERVICE" == "harry-translate-v2" ]] \
             && [[ "$ID_PROJECT_ROOT" == "$ROOT_DIR" ]] \
             && [[ "$ID_PID" == "$expected_pid" ]]; then
             rm -f "$RUNTIME_STATE_FILE"
@@ -370,7 +375,7 @@ cleanup_stale_instances() {
     if [[ -f "$RUNTIME_STATE_FILE" ]] && read_json_identity "$RUNTIME_STATE_FILE"; then
         state_pid="$ID_PID"
         state_port="$ID_PORT"
-        if [[ "$ID_SERVICE" == "sema-translate" ]] \
+        if [[ "$ID_SERVICE" == "sema-translate" || "$ID_SERVICE" == "harry-translate-v2" ]] \
             && [[ "$ID_PROJECT_ROOT" == "$ROOT_DIR" ]] \
             && [[ "$state_pid" =~ ^[0-9]+$ ]] \
             && [[ "$state_port" =~ ^[0-9]+$ ]]; then
@@ -408,7 +413,7 @@ find_reusable_backend() {
     state_pid="$ID_PID"
     state_port="$ID_PORT"
     current_fingerprint="$(compute_frontend_fingerprint)"
-    [[ "$ID_SERVICE" == "sema-translate" ]] || return 1
+    [[ "$ID_SERVICE" == "sema-translate" || "$ID_SERVICE" == "harry-translate-v2" ]] || return 1
     [[ "$ID_PROJECT_ROOT" == "$ROOT_DIR" ]] || return 1
     [[ "$state_pid" =~ ^[0-9]+$ ]] || return 1
     [[ "$state_port" =~ ^[0-9]+$ ]] || return 1
@@ -578,7 +583,7 @@ setup_runtime() {
     local desired_lock_hash existing_lock_hash=""
     [[ -f "$ROOT_DIR/requirements.lock" ]] || fail "缺少 requirements.lock。"
 
-    if [[ "${SEMA_BOOTSTRAP_SKIP_SYNC:-0}" == "1" ]]; then
+    if [[ "${SEMA_BOOTSTRAP_SKIP_SYNC:-${HARRY_BOOTSTRAP_SKIP_SYNC:-0}}" == "1" ]]; then
         log "诊断模式：已跳过 uv/venv 依赖同步。"
         if [[ -x "$VENV_PYTHON" ]]; then
             validate_python_312 "$VENV_PYTHON"
@@ -695,7 +700,7 @@ prepare_backend() {
 open_settings_page() {
     local url="http://127.0.0.1:${ACTIVE_PORT}/settings"
     log "服务已就绪：${url}"
-    if [[ "${SEMA_NO_OPEN_SETTINGS:-0}" == "1" ]]; then
+    if [[ "${SEMA_NO_OPEN_SETTINGS:-${HARRY_NO_OPEN_SETTINGS:-0}}" == "1" ]]; then
         return 0
     fi
     open "$url" || log "无法自动打开浏览器，请手动访问 ${url}。"
@@ -773,6 +778,8 @@ launch_or_show_overlay() {
     log "正在以附着模式启动唯一原生悬浮窗 (共享同一后端)..."
     SEMA_PROJECT_ROOT="$ROOT_DIR" \
         SEMA_ATTACH_BACKEND_URL="http://127.0.0.1:${ACTIVE_PORT}" \
+        HARRY_PROJECT_ROOT="$ROOT_DIR" \
+        HARRY_ATTACH_BACKEND_URL="http://127.0.0.1:${ACTIVE_PORT}" \
         "$tauri_bin" &
     TAURI_PID=$!
     wait_for_overlay_registration

@@ -187,7 +187,7 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertIn("startsWith(github.head_ref, 'windows/stage-')", ci)
         self.assertNotIn('"windows/**"', ci)
         self.assertIn('"v2.0-dual-platform-ready"', release)
-        self.assertIn("--repo xiaokunshi5-lang/harry-translate-v2 \\", release)
+        self.assertIn('--repo "${{ github.repository }}" \\', release)
         self.assertNotIn("sema-translate-v2-mac", release)
         self.assertNotIn("workflow_dispatch", release)
         self.assertIn("gh release view", release)

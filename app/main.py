@@ -79,6 +79,11 @@ OVERLAY_BINARY_CANDIDATES = (
     "src-tauri/target/release/sema",
     "src-tauri/target/release/bundle/macos/Sema.app/Contents/MacOS/sema",
     "dist/Sema.app/Contents/MacOS/sema",
+    # Legacy paths are fallback-only for a sidecar launched against an older host.
+    "src-tauri/target/debug/harry-translate-mac",
+    "src-tauri/target/release/harry-translate-mac",
+    "src-tauri/target/release/bundle/macos/HARRY Translate.app/Contents/MacOS/harry-translate-mac",
+    "dist/HARRY Translate.app/Contents/MacOS/harry-translate-mac",
 )
 
 
@@ -2060,6 +2065,13 @@ def create_app(
             if instance_token:
                 environment["SEMA_INSTANCE_TOKEN"] = str(instance_token)
             environment["SEMA_NO_OPEN_SETTINGS"] = "1"
+            # Keep the pre-rename aliases during the upgrade window so an old
+            # host binary launched by a fresh sidecar can still attach safely.
+            environment["HARRY_ATTACH_BACKEND_URL"] = environment["SEMA_ATTACH_BACKEND_URL"]
+            environment["HARRY_OWNER_PID"] = environment["SEMA_OWNER_PID"]
+            if instance_token:
+                environment["HARRY_INSTANCE_TOKEN"] = environment["SEMA_INSTANCE_TOKEN"]
+            environment["HARRY_NO_OPEN_SETTINGS"] = "1"
             try:
                 process = subprocess.Popen(
                     [str(overlay_path)],

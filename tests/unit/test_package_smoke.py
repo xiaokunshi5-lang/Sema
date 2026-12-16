@@ -84,7 +84,7 @@ class PackageContractTests(unittest.TestCase):
     def test_signature_classifier_distinguishes_developer_id_adhoc_and_unsigned(self) -> None:
         self.assertEqual(
             classify_signature_details(
-                "Identifier=com.sema.translate.mac\n"
+                "Identifier=com.harry.translate.mac\n"
                 "Authority=Developer ID Application: Example (TEAMID)\n"
                 "TeamIdentifier=TEAMID"
             ),

@@ -45,6 +45,9 @@ const ATTACHED_HEALTH_FAILURE_LIMIT: u32 = 3;
 const ATTACH_BACKEND_ENV: &str = "SEMA_ATTACH_BACKEND_URL";
 const OWNER_PID_ENV: &str = "SEMA_OWNER_PID";
 const INSTANCE_TOKEN_ENV: &str = "SEMA_INSTANCE_TOKEN";
+const LEGACY_ATTACH_BACKEND_ENV: &str = "HARRY_ATTACH_BACKEND_URL";
+const LEGACY_OWNER_PID_ENV: &str = "HARRY_OWNER_PID";
+const LEGACY_INSTANCE_TOKEN_ENV: &str = "HARRY_INSTANCE_TOKEN";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -168,21 +171,32 @@ pub fn resolve_launch_spec(
 
     if !is_dev {
         #[cfg(windows)]
-        let (packaged_name, target_name) = (
+        let (packaged_name, target_name, legacy_packaged_name, legacy_target_name) = (
             "sema-sidecar.exe",
             "sema-sidecar-x86_64-pc-windows-msvc.exe",
+            "harry-sidecar.exe",
+            "harry-sidecar-x86_64-pc-windows-msvc.exe",
         );
         #[cfg(not(windows))]
-        let (packaged_name, target_name) = ("sema-sidecar", "sema-sidecar-aarch64-apple-darwin");
+        let (packaged_name, target_name, legacy_packaged_name, legacy_target_name) = (
+            "sema-sidecar",
+            "sema-sidecar-aarch64-apple-darwin",
+            "harry-sidecar",
+            "harry-sidecar-aarch64-apple-darwin",
+        );
         let mut packaged_candidates: Vec<PathBuf> = Vec::new();
         if let Some(dir) = resource_dir {
             packaged_candidates.push(dir.join("binaries").join(packaged_name));
             packaged_candidates.push(dir.join(packaged_name));
+            packaged_candidates.push(dir.join("binaries").join(legacy_packaged_name));
+            packaged_candidates.push(dir.join(legacy_packaged_name));
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(exe_dir) = exe.parent() {
                 packaged_candidates.push(exe_dir.join(packaged_name));
                 packaged_candidates.push(exe_dir.join(target_name));
+                packaged_candidates.push(exe_dir.join(legacy_packaged_name));
+                packaged_candidates.push(exe_dir.join(legacy_target_name));
             }
         }
         for candidate in packaged_candidates {
@@ -270,7 +284,8 @@ fn probe_attached_backend(port: u16, timeout: Duration) -> Option<AttachedBacken
         return None;
     }
     let payload: serde_json::Value = serde_json::from_slice(&response[head_end..]).ok()?;
-    if payload.get("service").and_then(serde_json::Value::as_str) != Some("sema-translate")
+    let service = payload.get("service").and_then(serde_json::Value::as_str);
+    if !matches!(service, Some("sema-translate" | "harry-translate-v2"))
         || payload.get("fast").and_then(serde_json::Value::as_bool) != Some(true)
     {
         return None;
@@ -329,6 +344,7 @@ fn pid_is_alive(pid: u32) -> bool {
 
 fn owner_pid_from_env() -> Option<u32> {
     std::env::var(OWNER_PID_ENV)
+        .or_else(|_| std::env::var(LEGACY_OWNER_PID_ENV))
         .ok()
         .and_then(|value| value.trim().parse::<u32>().ok())
         .filter(|pid| *pid > 0)
@@ -336,6 +352,7 @@ fn owner_pid_from_env() -> Option<u32> {
 
 fn instance_token_from_env() -> Option<String> {
     std::env::var(INSTANCE_TOKEN_ENV)
+        .or_else(|_| std::env::var(LEGACY_INSTANCE_TOKEN_ENV))
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|token| !token.is_empty())
@@ -498,7 +515,9 @@ impl PythonSidecarManager {
             }
         }
 
-        if let Some(attach_value) = std::env::var_os(ATTACH_BACKEND_ENV) {
+        if let Some(attach_value) = std::env::var_os(ATTACH_BACKEND_ENV)
+            .or_else(|| std::env::var_os(LEGACY_ATTACH_BACKEND_ENV))
+        {
             let value = attach_value
                 .into_string()
                 .map_err(|_| SidecarError::InvalidAttachedBackend("non-UTF-8 value".to_string()))?;
@@ -883,6 +902,30 @@ mod tests {
         manager.shutdown();
         assert!(manager.current_endpoint().is_none());
         server.join().expect("fake backend thread");
+    }
+
+    #[test]
+    fn attached_backend_probe_accepts_legacy_service_identity() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("legacy backend listener");
+        let port = listener.local_addr().expect("legacy backend address").port();
+        let server = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0_u8; 512];
+                let _ = stream.read(&mut request);
+                let body = br#"{"service":"harry-translate-v2","fast":true,"pid":4242}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.write_all(body);
+            }
+        });
+
+        let identity = probe_attached_backend(port, Duration::from_millis(500))
+            .expect("legacy service identity must remain attachable");
+        assert_eq!(identity.pid, 4242);
+        server.join().expect("legacy backend thread");
     }
 
     #[test]
