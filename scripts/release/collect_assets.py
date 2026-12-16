@@ -73,7 +73,7 @@ def copy_asset(source: Path, destination: Path) -> Path:
 
 
 def write_metadata(output: Path, *, platform: str, tag: str, version: str, assets: list[Path]) -> Path:
-    commit = os.environ.get("GITHUB_SHA") or os.environ.get("HARRY_RELEASE_COMMIT") or ""
+    commit = os.environ.get("GITHUB_SHA") or os.environ.get("SEMA_RELEASE_COMMIT") or ""
     if not commit:
         try:
             import subprocess
@@ -146,12 +146,12 @@ def collect_windows(dist: Path, output: Path, tag: str) -> list[Path]:
         list(nsis_dir.glob(f"*_{version}_x64-setup.exe")),
         f"Windows NSIS installer for {version} in {nsis_dir}",
     )
-    portable = dist / f"HARRY.Translate_{version}_x64-portable.zip"
+    portable = dist / f"Sema_{version}_x64-portable.zip"
     if not portable.is_file():
         raise SystemExit(f"ERROR: Windows portable ZIP not found: {portable}")
 
-    installer_destination = output / f"HARRY.Translate_{version}_x64{suffix}-setup.exe"
-    portable_destination = output / f"HARRY.Translate_{version}_x64{suffix}-portable.zip"
+    installer_destination = output / f"Sema_{version}_x64{suffix}-setup.exe"
+    portable_destination = output / f"Sema_{version}_x64{suffix}-portable.zip"
     assets = [
         copy_asset(installer, installer_destination),
         copy_asset(portable, portable_destination),
@@ -168,7 +168,7 @@ def collect_macos(dist: Path, output: Path, tag: str) -> list[Path]:
     candidates += list(dist.glob("*.dmg"))
     candidates += list(output.glob("*.dmg"))
     dmg = newest(candidates, "macOS DMG")
-    destination = output / f"HARRY.Translate_{version}_aarch64.dmg"
+    destination = output / f"Sema_{version}_aarch64.dmg"
     asset = copy_asset(dmg, destination)
     write_checksum(asset)
     write_metadata(output, platform="macos", tag=tag, version=version, assets=[asset])
@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--platform", choices=("windows", "macos", "combine"), required=True)
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "release")
-    parser.add_argument("--tag", default=os.environ.get("HARRY_RELEASE_TAG", ""))
+    parser.add_argument("--tag", default=os.environ.get("SEMA_RELEASE_TAG", ""))
     args = parser.parse_args(argv)
 
     args.output.mkdir(parents=True, exist_ok=True)

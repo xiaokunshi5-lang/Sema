@@ -12,7 +12,7 @@ use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
 
-pub const TRAY_ID: &str = "harry-tray";
+pub const TRAY_ID: &str = "sema-tray";
 
 #[tauri::command]
 pub fn set_brand_appearance(app: tauri::AppHandle, appearance: String) -> Result<(), String> {
@@ -43,11 +43,11 @@ pub fn set_brand_appearance(app: tauri::AppHandle, appearance: String) -> Result
 
     Ok(())
 }
-const OPEN_SETTINGS_ID: &str = "harry-open-settings";
-const IMMERSIVE_ID: &str = "harry-toggle-immersive";
-const LOCKED_ID: &str = "harry-toggle-locked";
-const RESET_ID: &str = "harry-reset-overlay";
-const QUIT_ID: &str = "harry-quit-overlay";
+const OPEN_SETTINGS_ID: &str = "sema-open-settings";
+const IMMERSIVE_ID: &str = "sema-toggle-immersive";
+const LOCKED_ID: &str = "sema-toggle-locked";
+const RESET_ID: &str = "sema-reset-overlay";
+const QUIT_ID: &str = "sema-quit-overlay";
 
 pub struct TrayMenuHandles {
     immersive: CheckMenuItem<tauri::Wry>,
@@ -77,14 +77,14 @@ pub fn install_tray(
         None::<&str>,
     )?;
     let reset = MenuItem::with_id(app, RESET_ID, "重置悬浮窗位置与尺寸", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, QUIT_ID, "退出 HARRY Translate", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, QUIT_ID, "退出 Sema", true, None::<&str>)?;
     let menu = MenuBuilder::new(app)
         .items(&[&open_settings, &immersive, &locked, &reset, &quit])
         .build()?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .title("同传")
-        .tooltip("HARRY Translate 同传")
+        .tooltip("Sema 同传")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| handle_menu_event(app, event.id().0.as_str()));
@@ -157,9 +157,9 @@ mod tests {
             "沉浸模式（透明穿透）",
             "锁定穿透（保留底色）",
             "重置悬浮窗位置与尺寸",
-            "退出 HARRY Translate",
+            "退出 Sema",
         ];
-        assert_eq!(TRAY_ID, "harry-tray");
+        assert_eq!(TRAY_ID, "sema-tray");
         assert_eq!(labels.len(), 5);
     }
 }

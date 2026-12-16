@@ -1,4 +1,4 @@
-# HARRY Translate V2 Mac 使用与验收教程
+# Sema 使用与验收教程
 
 本教程用于验证正式版主链。自动门禁和 Mock 可以验证协议、窗口、状态机
 与本地服务；真实 DashScope 翻译质量、真实麦克风听感和真实系统回环设备
@@ -38,13 +38,13 @@ DMG 开始的复验入口；需要检查底层实现时，再按第 2 节准备�
    菜单“打开设置窗口”或按 `Command + ,`。每条路径都应唤回同一个设置窗口。
 2. 关闭设置窗口不应停止已经开启的翻译。
 3. 从设置窗口、应用菜单、`Command + Q` 或菜单栏托盘退出应用。确认字幕、
-   后台 Sidecar 和音频采集都结束，没有残留 HARRY 进程。
+   后台 Sidecar 和音频采集都结束，没有残留 Sema 进程。
 
 ### DMG 和系统提示
 
 1. 核对 Release 页面列出的文件大小和 SHA-256，并运行 `hdiutil verify`。
 2. 当前包为 ad-hoc 签名、未公证；带 quarantine 时仍可能提示“已损坏”。
-   只有校验通过后，才可按 INSTALL 的说明对单个 HARRY 应用清除 quarantine。
+   只有校验通过后，才可按 INSTALL 的说明对单个 Sema 应用清除 quarantine。
 3. 不要关闭系统全局 Gatekeeper。Developer ID 公证和干净 Mac 无提示启动
    不属于本次已验收结论。
 
@@ -107,7 +107,7 @@ curl --fail --silent "http://127.0.0.1:$(cat .agents/runtime_port)/api/health"
 
 预期：
 
-- 只有一个 `harry-translate-mac` Tauri 宿主；
+- 只有一个 `sema` Tauri 宿主；
 - 只有一个主 Python Sidecar；
 - 冷启动只显示原生设置窗口，不自动打开浏览器，也不显示字幕浮窗；
 - 未开启实时翻译时，麦克风指示灯不亮；
@@ -291,13 +291,13 @@ done
 正常退出：
 
 1. 在原生设置窗口点击“退出应用”；
-2. 使用 `Command + Q` 或 `HARRY Translate > 退出 HARRY Translate`；
-3. 从 `harry-tray` 选择“退出 HARRY Translate”。
+2. 使用 `Command + Q` 或 `Sema > 退出 Sema`；
+3. 从 `sema-tray` 选择“退出 Sema”。
 
 检查：
 
 ```bash
-ps -axo pid=,comm= | rg 'harry-translate-mac|harry-sidecar' || true
+ps -axo pid=,comm= | rg 'sema|sema-sidecar' || true
 ```
 
 预期无输出。不要使用 `killall python` 或宽泛 `pkill`。

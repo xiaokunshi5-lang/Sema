@@ -161,7 +161,7 @@ function overlayStatus(
 ): OverlayStatus {
   return {
     ok: true,
-    service: "harry-translate",
+    service: "sema-translate",
     running: true,
     visible: false,
     realtime_enabled: false,
@@ -382,7 +382,7 @@ describe("settings config and overlay fallback", () => {
     expect(openBrowserFallback("/hud?fallback=browser", host)).toBe("new_tab");
     expect(host.open).toHaveBeenCalledWith(
       "/hud?fallback=browser",
-      "harry-translate-browser-fallback",
+      "sema-translate-browser-fallback",
     );
     expect(opened.opener).toBeNull();
     expect(host.location.assign).not.toHaveBeenCalled();

@@ -5,7 +5,7 @@ export type Message = keyof typeof english;
 export type Locale = "zh-CN" | "en";
 export type Translate = (message: Message, ...args: Array<string | number>) => string;
 
-const STORAGE_KEY = "harry.interface-language";
+const STORAGE_KEY = "sema.interface-language";
 
 function parseLocale(value: string | null): Locale | null {
   return value === "en" || value === "zh-CN" ? value : null;

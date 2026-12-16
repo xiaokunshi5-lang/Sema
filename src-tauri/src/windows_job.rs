@@ -687,7 +687,7 @@ mod tests {
     }
 
     fn locked_python() -> Option<PathBuf> {
-        if let Some(path) = std::env::var_os("HARRY_TEST_PYTHON").map(PathBuf::from) {
+        if let Some(path) = std::env::var_os("SEMA_TEST_PYTHON").map(PathBuf::from) {
             if path.is_absolute() && path.is_file() {
                 return Some(path);
             }
@@ -744,7 +744,7 @@ mod tests {
 
     #[test]
     fn child_observes_the_named_new_job_at_startup() {
-        let name = format!("HARRY_TEST_JOB_{}_{}", std::process::id(), next_job_id());
+        let name = format!("SEMA_TEST_JOB_{}_{}", std::process::id(), next_job_id());
         let job = JobObject::new_named_kill_on_close(&name).expect("named job");
         let exe = std::env::current_exe().expect("test exe");
         let mut command = Command::new(exe);
@@ -754,7 +754,7 @@ mod tests {
                 "windows_job::tests::helper_child_reports_named_job_membership",
                 "--nocapture",
             ])
-            .env("HARRY_TEST_JOB_NAME", &name);
+            .env("SEMA_TEST_JOB_NAME", &name);
         let mut child = job
             .spawn_owned(&mut command, CREATE_NO_WINDOW)
             .expect("owned helper");
@@ -768,7 +768,7 @@ mod tests {
 
     #[test]
     fn helper_child_reports_named_job_membership() {
-        let Ok(name) = std::env::var("HARRY_TEST_JOB_NAME") else {
+        let Ok(name) = std::env::var("SEMA_TEST_JOB_NAME") else {
             return;
         };
         let name = wide_null(OsStr::new(&name));
@@ -790,7 +790,7 @@ mod tests {
     #[test]
     fn program_path_with_spaces_and_unicode_runs() {
         let dir =
-            std::env::temp_dir().join(format!("harry owned spawn 测试 {}", std::process::id()));
+            std::env::temp_dir().join(format!("sema owned spawn 测试 {}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let program = dir.join("cmd.exe");

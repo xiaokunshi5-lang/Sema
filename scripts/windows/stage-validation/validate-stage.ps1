@@ -277,7 +277,7 @@ try {
     Test-RetiredCommand
     Add-Case "S1-WIN-04" "Retired process command" "PASS" "No retired process command in rollback scripts"
 
-    $WorkRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("harry-stage1-" + [Guid]::NewGuid().ToString("N"))
+    $WorkRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("sema-stage1-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $WorkRoot -Force | Out-Null
     $repo = Initialize-TestRepo
 
@@ -327,7 +327,7 @@ try {
     $message = ConvertTo-MarkdownCell ([string]$_.Exception.Message)
     Add-Case "S1-FAIL" "Validation stopped" "FAIL" $message
 } finally {
-    $ReportRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("harry-stage1-report-" + [Guid]::NewGuid().ToString("N"))
+    $ReportRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("sema-stage1-report-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $ReportRoot -Force | Out-Null
     $reportLines = New-Object System.Collections.Generic.List[string]
     $reportLines.Add("# Windows Stage 1 Validation Report")

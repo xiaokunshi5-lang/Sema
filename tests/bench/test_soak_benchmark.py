@@ -176,7 +176,7 @@ def test_bounded_cleaner_matches_full_history_reference_semantics() -> None:
     ]
 
     for name, sources in cases:
-        with tempfile.TemporaryDirectory(prefix=f"harry-r17-{name}-"):
+        with tempfile.TemporaryDirectory(prefix=f"sema-r17-{name}-"):
             now = [10.0]
             bounded = SingleSessionCleaner(clock=partial(_clock_value, now))
             reference = _FullHistoryReferenceCleaner(
@@ -549,7 +549,7 @@ def test_clean_directory_lock_and_package_contract() -> None:
     for path in required:
         assert path.is_file(), path
 
-    with tempfile.TemporaryDirectory(prefix="harry-r17-clean-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="sema-r17-clean-") as temporary:
         clean = Path(temporary)
         (clean / "frontend").mkdir()
         (clean / "src-tauri").mkdir()

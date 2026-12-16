@@ -195,7 +195,7 @@ class GlossaryStore:
         if not self._config_path.is_file():
             return {
                 "_version": "1.0",
-                "description": "Harry Translate 专用专业术语与错别字纠偏语料库",
+                "description": "Sema 专用专业术语与错别字纠偏语料库",
                 "asr_fixes": {},
                 "terms_zh_to_en": {},
                 "terms_en_to_zh": {},

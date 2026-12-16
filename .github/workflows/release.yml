@@ -68,7 +68,7 @@ jobs:
       - name: Collect Windows release assets
         shell: pwsh
         env:
-          HARRY_RELEASE_TAG: ${{ github.ref_name }}
+          SEMA_RELEASE_TAG: ${{ github.ref_name }}
         run: python scripts/release/collect_assets.py --platform windows --dist dist --output dist/release
       - name: Identify Windows build metadata
         shell: pwsh
@@ -91,7 +91,7 @@ jobs:
       - name: Download accepted R18.1 DMG
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HARRY_RELEASE_TAG: ${{ github.ref_name }}
+          SEMA_RELEASE_TAG: ${{ github.ref_name }}
         run: |
           mkdir -p dist/release
           gh release download v2.0-r18.1-ready \
@@ -141,6 +141,6 @@ jobs:
             exit 3
           fi
           gh release create "$TAG" --verify-tag \
-            --title "HARRY Translate V2 $TAG" \
+            --title "Sema $TAG" \
             --notes-file docs/releases/DUAL_PLATFORM_v2.0.md \
             release-assets/*

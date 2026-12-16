@@ -6,10 +6,10 @@
 > - 修改日期：`2026-12-13`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明
-> - 主题：HARRY Translate V2 Mac 发布验收报告
+> - 主题：Sema 发布验收报告
 <!-- HT-DOC-METADATA END -->
 
-# HARRY Translate V2 Mac 发布验收报告
+# Sema 发布验收报告
 
 > **目标平台**：Apple Silicon macOS 13+
 > **架构边界**：单窗口、单主会话、单活跃上游 Qwen WebSocket
@@ -215,7 +215,7 @@ gating 或广播热路径。门禁仍使用原 `3%` 阈值，没有设置
 - Release 页面：
   `https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-mac-ready`
 - DMG 资产：
-  `HARRY.Translate_0.2.0_aarch64.dmg`
+  `Sema_0.2.0_aarch64.dmg`
 - 文件大小：`22,208,525` 字节
 - SHA-256：
   `eccb5383c4463f771983ba85a4470a6a176ccc4be19e200da2d12a4e14f5b9fd`
@@ -243,7 +243,7 @@ Mock 验证的前置条件。当前正式资产仍是既有 ad-hoc 包；本次�
 “尚未验证”。
 
 用户遇到“已损坏”时，必须先校验 SHA-256 与 `hdiutil verify`，再仅对
-`/Applications/HARRY Translate.app` 清除 quarantine。禁止关闭系统全局
+`/Applications/Sema.app` 清除 quarantine。禁止关闭系统全局
 Gatekeeper。
 
 ## 9. 回滚

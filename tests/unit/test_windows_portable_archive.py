@@ -20,8 +20,8 @@ def portable_package(tmp_path):
     manifest.parent.mkdir()
     manifest.write_text('{"version":"1.2.3"}', encoding="utf-8")
     inputs = {
-        "target/x86_64-pc-windows-msvc/release/harry-translate.exe": b"host fixture",
-        "src-tauri/binaries/harry-sidecar-x86_64-pc-windows-msvc.exe": b"sidecar fixture",
+        "target/x86_64-pc-windows-msvc/release/sema.exe": b"host fixture",
+        "src-tauri/binaries/sema-sidecar-x86_64-pc-windows-msvc.exe": b"sidecar fixture",
         "LICENSE": b"license fixture",
         "THIRD_PARTY_NOTICES.md": b"notices fixture",
     }
@@ -33,7 +33,7 @@ def portable_package(tmp_path):
     # Start Desktop PowerShell with its own module search path.
     env.pop("PSMODULEPATH", None)
     command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass"]
-    artifact = tmp_path / "dist" / "HARRY.Translate_1.2.3_x64-portable.zip"
+    artifact = tmp_path / "dist" / "Sema_1.2.3_x64-portable.zip"
     return script, command, env, artifact
 
 
@@ -46,8 +46,8 @@ def test_portable_zip_matches_the_build_inputs(portable_package):
     assert result.returncode == 0, result.stderr
     with ZipFile(artifact) as archive:
         assert {entry: archive.read(entry) for entry in archive.namelist()} == {
-            "harry-translate.exe": b"host fixture",
-            "harry-sidecar.exe": b"sidecar fixture",
+            "sema.exe": b"host fixture",
+            "sema-sidecar.exe": b"sidecar fixture",
             "LICENSE": b"license fixture",
             "THIRD_PARTY_NOTICES.md": b"notices fixture",
         }
@@ -74,6 +74,6 @@ function Compress-Archive {
         [*command, "-File", str(wrapper)], env=env, capture_output=True, timeout=35,
     )
     assert result.returncode != 0
-    assert b"harry-sidecar.exe differs from the build input" in result.stderr
+    assert b"sema-sidecar.exe differs from the build input" in result.stderr
     assert artifact.read_bytes() == b"previous candidate"
     assert list(artifact.parent.iterdir()) == [artifact]

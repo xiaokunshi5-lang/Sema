@@ -1,5 +1,12 @@
 # Project Entry
 
+## 前端基线与工作树警示（所有本项目 agent 先读）
+
+- 新版软件前端基线以最新 `origin/main`（或明确包含 `origin/main` 最新提交的任务分支）为准：青柠浅色主题、`frontend/src/i18n/`、`WorkspacePreferences`（“偏好设置”），主导航依次为「模型与服务 / 声音与语言 / 字幕与外观 / 热词与总结 / 通用与诊断」。
+- 修改前先核对当前目录、分支、`git status --short --branch` 和 `git merge-base --is-ancestor origin/main HEAD`。若当前工作树没有 `frontend/src/i18n/`，或设置页仍是「保存与导出 / 字幕与外观为首项」的六栏旧 UI，立即停止，不要在旧底子上改 Logo、品牌、设置页、软件壳或打包配置。
+- 旧分支 `Closure/experimental-bidirectional-translation` 及其旧 worktree 只用于历史核查，不作为 UI、品牌、桌面壳和发布配置的修改基线。不要跨 worktree 猜测“哪个更新”；以本提示所在工作树和最新 `origin/main` 为准。
+- 网页与 Tauri 软件共用 `frontend/` 源码，但桌面软件交付必须同时验证 `frontend/dist`、`src-tauri` 原生窗口/托盘/安装包元数据和实际 Tauri 构建；只改网页或只跑前端构建不算完成。
+
 ## Current State
 
 - The accepted macOS release is `v2.0-r18.1-ready` (application version

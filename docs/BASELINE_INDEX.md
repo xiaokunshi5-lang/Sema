@@ -6,10 +6,10 @@
 > - 修改日期：`2026-12-14`
 > - 基线锚点：`fd11ef0`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
-> - 主题：HARRY Translate V2 Baseline Index
+> - 主题：Sema Baseline Index
 <!-- HT-DOC-METADATA END -->
 
-# HARRY Translate V2 Baseline Index
+# Sema Baseline Index
 
 This is the single documentation entry for the current repository baseline. Start
 here, then read only the active documents relevant to the task. Open superseded
@@ -86,7 +86,7 @@ Windows stage-validation document listed above.
 
 ## Current Plan Documents
 
-The external plan root is recorded as `HARRY Translate-V2计划文档/`. Active
+The external plan root is recorded as `Sema-V2计划文档/`. Active
 planning material is:
 
 - `计划文档-基线与工作流先行-Codex执行.md`: current documentation/workflow
@@ -150,7 +150,7 @@ counts are:
 | weed-plan-md source commit | `61ed8c3f37b6375b4e6b0439a8daaadfbf8c3598` |
 | License | MIT |
 | Installed package | `项目工作流/` |
-| Pre-migration snapshot | `../archives/harry-translate-workflow-pre-v2-20261213.tar.gz` relative to the worktree root |
+| Pre-migration snapshot | `../archives/sema-translate-workflow-pre-v2-20261213.tar.gz` relative to the worktree root |
 | Snapshot SHA-256 | `ce44c2783692c5727aac62e5bc610816f1809c1830d1d3b1e83ce12635562b87` |
 | L1 contract SHA-256 | `8061db5b9e853c02e4c9f84a506dda2d77fffdf5c2adec2aebeec08d1a570ce8` |
 | Current migration state | `PASS`; contract, strict baseline, entry and risk-routing gates passed |

@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC_TAURI = ROOT / "src-tauri"
 WINDOWS_CONFIG = SRC_TAURI / "tauri.windows.conf.json"
 BUNDLE_CONFIG = SRC_TAURI / "tauri.windows.bundle.conf.json"
-HOOKS = SRC_TAURI / "nsis" / "harry-installer-hooks.nsh"
+HOOKS = SRC_TAURI / "nsis" / "sema-installer-hooks.nsh"
 ENGLISH = SRC_TAURI / "nsis" / "languages" / "English.nsh"
 
 
@@ -20,7 +20,7 @@ class WindowsInstallerContractTests(unittest.TestCase):
 
         self.assertIs(windows["allowDowngrades"], False)
         self.assertEqual(nsis["installMode"], "currentUser")
-        self.assertEqual(nsis["installerHooks"], "nsis/harry-installer-hooks.nsh")
+        self.assertEqual(nsis["installerHooks"], "nsis/sema-installer-hooks.nsh")
         self.assertEqual(nsis["languages"], ["English"])
         self.assertEqual(
             nsis["customLanguageFiles"],
@@ -31,10 +31,10 @@ class WindowsInstallerContractTests(unittest.TestCase):
 
     def test_silent_install_checks_installed_version_before_writing(self) -> None:
         hooks = HOOKS.read_text(encoding="utf-8")
-        self.assertIn('ReadRegStr $HarryInstalledVersion SHCTX "${UNINSTKEY}" "DisplayVersion"', hooks)
-        self.assertIn('SemverCompare "${VERSION}" "$HarryInstalledVersion"', hooks)
-        self.assertIn('${If} $HarryInstalledVersion = -1', hooks)
-        self.assertIn('!macro NSIS_HOOK_PREINSTALL\n  !insertmacro HarryRejectDowngrade', hooks)
+        self.assertIn('ReadRegStr $SemaInstalledVersion SHCTX "${UNINSTKEY}" "DisplayVersion"', hooks)
+        self.assertIn('SemverCompare "${VERSION}" "$SemaInstalledVersion"', hooks)
+        self.assertIn('${If} $SemaInstalledVersion = -1', hooks)
+        self.assertIn('!macro NSIS_HOOK_PREINSTALL\n  !insertmacro SemaRejectDowngrade', hooks)
 
     def test_sidecar_presence_is_checked_without_process_kill(self) -> None:
         text = HOOKS.read_text(encoding="utf-8")
@@ -42,8 +42,8 @@ class WindowsInstallerContractTests(unittest.TestCase):
         self.assertIn("NSIS_HOOK_PREINSTALL", text)
         self.assertIn("NSIS_HOOK_PREUNINSTALL", text)
         self.assertIn("NSIS_HOOK_POSTINSTALL", text)
-        self.assertIn('FindProcessCurrentUser "harry-sidecar.exe"', text)
-        self.assertIn('"$INSTDIR\\harry-sidecar.exe"', text)
+        self.assertIn('FindProcessCurrentUser "sema-sidecar.exe"', text)
+        self.assertIn('"$INSTDIR\\sema-sidecar.exe"', text)
         forbidden = (
             "Kill" + "Process",
             "Kill" + "ProcessCurrentUser",
@@ -58,9 +58,9 @@ class WindowsInstallerContractTests(unittest.TestCase):
         text = HOOKS.read_text(encoding="utf-8")
 
         for forbidden in (
-            "HARRY Translate Data",
-            "HarryDeleteTree",
-            "HarryDataDeletionAllowed",
+            "Sema Data",
+            "SemaDeleteTree",
+            "SemaDataDeletionAllowed",
             "DeleteAppDataCheckboxState",
             "REPARSE_POINT",
             "RMDir",
@@ -75,14 +75,14 @@ class WindowsInstallerContractTests(unittest.TestCase):
         self.assertEqual(len(lines), 27)
         self.assertIn(
             'LangString deleteAppData ${LANG_ENGLISH} '
-            '"Delete app web profile (keep HARRY data)"',
+            '"Delete app web profile (keep Sema data)"',
             text,
         )
         self.assertNotIn('"Delete the application data"', text)
 
     def test_existing_external_sidecar_bundle_contract_is_preserved(self) -> None:
         bundle = json.loads(BUNDLE_CONFIG.read_text(encoding="utf-8"))
-        self.assertEqual(bundle["bundle"]["externalBin"], ["binaries/harry-sidecar"])
+        self.assertEqual(bundle["bundle"]["externalBin"], ["binaries/sema-sidecar"])
 
 
 if __name__ == "__main__":

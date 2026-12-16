@@ -1,6 +1,6 @@
-use harry_translate_mac_lib::windows::overlay::{OverlayMode, OverlayState};
-use harry_translate_mac_lib::windows::resize::ResizeEdge;
-use harry_translate_mac_lib::windows::work_area::ScreenRect;
+use sema_lib::windows::overlay::{OverlayMode, OverlayState};
+use sema_lib::windows::resize::ResizeEdge;
+use sema_lib::windows::work_area::ScreenRect;
 use std::fs;
 use std::path::PathBuf;
 
@@ -15,7 +15,7 @@ fn work_area() -> ScreenRect {
 
 fn temporary_settings_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
-        "harry-overlay-resize-{name}-{}",
+        "sema-overlay-resize-{name}-{}",
         std::process::id()
     ))
 }

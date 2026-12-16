@@ -79,8 +79,8 @@ class FrontendStructureTests(unittest.TestCase):
 
         # Interface preferences may use localStorage, but credentials and runtime
         # secrets remain backend-owned and must never be persisted by the frontend.
-        self.assertIn("harry.interface-language", sources)
-        self.assertIn("harry.settings.layout", sources)
+        self.assertIn("sema.interface-language", sources)
+        self.assertIn("sema.settings.layout", sources)
         self.assertNotIn("DASHSCOPE_API_KEY", sources)
 
     def test_legacy_cutover_and_built_static_bundle(self) -> None:
@@ -109,6 +109,50 @@ class FrontendStructureTests(unittest.TestCase):
         self.assertIn("yuxino/Mimi", notices)
         self.assertIn("bce7164fcea4591b912050c298c9b72bdbeb6f61", notices)
         self.assertIn("Copyright (c) 2026 yuxino", notices)
+
+    def test_sema_brand_is_shared_by_web_and_desktop_surfaces(self) -> None:
+        tauri = json.loads(
+            (ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(tauri["productName"], "Sema")
+        self.assertEqual(tauri["identifier"], "com.sema.translate.mac")
+        self.assertEqual(tauri["app"]["windows"][0]["title"], "Sema")
+
+        index = (FRONTEND / "index.html").read_text(encoding="utf-8")
+        self.assertIn("<title>Sema</title>", index)
+        self.assertIn("/favicon.svg", index)
+        self.assertTrue((FRONTEND / "public" / "favicon.svg").is_file())
+        self.assertTrue((FRONTEND / "public" / "brand" / "sema-mark.svg").is_file())
+        self.assertTrue((FRONTEND / "public" / "brand" / "sema-lockup.svg").is_file())
+        self.assertTrue((ROOT / "src-tauri" / "icons" / "icon.svg").is_file())
+
+        chrome = (
+            FRONTEND / "src" / "components" / "WorkspaceChrome.tsx"
+        ).read_text(encoding="utf-8")
+        self.assertIn("data-sema-brand-mark", chrome)
+        self.assertIn('shapeRendering="geometricPrecision"', chrome)
+        self.assertIn('preserveAspectRatio="xMidYMid meet"', chrome)
+        self.assertIn('stroke="currentColor"', chrome)
+        self.assertIn("<BrandMark compact />", chrome)
+
+        settings = (FRONTEND / "src" / "screens" / "SettingsView.tsx").read_text(
+            encoding="utf-8"
+        )
+        monitor = (FRONTEND / "src" / "screens" / "MonitorScreens.tsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('aria-label="Sema"', settings)
+        self.assertIn("<strong>Sema</strong>", settings)
+        self.assertIn("<strong>Sema</strong>", monitor)
+        self.assertIn("WorkspacePreferences", settings)
+
+        icons = ROOT / "src-tauri" / "icons"
+        for relative in ("icon.png", "icon.ico", "32x32.png", "128x128.png"):
+            with self.subTest(relative=relative):
+                self.assertGreater((icons / relative).stat().st_size, 100)
+        for relative in ("appearance/light.rgba", "appearance/dark.rgba"):
+            with self.subTest(relative=relative):
+                self.assertEqual((icons / relative).stat().st_size, 64 * 64 * 4)
 
 
 if __name__ == "__main__":

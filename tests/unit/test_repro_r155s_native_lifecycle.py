@@ -376,7 +376,7 @@ class NativeLifecycleReproductionTests(unittest.TestCase):
                     "start_new_session",
                     {keyword.arg for keyword in call.keywords},
                 )
-        for key in ("HARRY_OWNER_PID", "HARRY_INSTANCE_TOKEN"):
+        for key in ("SEMA_OWNER_PID", "SEMA_INSTANCE_TOKEN"):
             with self.subTest(contract="Python passes lifecycle identity", key=key):
                 self.assert_source_contains(
                     main_source,
@@ -404,7 +404,7 @@ class NativeLifecycleReproductionTests(unittest.TestCase):
             production_prefix(path)
             for path in sorted((SRC_TAURI / "src").rglob("*.rs"))
         )
-        for key in ("HARRY_OWNER_PID", "HARRY_INSTANCE_TOKEN"):
+        for key in ("SEMA_OWNER_PID", "SEMA_INSTANCE_TOKEN"):
             with self.subTest(contract="Rust consumes lifecycle identity", key=key):
                 self.assert_source_contains(
                     rust_sources,

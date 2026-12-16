@@ -44,9 +44,9 @@ class ReleaseAssetTests(unittest.TestCase):
             dist.mkdir()
             installer_dir = root / "custom-target" / WINDOWS_TARGET / "release" / "bundle" / "nsis"
             installer_dir.mkdir(parents=True)
-            (installer_dir / "HARRY Translate_0.2.1_x64-setup.exe").write_bytes(b"installer")
-            (installer_dir / "HARRY Translate_0.2.0_x64-setup.exe").write_bytes(b"stale")
-            portable = dist / "HARRY.Translate_0.2.1_x64-portable.zip"
+            (installer_dir / "Sema_0.2.1_x64-setup.exe").write_bytes(b"installer")
+            (installer_dir / "Sema_0.2.0_x64-setup.exe").write_bytes(b"stale")
+            portable = dist / "Sema_0.2.1_x64-portable.zip"
             portable.write_bytes(b"portable")
             (dist / "validation.zip").write_bytes(b"unrelated")
 

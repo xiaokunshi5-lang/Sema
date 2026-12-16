@@ -22,11 +22,11 @@ use windows::settings::show_and_focus_settings_window;
 use windows::summary::SummaryWindowState;
 use windows::tray::install_tray;
 
-const MENU_OPEN_SETTINGS_ID: &str = "harry-menu-open-settings";
-const MENU_QUIT_ID: &str = "harry-menu-quit";
+const MENU_OPEN_SETTINGS_ID: &str = "sema-menu-open-settings";
+const MENU_QUIT_ID: &str = "sema-menu-quit";
 
 fn resolve_project_root() -> PathBuf {
-    if let Ok(explicit) = std::env::var("HARRY_PROJECT_ROOT") {
+    if let Ok(explicit) = std::env::var("SEMA_PROJECT_ROOT") {
         let candidate = PathBuf::from(explicit);
         if candidate.is_dir() {
             return candidate;
@@ -45,13 +45,29 @@ fn resolve_project_root() -> PathBuf {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
-        let app_data = home
-            .join("Library")
-            .join("Application Support")
-            .join("HARRY Translate");
+        let support_dir = home.join("Library").join("Application Support");
+        let app_data = migrate_legacy_data_dir(
+            support_dir.join("Sema"),
+            support_dir.join("HARRY Translate"),
+        );
         let _ = std::fs::create_dir_all(&app_data);
         app_data
     }
+}
+
+/// Move the pre-rename application data directory once, falling back to the
+/// legacy location when a rename is unavailable so existing settings survive.
+fn migrate_legacy_data_dir(primary: PathBuf, legacy: PathBuf) -> PathBuf {
+    if !primary.exists() && legacy.is_dir() {
+        if let Some(parent) = primary.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if std::fs::rename(&legacy, &primary).is_ok() {
+            return primary;
+        }
+        return legacy;
+    }
+    primary
 }
 
 #[cfg(windows)]
@@ -66,8 +82,11 @@ fn windows_project_root() -> PathBuf {
                 .map(|path| path.join("AppData").join("Local"))
         })
         .unwrap_or_else(std::env::temp_dir);
-    // NSIS uses "HARRY Translate" for its default install directory.
-    let app_data = local_data.join("HARRY Translate Data");
+    // Keep the legacy directory name only as a one-time migration source.
+    let app_data = migrate_legacy_data_dir(
+        local_data.join("Sema Data"),
+        local_data.join("HARRY Translate Data"),
+    );
     if let Err(error) = std::fs::create_dir_all(&app_data) {
         tracing::error!("could not initialize Windows application data: {error}");
     }
@@ -75,7 +94,7 @@ fn windows_project_root() -> PathBuf {
 }
 
 fn should_open_settings() -> bool {
-    if std::env::var("HARRY_NO_OPEN_SETTINGS").as_deref() == Ok("1") {
+    if std::env::var("SEMA_NO_OPEN_SETTINGS").as_deref() == Ok("1") {
         return false;
     }
     !std::env::args().any(|arg| arg == "--no-open-settings")
@@ -92,7 +111,7 @@ fn build_app_menu(app: &AppHandle<Wry>) -> tauri::Result<Menu<Wry>> {
     let quit = MenuItem::with_id(
         app,
         MENU_QUIT_ID,
-        "退出 HARRY Translate",
+        "退出 Sema",
         true,
         Some("CmdOrCtrl+Q"),
     )?;
@@ -273,7 +292,7 @@ pub fn run() {
                 });
             }
 
-            let skip_sidecar = std::env::var("HARRY_SKIP_SIDECAR").as_deref() == Ok("1");
+            let skip_sidecar = std::env::var("SEMA_SKIP_SIDECAR").as_deref() == Ok("1");
             let endpoint = if skip_sidecar {
                 None
             } else {
@@ -312,7 +331,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building HARRY Translate Tauri application");
+        .expect("error while building Sema Tauri application");
 
     app.run(move |app_handle, event| match event {
         #[cfg(target_os = "macos")]

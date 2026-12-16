@@ -160,7 +160,7 @@ jobs:
 
       - name: Windows native tests
         env:
-          HARRY_TEST_PYTHON: ${{ github.workspace }}\.venv-v2\Scripts\python.exe
+          SEMA_TEST_PYTHON: ${{ github.workspace }}\.venv-v2\Scripts\python.exe
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Windows Python regressions
         # The desktop contract invokes Cargo offline and reuses the native build.
@@ -216,7 +216,7 @@ jobs:
       - name: Collect Windows release assets
         shell: pwsh
         env:
-          HARRY_RELEASE_TAG: ${{ github.head_ref || github.ref_name }}
+          SEMA_RELEASE_TAG: ${{ github.head_ref || github.ref_name }}
         run: |
           # Record the checked-out source, which is the candidate SHA on PRs.
           $env:GITHUB_SHA = git rev-parse HEAD

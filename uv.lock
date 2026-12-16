@@ -222,7 +222,7 @@ wheels = [
 ]
 
 [[package]]
-name = "harry-translate-v2-mac"
+name = "sema"
 version = "0.2.1"
 source = { virtual = "." }
 dependencies = [

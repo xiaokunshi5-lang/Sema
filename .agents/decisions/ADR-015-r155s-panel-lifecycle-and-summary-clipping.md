@@ -68,7 +68,7 @@ with an ordinary `NSWindow`.
    existing host to reveal its overlay and then exits without creating a window,
    Sidecar, or control server.
 9. Python launches the attached overlay in the same session and supplies
-   `HARRY_OWNER_PID` plus `HARRY_INSTANCE_TOKEN`. Tauri validates the fast health
+   `SEMA_OWNER_PID` plus `SEMA_INSTANCE_TOKEN`. Tauri validates the fast health
    response and exits after three consecutive identity or liveness failures at
    500 ms intervals.
 10. The loopback control service exposes `POST /shutdown`. It returns before
@@ -110,15 +110,15 @@ The smoke test `tests/smoke/native_overlay_lifecycle.py` launched an isolated
 backend, both product panels, a duplicate host, and a separate Swift AppKit
 full-screen fixture. Recorded results:
 
-- overlap className `HarrySubtitlePanel`, summary className `HarrySummaryPanel`;
+- overlap className `SemaSubtitlePanel`, summary className `SemaSummaryPanel`;
 - both at window level `1000` with collection behavior `262481`;
 - summary frame exactly `48x48`;
-- both HARRY windows remained onscreen while the fixture used a native
+- both Sema windows remained onscreen while the fixture used a native
   full-screen Space;
 - duplicate host return code `0`;
 - control `/shutdown` return code `0`;
 - backend `SIGKILL` host return code `0`;
-- no residual HARRY process or onscreen window after the test.
+- no residual Sema process or onscreen window after the test.
 
 The same test later exposed an intermittent `Rust cannot catch foreign
 exceptions` abort while destroying and recreating the dynamically converted

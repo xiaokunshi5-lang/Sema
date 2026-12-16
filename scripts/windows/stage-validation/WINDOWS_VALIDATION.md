@@ -17,7 +17,7 @@ Windows application release.
 1. Extract the ZIP to a writable folder.
 2. Compare the ZIP SHA-256 with the value in the PR stage card.
 3. Double-click `validate-stage.cmd`.
-4. Do not use an existing HARRY checkout; the script creates its own temporary
+4. Do not use an existing Sema checkout; the script creates its own temporary
    Git repository and never modifies the extracted source files.
 5. The validator fails unless the host architecture is explicitly `AMD64`.
 6. The rollback case modifies tracked files under `.agents/`, `scripts/` and

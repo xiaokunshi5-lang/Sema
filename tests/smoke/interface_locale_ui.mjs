@@ -151,16 +151,16 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     assert.equal(await ratio(sidebarDivider), 17);
     await settings.setViewportSize({ width: 1440, height: 900 });
     await settings.evaluate(() => {
-      localStorage.setItem("harry.interface-appearance", "dark");
-      localStorage.setItem("harry.interface-theme", "ice");
-      localStorage.setItem("harry.sidebar-contrast", "contrast");
+      localStorage.setItem("sema.interface-appearance", "dark");
+      localStorage.setItem("sema.interface-theme", "ice");
+      localStorage.setItem("sema.sidebar-contrast", "contrast");
     });
     await settings.goto(`${baseUrl}/settings?appearance=dark&theme=ice&sidebarContrast=contrast`);
     await settings.locator('.settings-shell[data-appearance="light"][data-theme="lime"]').waitFor();
     await settings.waitForFunction(() =>
-      localStorage.getItem("harry.interface-appearance") === null &&
-      localStorage.getItem("harry.interface-theme") === null &&
-      localStorage.getItem("harry.sidebar-contrast") === null,
+      localStorage.getItem("sema.interface-appearance") === null &&
+      localStorage.getItem("sema.interface-theme") === null &&
+      localStorage.getItem("sema.sidebar-contrast") === null,
     );
     const fixedAppearance = await settings.evaluate(() => {
       const shell = document.querySelector(".settings-shell");
@@ -179,12 +179,13 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
         cardRadius: card ? getComputedStyle(card).borderRadius : null,
         selected: selected ? [getComputedStyle(selected).color, getComputedStyle(selected).backgroundColor] : null,
         brandBg: brand ? getComputedStyle(brand).backgroundColor : null,
+        brandColor: brand ? getComputedStyle(brand).color : null,
         noticeBg: notice ? getComputedStyle(notice).backgroundColor : null,
         sidebarContrast: sidebar?.getAttribute("data-sidebar-contrast"),
         legacyKeys: [
-          localStorage.getItem("harry.interface-appearance"),
-          localStorage.getItem("harry.interface-theme"),
-          localStorage.getItem("harry.sidebar-contrast"),
+          localStorage.getItem("sema.interface-appearance"),
+          localStorage.getItem("sema.interface-theme"),
+          localStorage.getItem("sema.sidebar-contrast"),
         ],
       };
     });
@@ -197,7 +198,8 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
       cardBg: "rgb(255, 255, 255)",
       cardRadius: "24px",
       selected: ["rgb(255, 255, 255)", "rgb(43, 54, 46)"],
-      brandBg: "rgb(62, 130, 87)",
+      brandBg: "rgba(0, 0, 0, 0)",
+      brandColor: "rgb(62, 130, 87)",
       noticeBg: "rgb(255, 243, 214)",
       sidebarContrast: null,
       legacyKeys: [null, null, null],
@@ -244,7 +246,7 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     await openPreferences(settings, "界面偏好");
     await choosePreference(settings, "English");
     await closePreferences(settings);
-    await settings.evaluate(() => localStorage.removeItem("harry.settings.layout.sidebar"));
+    await settings.evaluate(() => localStorage.removeItem("sema.settings.layout.sidebar"));
     await settings.setViewportSize({ width: 1155, height: 1253 });
     await settings.goto(`${baseUrl}/settings?appearance=dark&sidebarWidth=152`);
     await settings.getByRole("button", { name: "Interface preferences" }).waitFor();

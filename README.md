@@ -1,10 +1,10 @@
-# HARRY Translate V2
+# Sema
 
 [![macOS Release](https://img.shields.io/github/v/release/xiaokunshi5-lang/harry-translate-v2?label=macOS)](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20arm64%20%7C%20Windows%20in%20development-lightgrey)](./docs/MULTIPLATFORM_RELEASE.md)
 
-HARRY Translate V2 是一个会议和视频场景的实时同声传译工具。它采集麦克风或系统声音，按 50 ms 一帧送给 Qwen 实时语音模型，再把原文和译文显示在屏幕上唯一的原生悬浮窗里。
+Sema 是一个会议和视频场景的实时同声传译工具。它采集麦克风或系统声音，按 50 ms 一帧送给 Qwen 实时语音模型，再把原文和译文显示在屏幕上唯一的原生悬浮窗里。
 
 macOS 版本已经发布并在用，Windows 版本正在同一个源码树里开发：Python 后端、React 前端和 Tauri 宿主是共享的，平台差异集中在原生窗口和音频采集这两层。
 
@@ -19,12 +19,15 @@ macOS 上已经可用的部分：实时同传主链、全屏可用的原生字�
 
 Windows 端已有部分前端与原生宿主代码，并配置了 Windows x64 CI 检查；这些实现仍在开发和验证中。Windows 安装包尚未完成，也没有 Windows 10/11 真机验收。阶段候选分支、CI 通过或 Mock 结果都不等于 Windows 交付。
 
-这个仓库是 HARRY Translate V2 唯一的源码、测试、文档、CI 和发布仓库。旧的 `harry-translate-v2-mac` 地址会重定向到这里。历史 W1-W6 文档只作归档保留，不作为计划或验收依据。
+当前源码树、打包元数据和安装产物使用 **Sema** 品牌。GitHub 上已发布的
+`v2.0-r18.1-ready` 仍是旧品牌的 R18.1 历史归档；从当前源码重新打包会生成
+`Sema.app` 与 `Sema_0.2.1_aarch64.dmg`。旧的 `harry-translate-v2-mac` 仓库
+地址保留为历史镜像，历史 W1-W6 文档只作归档保留，不作为计划或验收依据。
 
 ## 下载与安装（macOS）
 
 - Release 页面：<https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/tag/v2.0-r18.1-ready>
-- 安装包：[`HARRY.Translate_0.2.1_aarch64.dmg`](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)（22,221,655 字节）
+- 历史归档包：[R18.1 DMG](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)（22,221,655 字节，仍为旧品牌文件名）
 - SHA-256：`d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a`
 
 下载后先校验，再安装：
@@ -34,7 +37,7 @@ shasum -a 256 "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
 hdiutil verify "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
 ```
 
-第一条输出的哈希要与上面一致，第二条会检查磁盘映像结构。两者都通过后再双击 DMG，把 `HARRY Translate.app` 拖进「应用程序」，从那里启动。
+第一条输出的哈希要与上面一致，第二条会检查磁盘映像结构。上述归档包仍显示旧品牌名；需要 Sema 品牌时从当前源码构建。两者校验通过后再双击 DMG，把归档中的应用拖进「应用程序」。
 
 日常操作看 [USER_GUIDE.md](./USER_GUIDE.md)，完整的安装、构建和自动验证步骤看 [INSTALL.md](./INSTALL.md)。
 
@@ -50,7 +53,7 @@ xattr -dr com.apple.quarantine "/Applications/HARRY Translate.app"
 
 也可以先在 Finder 里按住 Control 点击应用、选择「打开」，或者到「系统设置 > 隐私与安全性」里点「仍要打开」。**校验失败就不要放行，重新下载。**
 
-不要关闭系统全局 Gatekeeper，上面的命令只处理 HARRY 这一个应用。
+不要关闭系统全局 Gatekeeper，上面的命令只处理 Sema 这一个应用。
 
 ## 功能
 
@@ -66,7 +69,7 @@ xattr -dr com.apple.quarantine "/Applications/HARRY Translate.app"
 - 全屏只有一个原生面板（`MAX_OVERLAY_WINDOWS=1`），面板内部没有按钮和链接，纯黑背景，可拖动、可缩放。
 - 原文、译文、双语三种显示模式，原文和译文的字号、主次视觉可以分开调。
 - QuickTime、Safari 视频、Keynote、PowerPoint 这类 macOS 原生全屏 Space 上也能显示，且不抢键盘焦点。
-- 开启锁定穿透后，用菜单栏的 `harry-tray` 或设置窗口恢复可点击状态。
+- 开启锁定穿透后，用菜单栏的 `sema-tray` 或设置窗口恢复可点击状态。
 
 ### 设置与主窗口
 
@@ -128,7 +131,7 @@ macOS 上直接用仓库根目录的脚本：
 不想自动弹设置窗口就加 `--no-open-settings`。如果只想把环境装好、先不启动服务：
 
 ```bash
-HARRY_BOOTSTRAP_PREPARE_ONLY=1 ./启动同传系统.command
+SEMA_BOOTSTRAP_PREPARE_ONLY=1 ./启动同传系统.command
 ```
 
 实际端口写在 `.agents/runtime_port`：

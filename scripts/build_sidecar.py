@@ -17,8 +17,8 @@ GLOSSARY_DIR = ROOT / "glossary_bank"
 EXPECTED_PACKS = {"00_base_emergency.json", "01_curated_everyday.json"}
 TARGET_TRIPLE = "aarch64-apple-darwin"
 WINDOWS_TARGET_TRIPLE = "x86_64-pc-windows-msvc"
-WINDOWS_OUTPUT = ROOT / "src-tauri" / "binaries" / f"harry-sidecar-{WINDOWS_TARGET_TRIPLE}.exe"
-DEFAULT_OUTPUT = ROOT / "src-tauri" / "binaries" / f"harry-sidecar-{TARGET_TRIPLE}"
+WINDOWS_OUTPUT = ROOT / "src-tauri" / "binaries" / f"sema-sidecar-{WINDOWS_TARGET_TRIPLE}.exe"
+DEFAULT_OUTPUT = ROOT / "src-tauri" / "binaries" / f"sema-sidecar-{TARGET_TRIPLE}"
 
 
 def glossary_count() -> int:
@@ -68,8 +68,8 @@ def check_static(target: str = "macos") -> list[str]:
             errors.append(f"missing packaging input: {required.relative_to(ROOT)}")
     if target == "macos" and mac_config.is_file():
         config = json.loads(mac_config.read_text(encoding="utf-8"))
-        if "binaries/harry-sidecar" not in config.get("bundle", {}).get("externalBin", []):
-            errors.append("tauri externalBin does not declare binaries/harry-sidecar")
+        if "binaries/sema-sidecar" not in config.get("bundle", {}).get("externalBin", []):
+            errors.append("tauri externalBin does not declare binaries/sema-sidecar")
         if config.get("bundle", {}).get("macOS", {}).get("minimumSystemVersion") != "13.0":
             errors.append("tauri minimumSystemVersion must be 13.0")
     return errors
@@ -86,7 +86,7 @@ def pyinstaller_command(target: str = "macos") -> list[str]:
         "--onefile",
         "--console",
         "--name",
-        "harry-sidecar",
+        "sema-sidecar",
         "--paths",
         str(ROOT),
         "--collect-submodules",
@@ -153,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     if completed.returncode != 0:
         return completed.returncode
     built = ROOT / ".tmp" / (
-        "windows-sidecar-dist/harry-sidecar.exe" if build_windows else "r16-sidecar-dist/harry-sidecar"
+        "windows-sidecar-dist/sema-sidecar.exe" if build_windows else "r16-sidecar-dist/sema-sidecar"
     )
     if not built.is_file():
         print(f"ERROR: PyInstaller did not create {built}", file=sys.stderr)
