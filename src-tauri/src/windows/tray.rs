@@ -7,7 +7,7 @@ use crate::windows::controls::{
 };
 use crate::windows::overlay::OverlaySnapshot;
 use crate::windows::settings::show_and_focus_settings_window;
-use crate::windows::work_area::primary_work_area;
+use crate::windows::work_area::work_area_for_app;
 use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
@@ -119,7 +119,10 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             sync_overlay_to_sidecar(app);
         }
         RESET_ID => {
-            let snapshot = state.overlay.lock().reset_presentation(primary_work_area());
+            let snapshot = state
+                .overlay
+                .lock()
+                .reset_presentation(work_area_for_app(app));
             apply_native_presentation(app, &state, &snapshot, true);
             sync_overlay_to_sidecar(app);
             if let Err(error) = show_primary_overlay_window(app) {

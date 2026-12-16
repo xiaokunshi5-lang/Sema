@@ -1,6 +1,8 @@
 import { useLocale, type Message } from "../../../i18n/Locale";
 import { invokeOverlayResize, type ResizeEdge } from "./resizeIpc";
 
+const RESIZE_FLUSH_MS = 16;
+
 const EDGES: Array<{ edge: ResizeEdge; label: Message }> = [
   { edge: "n", label: "上边缘缩放" },
   { edge: "s", label: "下边缘缩放" },
@@ -33,13 +35,65 @@ export function ResizeHandles({
     event: React.PointerEvent<HTMLDivElement>,
   ) => {
     if (event.button !== 0) return;
+    if (event.pointerType === "touch" && event.isPrimary === false) return;
     event.preventDefault();
     event.stopPropagation();
 
     const target = event.currentTarget;
-    target.setPointerCapture(event.pointerId);
+    const pointerId = event.pointerId;
+    try {
+      target.setPointerCapture?.(pointerId);
+    } catch {
+      // Window resize still works when pointer capture is unavailable.
+    }
     let lastX = event.screenX;
     let lastY = event.screenY;
+    let pendingDx = 0;
+    let pendingDy = 0;
+    let frame: number | null = null;
+    let inFlight = false;
+    let commitRequested = false;
+
+    const commit = () => {
+      onResizeCommit?.();
+    };
+
+    const flush = () => {
+      frame = null;
+      if (inFlight) return;
+      if (pendingDx === 0 && pendingDy === 0) {
+        if (commitRequested) {
+          commitRequested = false;
+          commit();
+        }
+        return;
+      }
+      const dx = pendingDx;
+      const dy = pendingDy;
+      pendingDx = 0;
+      pendingDy = 0;
+      onResizeDelta?.(edge, dx, dy);
+      inFlight = true;
+      void invokeOverlayResize(edge, dx, dy)
+        .catch(() => null)
+        .finally(() => {
+          inFlight = false;
+          if (pendingDx !== 0 || pendingDy !== 0) {
+            schedule();
+          } else if (commitRequested) {
+            commitRequested = false;
+            commit();
+          }
+        });
+    };
+
+    const schedule = () => {
+      if (frame !== null || inFlight) return;
+      frame = window.setTimeout(() => {
+        frame = null;
+        flush();
+      }, RESIZE_FLUSH_MS);
+    };
 
     const onMove = (moveEvent: PointerEvent) => {
       const dx = moveEvent.screenX - lastX;
@@ -47,18 +101,35 @@ export function ResizeHandles({
       lastX = moveEvent.screenX;
       lastY = moveEvent.screenY;
       if (dx === 0 && dy === 0) return;
-      onResizeDelta?.(edge, dx, dy);
-      void invokeOverlayResize(edge, dx, dy);
+      pendingDx += dx;
+      pendingDy += dy;
+      schedule();
     };
 
     const finish = () => {
       target.removeEventListener("pointermove", onMove);
       target.removeEventListener("pointerup", finish);
       target.removeEventListener("pointercancel", finish);
-      if (target.hasPointerCapture(event.pointerId)) {
-        target.releasePointerCapture(event.pointerId);
+      if (frame !== null) {
+        window.clearTimeout(frame);
+        frame = null;
       }
-      onResizeCommit?.();
+      try {
+        if (target.hasPointerCapture?.(pointerId)) {
+          target.releasePointerCapture?.(pointerId);
+        }
+      } catch {
+        // The pointer may already have been released by the browser.
+      }
+      commitRequested = true;
+      if (!inFlight) {
+        if (pendingDx !== 0 || pendingDy !== 0) {
+          flush();
+        } else {
+          commitRequested = false;
+          commit();
+        }
+      }
     };
 
     target.addEventListener("pointermove", onMove);

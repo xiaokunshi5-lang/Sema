@@ -4,7 +4,9 @@ use crate::windows::controls::SharedAppState;
 use crate::windows::native::{
     close_macos_summary_window, configure_macos_summary_window, show_macos_summary_window,
 };
-use crate::windows::work_area::{clamp_frame_to_work_area, primary_work_area, ScreenRect};
+use crate::windows::work_area::{
+    clamp_frame_to_work_area, work_area_for_app, work_area_for_window, ScreenRect,
+};
 use serde_json::Value;
 use std::fs;
 use std::io::Write;
@@ -117,8 +119,7 @@ fn geometry_path(project_root: &Path) -> PathBuf {
     project_root.join(".agents").join("summary_geometry.json")
 }
 
-fn initial_summary_frame(project_root: &Path, expanded: bool) -> ScreenRect {
-    let work_area = primary_work_area();
+fn initial_summary_frame(project_root: &Path, expanded: bool, work_area: ScreenRect) -> ScreenRect {
     let path = geometry_path(project_root);
     let stored = fs::read_to_string(path)
         .ok()
@@ -204,7 +205,7 @@ fn create_summary_window(
     app: &tauri::AppHandle,
     state: &SharedAppState,
 ) -> Result<tauri::WebviewWindow, String> {
-    let frame = initial_summary_frame(&state.project_root, false);
+    let frame = initial_summary_frame(&state.project_root, false, work_area_for_app(app));
     let window = WebviewWindowBuilder::new(
         app,
         SUMMARY_WINDOW_LABEL,
@@ -306,7 +307,7 @@ pub fn summary_set_expanded(
         width: size.width,
         height: size.height,
     };
-    let frame = transition_summary_frame(current, expanded, primary_work_area());
+    let frame = transition_summary_frame(current, expanded, work_area_for_window(&window));
     window
         .set_size(Size::Logical(LogicalSize::new(frame.width, frame.height)))
         .map_err(|error| error.to_string())?;

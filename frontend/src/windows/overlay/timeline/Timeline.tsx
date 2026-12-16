@@ -51,6 +51,7 @@ interface TimelineProps {
   settings: UserSettings;
   immersive: boolean;
   browserFallback: boolean;
+  fontScale?: number;
   immersiveTextShadow?: string;
 }
 
@@ -336,6 +337,7 @@ function SubtitleLane({
   entry,
   role,
   settings,
+  fontScale,
   immersive,
   followLive,
   maximumLines,
@@ -347,6 +349,7 @@ function SubtitleLane({
   entry: TimelineEntry;
   role: SubtitleRole;
   settings: UserSettings;
+  fontScale: number;
   immersive: boolean;
   followLive: boolean;
   maximumLines: number;
@@ -357,9 +360,10 @@ function SubtitleLane({
 }) {
   const source = role === "source";
   const text = roleText(entry, role);
-  const lineHeightPx =
+  const fontSize =
     (source ? settings.source_font_size : settings.target_font_size) *
-    settings.line_height_multiplier;
+    fontScale;
+  const lineHeightPx = fontSize * settings.line_height_multiplier;
   const contentKey = `${entry.patchVersion}:${text}`;
   const compact = followLive && maximumLines > 0;
   const { viewportRef, innerRef, innerHeight, maximumHeight } = useLaneHeight(
@@ -386,16 +390,14 @@ function SubtitleLane({
   const line = (
     <p
       ref={innerRef}
-      className={`overlay-subtitle-line overlay-subtitle-line--${role}`}
+      className={`overlay-subtitle-line overlay-subtitle-line--${role} monitor-subtitle-row monitor-subtitle-row--${role}`}
       data-lane-role={role}
       style={{
         ...emphasisStyle(role, settings.subtitle_emphasis),
         color: source
           ? settings.mic_subtitle_color
           : settings.subtitle_color,
-        fontSize: `${
-          source ? settings.source_font_size : settings.target_font_size
-        }px`,
+        fontSize: `${fontSize}px`,
         lineHeight: settings.line_height_multiplier,
         textAlign: settings.subtitle_alignment,
         textShadow: immersive
@@ -437,6 +439,7 @@ function SubtitleLane({
 function TimelineEntryCardComponent({
   entry,
   settings,
+  fontScale,
   immersive,
   showDivider,
   followLive,
@@ -447,6 +450,7 @@ function TimelineEntryCardComponent({
 }: {
   entry: TimelineEntry;
   settings: UserSettings;
+  fontScale: number;
   immersive: boolean;
   showDivider: boolean;
   followLive: boolean;
@@ -474,6 +478,7 @@ function TimelineEntryCardComponent({
     settings.bilingual_layout_order,
     settings.line_height_multiplier,
     settings.subtitle_alignment,
+    fontScale,
     followLive ? "live" : "history",
     Math.round(availableLaneHeight),
   ].join(":");
@@ -491,8 +496,8 @@ function TimelineEntryCardComponent({
     entry.source.trim().length > 0,
     entry.target.trim().length > 0,
     availableLaneHeight,
-    settings.source_font_size,
-    settings.target_font_size,
+    settings.source_font_size * fontScale,
+    settings.target_font_size * fontScale,
     settings.line_height_multiplier,
     measuredLanes,
   );
@@ -586,6 +591,7 @@ function TimelineEntryCardComponent({
           entry={entry}
           role={role}
           settings={settings}
+          fontScale={fontScale}
           immersive={immersive}
           followLive={followLive}
           maximumLines={budget[role]}
@@ -616,6 +622,7 @@ export function Timeline({
   settings,
   immersive,
   browserFallback,
+  fontScale = 1,
   immersiveTextShadow,
 }: TimelineProps) {
   const { t } = useLocale();
@@ -732,6 +739,7 @@ export function Timeline({
               key={entry.key}
               entry={entry}
               settings={settings}
+              fontScale={fontScale}
               immersive={immersive}
               showDivider={
                 settings.show_subtitle_dividers === true &&

@@ -14,9 +14,10 @@ use crate::windows::overlay::{
     persist_hud_geometry, OverlayDisplayMode, OverlayMode, OverlaySnapshot, OverlayState,
     PRIMARY_OVERLAY_LABEL,
 };
+use crate::windows::pointer_interaction::interaction_modifier_pressed;
 use crate::windows::resize::ResizeEdge;
 use crate::windows::summary::SummaryWindowState;
-use crate::windows::work_area::primary_work_area;
+use crate::windows::work_area::work_area_for_app;
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -29,6 +30,10 @@ use std::time::{Duration, Instant};
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, State};
 use tauri_plugin_opener::OpenerExt;
 
+const POINTER_UNLOCK_POLL_MS: u64 = 16;
+const RESIZE_MOVE_GUARD_MS: u64 = 250;
+const RESIZE_COMMIT_MOVE_GUARD_MS: u64 = 80;
+
 pub struct SharedAppState {
     pub project_root: PathBuf,
     pub sidecar: Arc<PythonSidecarManager>,
@@ -36,6 +41,7 @@ pub struct SharedAppState {
     pub pointer: Arc<Mutex<PointerPassThroughState>>,
     pub summary: Arc<Mutex<SummaryWindowState>>,
     pub geometry_revision: Arc<AtomicU64>,
+    pub geometry_move_guard_until: Arc<Mutex<Option<Instant>>>,
     pub quitting: Arc<AtomicBool>,
 }
 
@@ -438,7 +444,7 @@ pub(crate) fn apply_native_presentation(
     persist: bool,
 ) {
     apply_presentation_frame(app, snapshot);
-    let ignore_cursor_events = snapshot.immersive || (snapshot.locked && snapshot.click_through);
+    let ignore_cursor_events = should_ignore_cursor_events(snapshot);
     let should_apply = state.pointer.lock().apply_if_changed(ignore_cursor_events);
     if should_apply {
         if let Some(window) = app.get_webview_window(PRIMARY_OVERLAY_LABEL) {
@@ -454,6 +460,181 @@ pub(crate) fn apply_native_presentation(
         "overlay-presentation-changed",
         snapshot.clone(),
     );
+}
+
+fn should_ignore_cursor_events(snapshot: &OverlaySnapshot) -> bool {
+    snapshot.effective_click_through() && !snapshot.hover_unlocked
+}
+
+fn should_temporarily_unlock(
+    snapshot: &OverlaySnapshot,
+    visible: bool,
+    modifier_pressed: bool,
+    cursor_inside: bool,
+) -> bool {
+    visible
+        && modifier_pressed
+        && snapshot.effective_click_through()
+        && (cursor_inside || snapshot.hover_unlocked)
+}
+
+fn point_in_rect(
+    cursor_x: f64,
+    cursor_y: f64,
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    cursor_x >= left && cursor_y >= top && cursor_x < left + width && cursor_y < top + height
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cursor_inside_overlay(window: &tauri::WebviewWindow) -> bool {
+    let Ok(cursor) = window.cursor_position() else {
+        return false;
+    };
+    let Ok(position) = window.outer_position() else {
+        return false;
+    };
+    let Ok(size) = window.outer_size() else {
+        return false;
+    };
+    point_in_rect(
+        cursor.x,
+        cursor.y,
+        f64::from(position.x),
+        f64::from(position.y),
+        f64::from(size.width),
+        f64::from(size.height),
+    )
+}
+
+#[derive(Clone, Copy, Default)]
+struct PointerInteractionSample {
+    visible: bool,
+    modifier_pressed: bool,
+    cursor_inside: bool,
+}
+
+#[cfg(target_os = "macos")]
+fn sample_pointer_interaction(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+) -> PointerInteractionSample {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let window = window.clone();
+    if app
+        .run_on_main_thread(move || {
+            let visible = window.is_visible().unwrap_or(false);
+            let modifier_pressed = interaction_modifier_pressed();
+            let cursor_inside = visible
+                && modifier_pressed
+                && crate::windows::pointer_interaction::cursor_inside_overlay_window(&window);
+            let _ = sender.send(PointerInteractionSample {
+                visible,
+                modifier_pressed,
+                cursor_inside,
+            });
+        })
+        .is_err()
+    {
+        return PointerInteractionSample::default();
+    }
+    receiver
+        .recv_timeout(Duration::from_millis(100))
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sample_pointer_interaction(
+    _app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+) -> PointerInteractionSample {
+    let visible = window.is_visible().unwrap_or(false);
+    let modifier_pressed = interaction_modifier_pressed();
+    let cursor_inside = visible && modifier_pressed && cursor_inside_overlay(window);
+    PointerInteractionSample {
+        visible,
+        modifier_pressed,
+        cursor_inside,
+    }
+}
+
+fn set_temporary_pointer_unlock(app: &tauri::AppHandle, state: &SharedAppState, unlocked: bool) {
+    let snapshot = {
+        let mut guard = state.overlay.lock();
+        if guard.snapshot().hover_unlocked == unlocked {
+            return;
+        }
+        guard.set_hover_unlocked(unlocked)
+    };
+    let ignore_cursor_events = should_ignore_cursor_events(&snapshot);
+    let should_apply = state.pointer.lock().apply_if_changed(ignore_cursor_events);
+    if should_apply {
+        if let Some(window) = app.get_webview_window(PRIMARY_OVERLAY_LABEL) {
+            let _ = apply_ignore_cursor_events(&window, ignore_cursor_events);
+        }
+    }
+    let _ = app.emit_to(
+        PRIMARY_OVERLAY_LABEL,
+        "overlay-presentation-changed",
+        snapshot,
+    );
+}
+
+fn poll_temporary_pointer_unlock(app: &tauri::AppHandle) {
+    let Some(state) = app.try_state::<SharedAppState>() else {
+        return;
+    };
+    if state.quitting.load(Ordering::SeqCst) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(PRIMARY_OVERLAY_LABEL) else {
+        return;
+    };
+    let snapshot = state.overlay.lock().snapshot();
+    if !snapshot.effective_click_through() {
+        if snapshot.hover_unlocked {
+            set_temporary_pointer_unlock(app, &state, false);
+        }
+        return;
+    }
+    let sample = sample_pointer_interaction(app, &window);
+    let should_unlock = should_temporarily_unlock(
+        &snapshot,
+        sample.visible,
+        sample.modifier_pressed,
+        sample.cursor_inside,
+    );
+    if should_unlock != snapshot.hover_unlocked {
+        set_temporary_pointer_unlock(app, &state, should_unlock);
+    }
+}
+
+pub(crate) fn spawn_overlay_pointer_unlock_monitor(app: tauri::AppHandle) {
+    let spawn_result = thread::Builder::new()
+        .name("overlay-pointer-unlock".to_string())
+        .spawn(move || {
+            while !app
+                .try_state::<SharedAppState>()
+                .is_some_and(|state| state.quitting.load(Ordering::SeqCst))
+            {
+                poll_temporary_pointer_unlock(&app);
+                thread::sleep(Duration::from_millis(POINTER_UNLOCK_POLL_MS));
+            }
+        });
+    if let Err(error) = spawn_result {
+        tracing::warn!("failed to start overlay pointer unlock monitor: {error}");
+    }
+}
+
+fn guard_programmatic_resize_move(state: &SharedAppState, duration: Duration) {
+    *state.geometry_move_guard_until.lock() = Some(Instant::now() + duration);
+}
+
+fn clear_programmatic_resize_move_guard(state: &SharedAppState) {
+    *state.geometry_move_guard_until.lock() = None;
 }
 
 pub(crate) fn settings_url(endpoint: &SidecarEndpoint) -> String {
@@ -578,7 +759,7 @@ pub fn overlay_set_mode(
     state: State<'_, SharedAppState>,
     mode: OverlayMode,
 ) -> Result<OverlaySnapshot, String> {
-    let work_area = primary_work_area();
+    let work_area = work_area_for_app(&app);
     let snapshot = state.overlay.lock().set_mode(mode, work_area);
     apply_native_presentation(&app, &state, &snapshot, true);
     Ok(snapshot)
@@ -608,7 +789,7 @@ pub fn overlay_sync_presentation(
     let snapshot = {
         let mut guard = state.overlay.lock();
         if let Some(mode) = display_mode {
-            let work_area = primary_work_area();
+            let work_area = work_area_for_app(&app);
             guard.resize_for_only_mode(OverlayDisplayMode::from_str_mode(&mode), work_area);
         }
         guard.set_presentation(immersive, locked, click_through)
@@ -619,6 +800,9 @@ pub fn overlay_sync_presentation(
 
 #[tauri::command]
 pub fn overlay_start_drag(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(state) = app.try_state::<SharedAppState>() {
+        clear_programmatic_resize_move_guard(&state);
+    }
     let Some(window) = app.get_webview_window(PRIMARY_OVERLAY_LABEL) else {
         return Err("overlay_window_missing".to_string());
     };
@@ -635,7 +819,11 @@ pub fn overlay_resize(
 ) -> Result<OverlaySnapshot, String> {
     let parsed_edge =
         ResizeEdge::from_str_edge(&edge).ok_or_else(|| format!("invalid resize edge: {edge}"))?;
-    let work_area = primary_work_area();
+    if !dx.is_finite() || !dy.is_finite() {
+        return Err("overlay_invalid_resize_delta".to_string());
+    }
+    let work_area = work_area_for_app(&app);
+    guard_programmatic_resize_move(&state, Duration::from_millis(RESIZE_MOVE_GUARD_MS));
     let snapshot = state
         .overlay
         .lock()
@@ -649,6 +837,7 @@ pub fn overlay_commit_geometry(
     app: tauri::AppHandle,
     state: State<'_, SharedAppState>,
 ) -> Result<OverlaySnapshot, String> {
+    guard_programmatic_resize_move(&state, Duration::from_millis(RESIZE_COMMIT_MOVE_GUARD_MS));
     let snapshot = state.overlay.lock().snapshot();
     apply_presentation_frame(&app, &snapshot);
     persist_snapshot_best_effort(&state.project_root, &snapshot);
@@ -664,7 +853,7 @@ pub fn overlay_set_geometry(
     width: f64,
     height: f64,
 ) -> Result<OverlaySnapshot, String> {
-    let work_area = primary_work_area();
+    let work_area = work_area_for_app(&app);
     let snapshot = state
         .overlay
         .lock()
@@ -691,6 +880,8 @@ pub fn overlay_list_system_fonts() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn visibility_ipc_targets_the_primary_window_and_fails_closed() {
         let source = include_str!("controls.rs");
@@ -703,5 +894,44 @@ mod tests {
         assert!(implementation.contains("is_visible().unwrap_or(false)"));
         assert!(include_str!("../lib.rs").contains("overlay_get_visibility"));
         assert_eq!(crate::windows::overlay::MAX_OVERLAY_WINDOWS, 1);
+    }
+
+    #[test]
+    fn pointer_override_only_unlocks_click_through_modes_while_modifier_is_held() {
+        let mut snapshot = OverlayState::default().snapshot();
+        assert!(!should_ignore_cursor_events(&snapshot));
+        assert!(!should_temporarily_unlock(&snapshot, true, true, true));
+
+        snapshot.immersive = true;
+        snapshot.hover_unlocked = false;
+        assert!(should_ignore_cursor_events(&snapshot));
+        assert!(should_temporarily_unlock(&snapshot, true, true, true));
+        assert!(!should_temporarily_unlock(&snapshot, true, true, false));
+        assert!(!should_temporarily_unlock(&snapshot, true, false, true));
+        assert!(!should_temporarily_unlock(&snapshot, false, true, true));
+
+        snapshot.hover_unlocked = true;
+        assert!(!should_ignore_cursor_events(&snapshot));
+        assert!(should_temporarily_unlock(&snapshot, true, true, false));
+        assert!(!should_temporarily_unlock(&snapshot, true, false, false));
+
+        snapshot.immersive = false;
+        snapshot.locked = true;
+        snapshot.click_through = true;
+        snapshot.hover_unlocked = false;
+        assert!(should_ignore_cursor_events(&snapshot));
+        assert!(should_temporarily_unlock(&snapshot, true, true, true));
+
+        snapshot.click_through = false;
+        assert!(!should_ignore_cursor_events(&snapshot));
+        assert!(!should_temporarily_unlock(&snapshot, true, true, true));
+    }
+
+    #[test]
+    fn pointer_hit_box_uses_half_open_window_bounds() {
+        assert!(point_in_rect(10.0, 20.0, 10.0, 20.0, 100.0, 50.0));
+        assert!(point_in_rect(109.9, 69.9, 10.0, 20.0, 100.0, 50.0));
+        assert!(!point_in_rect(110.0, 40.0, 10.0, 20.0, 100.0, 50.0));
+        assert!(!point_in_rect(50.0, 70.0, 10.0, 20.0, 100.0, 50.0));
     }
 }

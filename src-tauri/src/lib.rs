@@ -10,7 +10,7 @@ use sidecar::PythonSidecarManager;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuBuilder, MenuEvent, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
 use windows::controls::{self, persist_snapshot_best_effort, OverlayControlServer, SharedAppState};
@@ -152,6 +152,7 @@ pub fn run() {
     let space_coordinator = Arc::new(SpaceFollowCoordinator::new());
     let space_coordinator_for_events = Arc::clone(&space_coordinator);
     let geometry_revision = Arc::new(AtomicU64::new(0));
+    let geometry_move_guard_until: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
 
     let shared_state = SharedAppState {
         project_root: project_root.clone(),
@@ -160,6 +161,7 @@ pub fn run() {
         pointer: Arc::clone(&pointer),
         summary: Arc::clone(&summary),
         geometry_revision: Arc::clone(&geometry_revision),
+        geometry_move_guard_until: Arc::clone(&geometry_move_guard_until),
         quitting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
 
@@ -227,7 +229,7 @@ pub fn run() {
 
             if let Some(overlay_window) = app.get_webview_window(PRIMARY_OVERLAY_LABEL) {
                 let state = app.state::<SharedAppState>();
-                let work_area = windows::work_area::primary_work_area();
+                let work_area = windows::work_area::work_area_for_window(&overlay_window);
                 let settings_path = state.project_root.join("config").join("user_settings.json");
                 let loaded = OverlayState::from_settings_file(&settings_path, work_area);
                 let snapshot = {
@@ -245,8 +247,10 @@ pub fn run() {
                 );
                 windows::controls::apply_presentation_frame(app.handle(), &snapshot);
                 controls::apply_native_presentation(app.handle(), &state, &snapshot, false);
+                controls::spawn_overlay_pointer_unlock_monitor(app.handle().clone());
 
                 let overlay_for_events = Arc::clone(&state.overlay);
+                let move_guard_for_events = Arc::clone(&state.geometry_move_guard_until);
                 let project_root_for_events = state.project_root.clone();
                 let revision_for_events = Arc::clone(&state.geometry_revision);
                 let scale_factor = overlay_window.scale_factor().unwrap_or(1.0);
@@ -254,6 +258,13 @@ pub fn run() {
                     let WindowEvent::Moved(position) = event else {
                         return;
                     };
+                    let programmatic_resize_move = move_guard_for_events
+                        .lock()
+                        .as_ref()
+                        .is_some_and(|until| Instant::now() < *until);
+                    if programmatic_resize_move {
+                        return;
+                    }
                     let logical = position.to_logical::<f64>(scale_factor);
                     overlay_for_events
                         .lock()

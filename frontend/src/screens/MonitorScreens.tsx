@@ -1,24 +1,39 @@
-import { useLocale, type Message } from "../i18n/Locale";
-import { Select } from "../components/settings/Controls";
 import {
+  AlertTriangle,
   ArrowRight,
   BookmarkPlus,
   Captions,
   ChevronDown,
   Languages,
+  LoaderCircle,
   Maximize,
   Minimize,
   Palette,
   Radio,
+  RefreshCw,
   Settings2,
+  WifiOff,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BrandMark, WorkspacePreferences, useWorkspaceAppearance } from "../components/WorkspaceChrome";
+import type { ReactNode } from "react";
 import { QuickTermBar } from "../components/glossary/QuickTermBar";
-import { SummaryWidget } from "../components/summary/SummaryWidget";
+import { Select } from "../components/settings/Controls";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
+import { SummaryWidget } from "../components/summary/SummaryWidget";
+import {
+  BrandMark,
+  WorkspacePreferences,
+  useWorkspaceAppearance,
+} from "../components/WorkspaceChrome";
+import { useLocale, type Message, type Translate } from "../i18n/Locale";
 import { sanitizeTargetForLang } from "../lib/subtitles/languagePurity";
+import {
+  applySubtitleEvent,
+  applySubtitlePatch,
+  createSubtitlePipelineState,
+  type SubtitlePipelineState,
+} from "../lib/subtitles/subtitlePipeline";
 import { getConfig, getHealth, switchSession } from "../shared/apiClient";
 import type {
   ConfigResponse,
@@ -26,11 +41,11 @@ import type {
   HealthResponse,
   LanguageCode,
   SubtitleDisplayMode,
-  SubtitleEmphasis,
   SummarySnapshot,
   UserSettings,
 } from "../shared/types";
 import { ChannelSocket, type SocketPhase } from "../shared/wsClient";
+import { Timeline } from "../windows/overlay/timeline/Timeline";
 
 type Channel = "main" | "en" | "zh";
 
@@ -43,6 +58,9 @@ interface ChannelState {
   reason: string;
   source: string;
   target: string;
+  sourceLang: string;
+  targetLang: string;
+  direction: string;
   final: boolean;
   sentId: number | null;
   sourceHash: string;
@@ -60,6 +78,9 @@ const INITIAL_CHANNEL: ChannelState = {
   reason: "",
   source: "",
   target: "",
+  sourceLang: "",
+  targetLang: "",
+  direction: "",
   final: false,
   sentId: null,
   sourceHash: "",
@@ -82,6 +103,83 @@ const TARGET_LANGUAGES: Array<{
   { value: "it", label: "意大利语" },
 ];
 
+const MONITOR_BACKDROPS = [
+  { id: "graphite", label: "石墨灰" },
+  { id: "black", label: "纯黑" },
+  { id: "slate", label: "深灰蓝" },
+] as const satisfies ReadonlyArray<{ id: string; label: Message }>;
+
+type MonitorBackdrop = (typeof MONITOR_BACKDROPS)[number]["id"];
+
+const CAPTION_MODES = [
+  { value: "original", label: "原文" },
+  { value: "translation", label: "译文" },
+  { value: "bilingual", label: "双语" },
+] as const satisfies ReadonlyArray<{ value: SubtitleDisplayMode; label: Message }>;
+
+const CAPTION_SCALES = [
+  { value: 0.8, label: "较小" },
+  { value: 1, label: "跟随设置" },
+  { value: 1.5, label: "较大" },
+  { value: 2, label: "特大" },
+  { value: 2.5, label: "超大" },
+] as const satisfies ReadonlyArray<{ value: number; label: Message }>;
+
+function defaultCaptionScale(): number {
+  try {
+    const stored = Number(localStorage.getItem("harry.monitor.captionScale"));
+    if (CAPTION_SCALES.some(({ value }) => value === stored)) return stored;
+  } catch {
+    // Storage may be disabled in private or embedded contexts.
+  }
+  if (typeof window === "undefined") return 1;
+  if (window.innerWidth >= 1600) return 2.5;
+  if (window.innerWidth >= 1100) return 2;
+  if (window.innerWidth >= 700) return 1.5;
+  return 1;
+}
+
+function storedCaptionMode(): SubtitleDisplayMode | null {
+  try {
+    const stored = localStorage.getItem("harry.monitor.captionMode");
+    return CAPTION_MODES.some(({ value }) => value === stored)
+      ? (stored as SubtitleDisplayMode)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function storedBackdrop(): MonitorBackdrop {
+  try {
+    const stored = localStorage.getItem("harry.monitor.backdrop");
+    return MONITOR_BACKDROPS.some(({ id }) => id === stored)
+      ? (stored as MonitorBackdrop)
+      : "graphite";
+  } catch {
+    return "graphite";
+  }
+}
+
+function languageName(code: string, t: Translate): string {
+  const normalized = code.toLowerCase().split(/[-_]/, 1)[0];
+  if (normalized === "auto") return t("自动识别");
+  if (normalized === "en") return t("英语");
+  if (normalized === "zh") return t("中文");
+  if (normalized === "ja") return t("日语");
+  if (normalized === "ko") return t("韩语");
+  if (normalized === "fr") return t("法语");
+  if (normalized === "es") return t("西班牙语");
+  if (normalized === "de") return t("德语");
+  if (normalized === "it") return t("意大利语");
+  return code || t("自动识别");
+}
+
+function directionLabel(state: ChannelState, t: Translate): string {
+  if (!state.sourceLang || !state.targetLang) return "";
+  return `${languageName(state.sourceLang, t)} → ${languageName(state.targetLang, t)}`;
+}
+
 function useChannel(
   channel: Channel,
   needsSetup: boolean,
@@ -89,8 +187,12 @@ function useChannel(
   enabled = true,
   onSummaryUpdate?: (snapshot: SummarySnapshot) => void,
   onConfigUpdate?: (settings: UserSettings) => void,
-): ChannelState {
+): ChannelState & { pipeline: SubtitlePipelineState } {
   const [state, setState] = useState<ChannelState>(INITIAL_CHANNEL);
+  const [pipeline, setPipeline] = useState<SubtitlePipelineState>(
+    createSubtitlePipelineState,
+  );
+  const pipelineRef = useRef(pipeline);
   const targetLangRef = useRef(targetLang);
   targetLangRef.current = targetLang;
   const summaryUpdateRef = useRef(onSummaryUpdate);
@@ -100,12 +202,12 @@ function useChannel(
 
   useEffect(() => {
     setState(INITIAL_CHANNEL);
+    const freshPipeline = createSubtitlePipelineState();
+    pipelineRef.current = freshPipeline;
+    setPipeline(freshPipeline);
     if (!enabled) return;
     if (needsSetup) {
-      setState({
-        ...INITIAL_CHANNEL,
-        reason: "needs_setup",
-      });
+      setState({ ...INITIAL_CHANNEL, reason: "needs_setup" });
       return;
     }
     const socket = new ChannelSocket(channel, {
@@ -128,6 +230,29 @@ function useChannel(
           return;
         }
         if (event.type === "transcript.patch") {
+          const patchedSource =
+            typeof event.patched_source === "string" ? event.patched_source : "";
+          const rawPatchedTarget =
+            typeof event.patched_target === "string" ? event.patched_target : "";
+          const patchTargetLang = String(
+            event.target_lang || targetLangRef.current,
+          );
+          const patchedTarget = sanitizeTargetForLang(
+            rawPatchedTarget,
+            patchedSource,
+            patchTargetLang,
+          );
+          if (patchedSource && patchedTarget) {
+            const result = applySubtitlePatch(pipelineRef.current, {
+              ...event,
+              patched_source: patchedSource,
+              patched_target: patchedTarget,
+            });
+            if (result.applied) {
+              pipelineRef.current = result.state;
+              setPipeline(result.state);
+            }
+          }
           setState((current) => {
             const patchSentId = event.sent_id;
             const hasPatchPayload =
@@ -144,16 +269,10 @@ function useChannel(
             ) {
               return current;
             }
-            const source = event.patched_source as string;
-            const rawTarget = event.patched_target as string;
             return {
               ...current,
-              source,
-              target: sanitizeTargetForLang(
-                rawTarget,
-                source,
-                targetLangRef.current,
-              ),
+              source: patchedSource,
+              target: patchedTarget,
               sourceHash: event.new_source_hash as string,
               patchVersion: current.patchVersion + 1,
             };
@@ -166,10 +285,16 @@ function useChannel(
             pinned: [],
             archived: [],
           });
+          const resetPipeline = createSubtitlePipelineState();
+          pipelineRef.current = resetPipeline;
+          setPipeline(resetPipeline);
           setState((current) => ({
             ...current,
             source: "",
             target: "",
+            sourceLang: "",
+            targetLang: "",
+            direction: "",
             final: false,
             sentId: null,
             sourceHash: "",
@@ -179,27 +304,90 @@ function useChannel(
           return;
         }
         if (event.type === "engine_state") {
+          const reason = event.reason || "";
+          const clearStaleSubtitles =
+            reason === "realtime_disabled" || reason === "overlay_hidden";
+          if (clearStaleSubtitles) {
+            const resetPipeline = createSubtitlePipelineState();
+            pipelineRef.current = resetPipeline;
+            setPipeline(resetPipeline);
+          }
           setState((current) => ({
             ...current,
             engineState: event.state || "idle",
             healthStatus: event.health_status || event.state || "idle",
             backoffSeconds: Number(event.backoff_seconds || 0),
             reconnectAttempt: Number(event.reconnect_attempt || 0),
-            reason: event.reason || "",
+            reason,
+            ...(clearStaleSubtitles
+              ? {
+                  source: "",
+                  target: "",
+                  sourceLang: "",
+                  targetLang: "",
+                  direction: "",
+                  final: false,
+                  sentId: null,
+                  sourceHash: "",
+                  paraId: "",
+                  patchVersion: 0,
+                }
+              : {}),
           }));
           return;
         }
-        if (event.type === "subtitle" || event.type === "subtitle.final") {
+        if (
+          event.type === "subtitle" ||
+          event.type === "subtitle.final" ||
+          event.type === "subtitle.snapshot"
+        ) {
+          const incomingSource = event.source_text ?? event.source;
+          const incomingTarget = event.target_text ?? event.target;
+          const subtitleTargetLang = String(
+            event.target_lang || targetLangRef.current,
+          );
+          const sourceForPipeline = String(
+            incomingSource ?? pipelineRef.current.draft?.source ?? "",
+          );
+          const pipelineEvent: EngineEvent = {
+            ...event,
+            ...(event.type === "subtitle.snapshot"
+              ? { type: "subtitle.final", is_final: true }
+              : {}),
+          };
+          if (incomingSource !== undefined) {
+            pipelineEvent.source_text = String(incomingSource);
+          }
+          if (incomingTarget !== undefined) {
+            pipelineEvent.target_text = sanitizeTargetForLang(
+              String(incomingTarget),
+              sourceForPipeline,
+              subtitleTargetLang,
+            );
+          }
+          const nextPipeline = applySubtitleEvent(
+            pipelineRef.current,
+            pipelineEvent,
+          );
+          if (nextPipeline !== pipelineRef.current) {
+            pipelineRef.current = nextPipeline;
+            setPipeline(nextPipeline);
+          }
           setState((current) => {
-            const nextSource = event.source_text ?? event.source ?? current.source;
-            const hasIncomingTarget =
-              event.target_text !== undefined || event.target !== undefined;
-            const rawTarget = String(event.target_text ?? event.target ?? "");
+            const nextSource = String(incomingSource ?? current.source);
+            const hasIncomingTarget = incomingTarget !== undefined;
+            const rawTarget = String(incomingTarget ?? "");
             const nextTarget = hasIncomingTarget
-              ? sanitizeTargetForLang(rawTarget, nextSource, targetLangRef.current)
+              ? sanitizeTargetForLang(
+                  rawTarget,
+                  nextSource,
+                  subtitleTargetLang,
+                )
               : current.target;
             const final = Boolean(
-              event.is_final || event.type === "subtitle.final",
+              event.is_final ||
+                event.type === "subtitle.final" ||
+                event.type === "subtitle.snapshot",
             );
             const idValue = final
               ? event.merged_with_prev_id ?? event.sent_id
@@ -208,6 +396,11 @@ function useChannel(
               ...current,
               source: nextSource,
               target: nextTarget,
+              sourceLang:
+                event.source_lang ?? event.source_language ?? current.sourceLang,
+              targetLang:
+                event.target_lang ?? event.target_language ?? current.targetLang,
+              direction: event.direction ?? current.direction,
               final,
               sentId:
                 idValue === undefined || !Number.isFinite(Number(idValue))
@@ -225,117 +418,7 @@ function useChannel(
     return () => socket.close();
   }, [channel, enabled, needsSetup]);
 
-  return state;
-}
-
-function emphasisWeight(
-  role: "source" | "target",
-  emphasis: SubtitleEmphasis,
-): { fontWeight: number; opacity: number } {
-  if (emphasis === "balanced") return { fontWeight: 500, opacity: 0.9 };
-  const primary =
-    (emphasis === "translation_primary" && role === "target") ||
-    (emphasis === "source_primary" && role === "source");
-  return primary
-    ? { fontWeight: 600, opacity: 1 }
-    : { fontWeight: 400, opacity: 0.72 };
-}
-
-function backgroundOpacity(opacity: number): string {
-  return `rgba(0, 0, 0, ${Math.max(0.08, Math.min(1, opacity / 100))})`;
-}
-
-const MONITOR_BACKDROPS = [
-  { id: "graphite", label: "石墨灰" },
-  { id: "black", label: "纯黑" },
-  { id: "slate", label: "深灰蓝" },
-] as const;
-
-type MonitorBackdrop = (typeof MONITOR_BACKDROPS)[number]["id"];
-
-const CAPTION_MODES = [
-  { value: "original", label: "原文" },
-  { value: "translation", label: "译文" },
-  { value: "bilingual", label: "双语" },
-] as const satisfies ReadonlyArray<{ value: SubtitleDisplayMode; label: Message }>;
-
-const CAPTION_SCALES = [
-  { value: 0.8, label: "较小" },
-  { value: 1, label: "跟随设置" },
-  { value: 1.25, label: "较大" },
-] as const satisfies ReadonlyArray<{ value: number; label: Message }>;
-
-function SubtitleRows({
-  settings,
-  state,
-  scale,
-}: {
-  settings: UserSettings;
-  state: ChannelState;
-  scale: number;
-}) {
-  const { t } = useLocale();
-  const showSource = settings.subtitle_display_mode !== "translation";
-  const showTarget = settings.subtitle_display_mode !== "original";
-  const sourceEmphasis = emphasisWeight("source", settings.subtitle_emphasis);
-  const targetEmphasis = emphasisWeight("target", settings.subtitle_emphasis);
-  const candidateRows = [
-    showSource
-      ? {
-          role: "source" as const,
-          content: state.source,
-          style: {
-            ...sourceEmphasis,
-            color: settings.mic_subtitle_color,
-            fontSize: `${settings.source_font_size * scale}px`,
-          },
-        }
-      : null,
-    showTarget
-      ? {
-          role: "target" as const,
-          content: state.target,
-          style: {
-            ...targetEmphasis,
-            color: settings.subtitle_color,
-            fontSize: `${settings.target_font_size * scale}px`,
-          },
-        }
-      : null,
-  ];
-  const rows = candidateRows.filter(
-    (row): row is NonNullable<typeof row> =>
-      row !== null && row.content.trim().length > 0,
-  );
-  if (settings.bilingual_layout_order === "target_top") rows.reverse();
-
-  return (
-    <div
-      className="monitor-focus__subtitle"
-      style={{
-        background: backgroundOpacity(settings.background_opacity),
-        lineHeight: settings.line_height_multiplier,
-        textAlign: settings.subtitle_alignment,
-      }}
-    >
-      {rows.length === 0 ? <p className="monitor-caption-empty">{t("等待字幕")}</p> : null}
-      {rows.map((row) => (
-        <div
-          key={row.role}
-          className={`monitor-subtitle-row monitor-subtitle-row--${row.role}${
-            state.final ? " is-final" : ""
-          }`}
-          data-window-id={state.windowId}
-          data-sent-id={state.sentId ?? undefined}
-          data-source-hash={state.sourceHash || undefined}
-          data-para-id={state.paraId || undefined}
-          style={row.style}
-        >
-          {row.content}
-        </div>
-      ))}
-    </div>
-  );
+  return { ...state, pipeline };
 }
 
 function Frame({
@@ -343,17 +426,21 @@ function Frame({
   quickOptionId,
   theme,
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
   quickOptionId: string;
   theme: ReturnType<typeof useWorkspaceAppearance>;
 }) {
   const { t } = useLocale();
   const [quickOpen, setQuickOpen] = useState(false);
-  const { appearance, workspaceHref } = theme;
+  const { appearance, theme: themeName, workspaceHref } = theme;
 
   return (
-    <main className="monitor-shell workspace-theme" data-appearance={appearance} data-theme={theme.theme}>
-      <header className="monitor-topbar">
+    <main
+      className="monitor-shell workspace-theme broadcast-shell"
+      data-appearance={appearance}
+      data-theme={themeName}
+    >
+      <header className="monitor-topbar broadcast-topbar">
         <a href={workspaceHref("/")} className="monitor-brand">
           <BrandMark />
           <strong>HARRY Translate</strong>
@@ -364,12 +451,16 @@ function Frame({
           aria-expanded={quickOpen}
           onClick={() => setQuickOpen((value) => !value)}
         >
-          <BookmarkPlus size={16} />{t("快捷词条")}</button>
+          <BookmarkPlus size={16} aria-hidden="true" />
+          {t("快捷词条")}
+        </button>
         <WorkspacePreferences />
         <a href={workspaceHref("/settings")} className="monitor-settings">
-          <Settings2 size={17} />{t("设置")}</a>
+          <Settings2 size={17} aria-hidden="true" />
+          {t("设置")}
+        </a>
       </header>
-      <div className="monitor-quick-drawer">
+      <div className="monitor-quick-drawer broadcast-quick-drawer">
         <QuickTermBar
           compact
           open={quickOpen}
@@ -382,19 +473,63 @@ function Frame({
   );
 }
 
+function BroadcastState({
+  tone = "neutral",
+  icon,
+  title,
+  description,
+  action,
+}: {
+  tone?: "neutral" | "attention" | "error";
+  icon: ReactNode;
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="broadcast-state" data-tone={tone}>
+      <span className="broadcast-state__icon" aria-hidden="true">
+        {icon}
+      </span>
+      <h2>{title}</h2>
+      <p>{description}</p>
+      {action ? <div className="broadcast-state__action">{action}</div> : null}
+    </div>
+  );
+}
+
 export function MonitorScreens() {
   const { t } = useLocale();
   const theme = useWorkspaceAppearance();
   const path = window.location.pathname;
   const captionFrame = useRef<HTMLElement>(null);
   const captionDialog = useRef<HTMLDialogElement>(null);
-  const [captionMode, setCaptionMode] = useState<SubtitleDisplayMode | null>(null);
-  const [captionScale, setCaptionScale] = useState<number>(1);
-  const [backdrop, setBackdrop] = useState<MonitorBackdrop>("graphite");
+  const [captionMode, setCaptionMode] = useState<SubtitleDisplayMode | null>(
+    storedCaptionMode,
+  );
+  const [captionScale, setCaptionScale] = useState<number>(
+    defaultCaptionScale,
+  );
+  const [backdrop, setBackdrop] = useState<MonitorBackdrop>(storedBackdrop);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [windowExpanded, setWindowExpanded] = useState(false);
   const [fullscreenBusy, setFullscreenBusy] = useState(false);
   const presentationExpanded = isFullscreen || windowExpanded;
+  const [loadError, setLoadError] = useState("");
+  const [reloadSequence, setReloadSequence] = useState(0);
+
+  useEffect(() => {
+    try {
+      if (captionMode) {
+        localStorage.setItem("harry.monitor.captionMode", captionMode);
+      } else {
+        localStorage.removeItem("harry.monitor.captionMode");
+      }
+      localStorage.setItem("harry.monitor.backdrop", backdrop);
+    } catch {
+      // Preferences still work for the current page when storage is unavailable.
+    }
+  }, [backdrop, captionMode]);
 
   useEffect(() => {
     const syncFullscreen = () => {
@@ -405,13 +540,18 @@ export function MonitorScreens() {
   }, []);
 
   useEffect(() => {
-    if (!windowExpanded) return;
+    if (!presentationExpanded) return;
     const exitOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !captionDialog.current?.open) setWindowExpanded(false);
+      if (event.key !== "Escape" || captionDialog.current?.open) return;
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      } else {
+        setWindowExpanded(false);
+      }
     };
     window.addEventListener("keydown", exitOnEscape);
     return () => window.removeEventListener("keydown", exitOnEscape);
-  }, [windowExpanded]);
+  }, [presentationExpanded]);
 
   async function toggleFullscreen() {
     const frame = captionFrame.current;
@@ -444,7 +584,45 @@ export function MonitorScreens() {
   const [switchError, setSwitchError] = useState("");
   const [summarySnapshot, setSummarySnapshot] =
     useState<SummarySnapshot | null>(null);
-  const needsSetup = health?.needs_setup ?? true;
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      let lastError: unknown;
+      for (const delay of [0, 300, 700, 1_500]) {
+        if (delay > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, delay));
+        }
+        if (cancelled) return;
+        try {
+          const [nextHealth, nextConfig] = await Promise.all([
+            getHealth(),
+            getConfig(),
+          ]);
+          if (cancelled) return;
+          setHealth(nextHealth);
+          setConfig(nextConfig);
+          setLoadError("");
+          return;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (!cancelled) {
+        setHealth(null);
+        setConfig(null);
+        console.warn("Browser monitor could not load configuration:", lastError);
+        setLoadError(t("无法连接到本地翻译服务，请确认应用正在运行后重试。"));
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadSequence, t]);
+
+  const loading = !config && !loadError;
+  const needsSetup = health?.needs_setup ?? config?.needs_setup ?? true;
   const settings = config?.user_settings || config?.settings || null;
   const selectedChannel: Channel =
     path === "/en" ? "en" : path === "/zh" ? "zh" : "main";
@@ -452,8 +630,10 @@ export function MonitorScreens() {
     path === "/en"
       ? "en"
       : path === "/zh"
-      ? "zh"
-      : settings?.target_lang || "zh";
+        ? "zh"
+        : settings?.target_lang || "zh";
+  const channelActive = Boolean(config) && !needsSetup;
+
   const handleConfigUpdate = useCallback((nextSettings: UserSettings) => {
     setConfig((current) =>
       current
@@ -468,19 +648,8 @@ export function MonitorScreens() {
       setSummarySnapshot({ enabled: false, pinned: [], archived: [] });
     }
   }, []);
-  const channelState = useChannel(selectedChannel, needsSetup, effectiveTarget, true, setSummarySnapshot, handleConfigUpdate);
 
-  useEffect(() => {
-    void Promise.all([getHealth(), getConfig()])
-      .then(([nextHealth, nextConfig]) => {
-        setHealth(nextHealth);
-        setConfig(nextConfig);
-      })
-      .catch(() => {
-        setHealth(null);
-        setConfig(null);
-      });
-  }, []);
+  const channelState = useChannel(selectedChannel, needsSetup, effectiveTarget, channelActive, setSummarySnapshot, handleConfigUpdate);
 
   const routeTitle = useMemo(() => {
     if (path === "/en") return t("中译英单窗大屏");
@@ -489,15 +658,22 @@ export function MonitorScreens() {
     return t("实时同传控制台");
   }, [path, t]);
 
+  const routeEyebrow = useMemo(() => {
+    if (path === "/en") return t("兼容大屏 · 中译英");
+    if (path === "/zh") return t("兼容大屏 · 英译中");
+    if (path === "/split") return t("兼容大屏 · 双语监看");
+    return t("浏览器大屏 · 实时同传");
+  }, [path, t]);
+
   const canSwitchTarget = path !== "/en" && path !== "/zh";
   const quickOptionId =
     effectiveTarget === "zh"
       ? "terms_trans:en->zh"
       : effectiveTarget === "fr"
-      ? "terms_trans:zh->fr"
-      : effectiveTarget === "ja"
-      ? "terms_trans:zh->ja"
-      : "terms_trans:zh->en";
+        ? "terms_trans:zh->fr"
+        : effectiveTarget === "ja"
+          ? "terms_trans:zh->ja"
+          : "terms_trans:zh->en";
 
   const changeTarget = async (targetLang: string) => {
     if (!settings || targetLang === effectiveTarget) return;
@@ -537,13 +713,50 @@ export function MonitorScreens() {
     );
   }, []);
 
-  const engineFailed = ["auth_error", "quota_error", "closed"].includes(channelState.engineState);
-  const reconnecting = channelState.engineState === "reconnecting" || channelState.healthStatus === "reconnecting(backoff)";
-  const hasSubtitles = Boolean(channelState.source.trim() || channelState.target.trim());
+  const displaySettings = useMemo(
+    () =>
+      settings
+        ? {
+            ...settings,
+            subtitle_display_mode:
+              captionMode ?? settings.subtitle_display_mode,
+          }
+        : null,
+    [captionMode, settings],
+  );
+
+  const entryCount =
+    channelState.pipeline.entries.length +
+    (channelState.pipeline.draft ? 1 : 0);
+  const directionText =
+    directionLabel(channelState, t) ||
+    `${languageName(settings?.source_lang || "auto", t)} → ${languageName(effectiveTarget, t)}`;
+  const engineFailed = ["auth_error", "quota_error", "closed"].includes(
+    channelState.engineState,
+  );
+  const reconnecting =
+    channelState.engineState === "reconnecting" ||
+    channelState.healthStatus === "reconnecting(backoff)";
+  const hasSubtitles =
+    entryCount > 0 ||
+    Boolean(channelState.source.trim() || channelState.target.trim());
+
   let sessionLabel = t("等待字幕");
   let sessionTone = "idle";
-  if (needsSetup) {
+  if (loading) {
+    sessionLabel = t("正在读取配置");
+    sessionTone = "attention";
+  } else if (loadError) {
+    sessionLabel = t("配置读取失败");
+    sessionTone = "error";
+  } else if (needsSetup) {
     sessionLabel = t("需要配置");
+    sessionTone = "attention";
+  } else if (
+    channelState.reason === "realtime_disabled" ||
+    channelState.reason === "overlay_hidden"
+  ) {
+    sessionLabel = t("实时翻译未开启");
     sessionTone = "attention";
   } else if (engineFailed) {
     sessionLabel = t("连接异常");
@@ -561,27 +774,163 @@ export function MonitorScreens() {
     sessionTone = "error";
   }
 
+  let stageContent: ReactNode;
+  if (loading) {
+    stageContent = (
+      <BroadcastState
+        icon={<LoaderCircle size={24} className="spin" />}
+        title={t("正在连接字幕服务")}
+        description={t("正在读取当前语言、字幕样式与实时通道配置。")}
+      />
+    );
+  } else if (loadError) {
+    stageContent = (
+      <BroadcastState
+        tone="error"
+        icon={<WifiOff size={24} />}
+        title={t("无法读取大屏配置")}
+        description={loadError}
+        action={
+          <button
+            type="button"
+            className="broadcast-state__button"
+            onClick={() => setReloadSequence((value) => value + 1)}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            {t("重新加载")}
+          </button>
+        }
+      />
+    );
+  } else if (needsSetup) {
+    stageContent = (
+      <BroadcastState
+        tone="attention"
+        icon={<Settings2 size={24} />}
+        title={t("先完成翻译服务配置")}
+        description={t("配置好翻译服务凭据后，大屏会自动连接并显示实时字幕。")}
+        action={
+          <a
+            href={theme.workspaceHref("/settings")}
+            className="broadcast-state__button"
+          >
+            {t("前往设置")}
+            <ArrowRight size={15} aria-hidden="true" />
+          </a>
+        }
+      />
+    );
+  } else if (displaySettings && entryCount > 0) {
+    stageContent = (
+      <Timeline
+        pipeline={channelState.pipeline}
+        settings={displaySettings}
+        immersive={false}
+        browserFallback
+        fontScale={captionScale}
+      />
+    );
+  } else if (
+    channelState.reason === "realtime_disabled" ||
+    channelState.reason === "overlay_hidden"
+  ) {
+    stageContent = (
+      <BroadcastState
+        tone="attention"
+        icon={<Radio size={24} />}
+        title={t("实时翻译当前未开启")}
+        description={t("在设置中打开实时翻译后，这里会自动开始显示字幕，无需刷新页面。")}
+        action={
+          <a
+            href={theme.workspaceHref("/settings")}
+            className="broadcast-state__button"
+          >
+            {t("前往设置")}
+            <ArrowRight size={15} aria-hidden="true" />
+          </a>
+        }
+      />
+    );
+  } else if (engineFailed) {
+    stageContent = (
+      <BroadcastState
+        tone="error"
+        icon={<AlertTriangle size={24} />}
+        title={t("字幕服务连接异常")}
+        description={t("页面会继续自动重试。可以前往设置检查模型、密钥与连接状态，详细原因保留在页面底部。")}
+        action={
+          <a
+            href={theme.workspaceHref("/settings")}
+            className="broadcast-state__button"
+          >
+            {t("检查设置")}
+            <ArrowRight size={15} aria-hidden="true" />
+          </a>
+        }
+      />
+    );
+  } else if (
+    channelState.phase === "connecting" ||
+    channelState.phase === "idle"
+  ) {
+    stageContent = (
+      <BroadcastState
+        icon={<LoaderCircle size={24} className="spin" />}
+        title={t("正在连接实时字幕")}
+        description={t("连接成功后会自动开始跟随当前同传会话。")}
+      />
+    );
+  } else if (channelState.phase === "closed") {
+    stageContent = (
+      <BroadcastState
+        icon={<LoaderCircle size={24} className="spin" />}
+        title={t("字幕通道已断开")}
+        description={t("页面正在自动重连，不需要刷新浏览器。")}
+      />
+    );
+  } else {
+    stageContent = (
+      <BroadcastState
+        icon={<Captions size={24} />}
+        title={t("已连接，等待第一句字幕")}
+        description={t("开始说话或播放音频后，译文与最近上下文会显示在这里。")}
+      />
+    );
+  }
+
   return (
     <Frame quickOptionId={quickOptionId} theme={theme}>
-      <section className="monitor-focus monitor-focus--single">
+      <section className="monitor-focus monitor-focus--single broadcast-focus">
         <section
           ref={captionFrame}
-          className="monitor-caption-frame"
+          className="monitor-caption-frame broadcast-frame"
           data-backdrop={backdrop}
           data-expanded={windowExpanded || undefined}
           aria-labelledby="monitor-route-title"
         >
-          <header className="monitor-caption-frame__header">
-            <div className="monitor-caption-frame__title">
-              <h1 id="monitor-route-title">{routeTitle}</h1>
-              <span className="monitor-session-state" data-tone={sessionTone} role="status">
-                {sessionLabel}
+          <header className="monitor-caption-frame__header broadcast-toolbar">
+            <div className="broadcast-toolbar__identity">
+              <span className="broadcast-toolbar__icon" aria-hidden="true">
+                <Captions size={19} />
               </span>
+              <div className="broadcast-toolbar__copy">
+                <span className="broadcast-toolbar__eyebrow">{routeEyebrow}</span>
+                <div className="broadcast-toolbar__headline">
+                  <h1 id="monitor-route-title">{routeTitle}</h1>
+                  <span
+                    className="monitor-session-state"
+                    data-tone={sessionTone}
+                    role="status"
+                  >
+                    {sessionLabel}
+                  </span>
+                </div>
+              </div>
             </div>
-            <div className="monitor-caption-frame__tools">
+            <div className="monitor-caption-frame__tools broadcast-toolbar__tools">
               {canSwitchTarget ? (
                 <div className="monitor-language-switch">
-                  <Languages size={15} />
+                  <Languages size={15} aria-hidden="true" />
                   <span>{t("目标语言")}</span>
                   <Select
                     ariaLabel={t("目标语言快速切换")}
@@ -609,7 +958,9 @@ export function MonitorScreens() {
                   }}
                 >
                   {MONITOR_BACKDROPS.map(({ id, label }) => (
-                    <option value={id} key={id}>{t(label)}</option>
+                    <option value={id} key={id}>
+                      {t(label)}
+                    </option>
                   ))}
                 </Select>
               </div>
@@ -632,94 +983,171 @@ export function MonitorScreens() {
                 aria-disabled={fullscreenBusy || undefined}
                 onClick={() => void toggleFullscreen()}
               >
-                {presentationExpanded ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
+                {presentationExpanded ? (
+                  <Minimize size={16} aria-hidden="true" />
+                ) : (
+                  <Maximize size={16} aria-hidden="true" />
+                )}
                 {presentationExpanded ? t("退出全屏") : t("全屏")}
               </button>
             </div>
           </header>
+
+          <div className="broadcast-canvas">
+            <div className="broadcast-canvas__meta">
+              <span className="broadcast-live" data-tone={sessionTone}>
+                <i aria-hidden="true" />
+                {t("实时字幕")}
+              </span>
+              <span className="broadcast-direction">{directionText}</span>
+              <span className="broadcast-context-count">
+                <Captions size={14} aria-hidden="true" />
+                {entryCount > 0
+                  ? t("{0} 条上下文", entryCount)
+                  : t("自动跟随最新字幕")}
+              </span>
+            </div>
+            {switchError ? (
+              <p className="broadcast-switch-error" role="alert">
+                {switchError}
+              </p>
+            ) : null}
+            {channelState.reason &&
+            sessionTone === "error" &&
+            entryCount > 0 ? (
+              <p className="broadcast-runtime-notice" role="status">
+                {t("连接异常，当前保留已显示的字幕并自动重试")}
+              </p>
+            ) : null}
+            <div className="broadcast-canvas__body">{stageContent}</div>
+            {presentationExpanded ? (
+              <span className="broadcast-exit-hint">{t("按 Esc 退出全屏")}</span>
+            ) : null}
+          </div>
+
           {settings ? (
-            <>
-              <SubtitleRows
-                settings={captionMode ? { ...settings, subtitle_display_mode: captionMode } : settings}
-                state={channelState}
-                scale={captionScale}
-              />
-              <dialog
-                ref={captionDialog}
-                className="workspace-preferences monitor-caption-settings"
-                aria-labelledby="monitor-caption-settings-title"
-              >
-                <div className="workspace-preferences__panel">
-                  <header className="workspace-preferences__header">
-                    <h2 id="monitor-caption-settings-title">{t("大屏字幕设置")}</h2>
-                    <button type="button" aria-label={t("关闭字幕设置")} onClick={() => captionDialog.current?.close()}>
-                      <X size={18} aria-hidden="true" />
-                    </button>
-                  </header>
-                  <div className="workspace-preferences__body">
-                    <fieldset>
-                      <legend>{t("字幕模式")}</legend>
-                      <div className="workspace-preferences__options">
-                        <label>
-                          <input type="radio" name="monitor-caption-mode" checked={captionMode === null} onChange={() => setCaptionMode(null)} />
-                          <span>{t("跟随设置")}</span>
+            <dialog
+              ref={captionDialog}
+              className="workspace-preferences monitor-caption-settings"
+              aria-labelledby="monitor-caption-settings-title"
+            >
+              <div className="workspace-preferences__panel">
+                <header className="workspace-preferences__header">
+                  <h2 id="monitor-caption-settings-title">
+                    {t("大屏字幕设置")}
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label={t("关闭字幕设置")}
+                    onClick={() => captionDialog.current?.close()}
+                  >
+                    <X size={18} aria-hidden="true" />
+                  </button>
+                </header>
+                <div className="workspace-preferences__body">
+                  <fieldset>
+                    <legend>{t("字幕模式")}</legend>
+                    <div className="workspace-preferences__options">
+                      <label>
+                        <input
+                          type="radio"
+                          name="monitor-caption-mode"
+                          checked={captionMode === null}
+                          onChange={() => setCaptionMode(null)}
+                        />
+                        <span>{t("跟随设置")}</span>
+                      </label>
+                      {CAPTION_MODES.map(({ value, label }) => (
+                        <label key={value}>
+                          <input
+                            type="radio"
+                            name="monitor-caption-mode"
+                            checked={captionMode === value}
+                            onChange={() => setCaptionMode(value)}
+                          />
+                          <span>{t(label)}</span>
                         </label>
-                        {CAPTION_MODES.map(({ value, label }) => (
-                          <label key={value}>
-                            <input type="radio" name="monitor-caption-mode" checked={captionMode === value} onChange={() => setCaptionMode(value)} />
-                            <span>{t(label)}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                    <fieldset>
-                      <legend>{t("字幕字号")}</legend>
-                      <div className="workspace-preferences__options">
-                        {CAPTION_SCALES.map(({ value, label }) => (
-                          <label key={value}>
-                            <input type="radio" name="monitor-caption-scale" checked={captionScale === value} onChange={() => setCaptionScale(value)} />
-                            <span>{t(label)}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  </div>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend>{t("字幕字号")}</legend>
+                    <div className="workspace-preferences__options">
+                      {CAPTION_SCALES.map(({ value, label }) => (
+                        <label key={value}>
+                          <input
+                            type="radio"
+                            name="monitor-caption-scale"
+                            checked={captionScale === value}
+                            onChange={() => {
+                              setCaptionScale(value);
+                              try {
+                                localStorage.setItem(
+                                  "harry.monitor.captionScale",
+                                  String(value),
+                                );
+                              } catch {
+                                // The current page still uses the selected size.
+                              }
+                            }}
+                          />
+                          <span>{t(label)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
                 </div>
-              </dialog>
-            </>
-          ) : (
-            <div className="monitor-focus__loading">{t("正在读取单窗字幕配置…")}</div>
-          )}
-          {switchError ? <p className="monitor-switch-feedback" role="alert">{switchError}</p> : null}
+              </div>
+            </dialog>
+          ) : null}
         </section>
 
-        <footer className="monitor-focus__footer">
-          <nav className="monitor-route-links" aria-label={t("视图与设置")}>
-            <a href={theme.workspaceHref("/en")}>
-              <Captions size={15} />{t("中译英")}</a>
-            <a href={theme.workspaceHref("/zh")}>
-              <Radio size={15} />{t("英译中")}</a>
-            <a href={theme.workspaceHref("/settings")}>{t("字幕与热词设置")}<ArrowRight size={14} />
-            </a>
-          </nav>
-          <details className="monitor-connection-details">
-            <summary>{t("连接详情")} <ChevronDown size={14} aria-hidden="true" /></summary>
-            <div className="monitor-connection-details__body">
-              <LanguageStatusCapsule
-                engineState={channelState.engineState}
-                healthStatus={channelState.healthStatus}
-                reason={channelState.reason}
-                backoffSeconds={channelState.backoffSeconds}
-                reconnectAttempt={channelState.reconnectAttempt}
-                needsSetup={needsSetup}
-                switching={switching}
-              />
-              <span>{channelState.phase === "open" ? t("本地字幕通道已连接") : t("本地字幕通道未连接")}</span>
-              {health?.port ? <span>{t("本地端口")} {health.port}</span> : null}
-              {channelState.reason === "waiting_for_client" ? <span>{t("等待字幕客户端")}</span> : null}
+        {!presentationExpanded ? (
+          <footer className="monitor-focus__footer broadcast-footer">
+            <span className="broadcast-footer__note">
+              <Radio size={14} aria-hidden="true" />
+              {t("自动跟随最新字幕，可向上滚动查看最近上下文")}
+            </span>
+            <div className="broadcast-footer__actions">
+              <nav className="broadcast-compat-links" aria-label={t("兼容视图")}>
+                <span>{t("兼容视图")}</span>
+                <a href={theme.workspaceHref("/en")}>{t("中译英")}</a>
+                <a href={theme.workspaceHref("/zh")}>{t("英译中")}</a>
+                <a href={theme.workspaceHref("/split")}>{t("双语监看")}</a>
+              </nav>
+              <details className="monitor-connection-details">
+                <summary>
+                  {t("连接详情")}
+                  <ChevronDown size={14} aria-hidden="true" />
+                </summary>
+                <div className="monitor-connection-details__body">
+                  <LanguageStatusCapsule
+                    engineState={channelState.engineState}
+                    healthStatus={channelState.healthStatus}
+                    reason={channelState.reason}
+                    backoffSeconds={channelState.backoffSeconds}
+                    reconnectAttempt={channelState.reconnectAttempt}
+                    needsSetup={needsSetup}
+                    switching={switching}
+                  />
+                  <span>
+                    {channelState.phase === "open"
+                      ? t("本地字幕通道已连接")
+                      : t("本地字幕通道未连接")}
+                  </span>
+                  {health?.port ? (
+                    <span>
+                      {t("本地端口")} {health.port}
+                    </span>
+                  ) : null}
+                  {channelState.reason === "waiting_for_client" ? (
+                    <span>{t("等待字幕客户端")}</span>
+                  ) : null}
+                </div>
+              </details>
             </div>
-          </details>
-        </footer>
+          </footer>
+        ) : null}
       </section>
       <SummaryWidget
         enabled={settings?.summary_enabled === true}

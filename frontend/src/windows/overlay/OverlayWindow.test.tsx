@@ -36,6 +36,7 @@ const BASE_SETTINGS: UserSettings = {
   active_provider: "qwen",
   active_model: "qwen3.8-livetranslate-flash-realtime",
   provider: "qwen",
+  translation_mode: "single",
   model: "qwen3.8-livetranslate-flash-realtime",
   source_lang: "auto",
   target_lang: "zh",
@@ -303,8 +304,70 @@ describe("OverlayWindow native contract", () => {
     expect(windowNode.dataset.presentation).toBe("background-blend");
     expect(windowNode.style.background).toBe("transparent");
     expect(surface.querySelectorAll("[data-resize-edge]")).toHaveLength(0);
+    const hint = surface.querySelector(".overlay-interaction-hint");
+    expect(hint?.getAttribute("data-mode")).toBe("instruction");
+    expect(hint?.textContent).toContain("拖动悬浮窗");
     const line = await emitSubtitle(surface);
     expect(line.style.textShadow).toBe(IMMERSIVE_TEXT_SHADOW);
+  });
+
+  it("keeps dragging available in both click-through modes and updates the hint", async () => {
+    const immersive = await renderOverlay({
+      ...BASE_SETTINGS,
+      overlay_immersive: true,
+    });
+    const immersiveDrag = immersive.querySelector(
+      ".overlay-drag-surface",
+    ) as HTMLElement;
+    expect(immersiveDrag.hasAttribute("data-tauri-drag-region")).toBe(true);
+    await act(async () => {
+      immersiveDrag.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+        }),
+      );
+      await Promise.resolve();
+    });
+    expect(
+      activeInvokeMock?.mock.calls.some(
+        ([command]) => command === "overlay_start_drag",
+      ),
+    ).toBe(true);
+
+    await emitTauriEvent("overlay-presentation-changed", {
+      ...snapshot(BASE_SETTINGS),
+      immersive: true,
+      hoverUnlocked: true,
+    });
+    expect(
+      immersive
+        .querySelector(".overlay-interaction-hint")
+        ?.getAttribute("data-mode"),
+    ).toBe("dragging");
+
+    await act(async () => root?.unmount());
+    container?.remove();
+    root = null;
+    container = null;
+    tauriCallbacks = new Map();
+    tauriEventIds = new Map();
+    resetBackendEndpointCache();
+
+    const locked = await renderOverlay({
+      ...BASE_SETTINGS,
+      is_overlay_locked: true,
+      overlay_click_through: true,
+    });
+    expect(
+      locked
+        .querySelector(".overlay-drag-surface")
+        ?.hasAttribute("data-tauri-drag-region"),
+    ).toBe(true);
+    expect(
+      locked.querySelector(".overlay-interaction-hint")?.getAttribute("data-mode"),
+    ).toBe("instruction");
   });
 
   it("keeps only passive config sync before setup and activates automatically", async () => {

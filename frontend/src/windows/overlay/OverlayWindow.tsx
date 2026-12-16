@@ -57,6 +57,7 @@ interface SubtitleStreamState {
 }
 
 type ConfigUpdateEvent = EngineEvent & { needs_setup?: boolean };
+type InteractionHintMode = "instruction" | "dragging";
 
 const DEFAULT_GEOMETRY: HudGeometry = {
   x: 200,
@@ -66,6 +67,12 @@ const DEFAULT_GEOMETRY: HudGeometry = {
   mode: "expanded",
   locked: false,
 };
+const INTERACTION_HINT_DURATION_MS = 5200;
+
+function overlayMoveModifierLabel(): string {
+  const platform = `${navigator.platform || ""} ${navigator.userAgent || ""}`;
+  return /Mac|iPhone|iPad|iPod/i.test(platform) ? "Option" : "Alt";
+}
 
 function overlayVisibilityFromPayload(payload: unknown): boolean | null {
   if (typeof payload === "boolean") return payload;
@@ -135,7 +142,73 @@ export function OverlayWindow() {
   const settingsRef = useRef<UserSettings | null>(null);
   const geometryRef = useRef<HudGeometry>(DEFAULT_GEOMETRY);
   const bilingualBaseHeightRef = useRef<number>(DEFAULT_GEOMETRY.height);
+  const hintTimerRef = useRef<number | null>(null);
+  const passThroughRef = useRef(false);
+  const draggingHintRef = useRef(false);
   geometryRef.current = geometry;
+
+  const [interactionHint, setInteractionHint] =
+    useState<InteractionHintMode | null>(null);
+
+  const clearInteractionHintTimer = useCallback(() => {
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+  }, []);
+
+  const showPassThroughHint = useCallback(() => {
+    if (!inTauri || isBrowserFallback) return;
+    clearInteractionHintTimer();
+    draggingHintRef.current = false;
+    setInteractionHint("instruction");
+    hintTimerRef.current = window.setTimeout(() => {
+      hintTimerRef.current = null;
+      setInteractionHint(null);
+    }, INTERACTION_HINT_DURATION_MS);
+  }, [clearInteractionHintTimer, inTauri, isBrowserFallback]);
+
+  const syncPassThroughHint = useCallback(
+    (immersive: boolean, locked: boolean, clickThrough: boolean) => {
+      if (!inTauri || isBrowserFallback) return;
+      const nextPassThrough = immersive || (locked && clickThrough);
+      const previousPassThrough = passThroughRef.current;
+      passThroughRef.current = nextPassThrough;
+      if (nextPassThrough && !previousPassThrough && !draggingHintRef.current) {
+        showPassThroughHint();
+      } else if (!nextPassThrough && !draggingHintRef.current) {
+        clearInteractionHintTimer();
+        setInteractionHint(null);
+      }
+    },
+    [
+      clearInteractionHintTimer,
+      inTauri,
+      isBrowserFallback,
+      showPassThroughHint,
+    ],
+  );
+
+  const showDraggingHint = useCallback(() => {
+    if (!inTauri || isBrowserFallback) return;
+    clearInteractionHintTimer();
+    draggingHintRef.current = true;
+    setInteractionHint("dragging");
+  }, [clearInteractionHintTimer, inTauri, isBrowserFallback]);
+
+  const hideDraggingHint = useCallback(() => {
+    if (!draggingHintRef.current) return;
+    draggingHintRef.current = false;
+    clearInteractionHintTimer();
+    setInteractionHint(null);
+  }, [clearInteractionHintTimer]);
+
+  useEffect(
+    () => () => {
+      clearInteractionHintTimer();
+    },
+    [clearInteractionHintTimer],
+  );
 
   const rememberSettings = (next: UserSettings) => {
     const previousMode = settingsRef.current?.subtitle_display_mode;
@@ -233,6 +306,11 @@ export function OverlayWindow() {
             };
         setGeometry(initialGeo);
         if (inTauri) {
+          syncPassThroughHint(
+            loadedSettings.overlay_immersive === true,
+            loadedSettings.is_overlay_locked === true,
+            loadedSettings.overlay_click_through === true,
+          );
           if (!nativeState) {
             void invokeOverlayGeometry({
               x: initialGeo.x,
@@ -250,7 +328,7 @@ export function OverlayWindow() {
     return () => {
       active = false;
     };
-  }, [inTauri]);
+  }, [inTauri, syncPassThroughHint]);
 
   const needsSetup =
     setupComplete === null ? (health?.needs_setup ?? true) : !setupComplete;
@@ -281,6 +359,13 @@ export function OverlayWindow() {
       event.settings,
     );
     rememberSettings(event.settings);
+    if (inTauri) {
+      syncPassThroughHint(
+        event.settings.overlay_immersive === true,
+        event.settings.is_overlay_locked === true,
+        event.settings.overlay_click_through === true,
+      );
+    }
     if (shouldSyncPresentation) syncPresentation(event.settings);
   };
 
@@ -374,7 +459,9 @@ export function OverlayWindow() {
           return;
         }
         if (event.type === "transcript.patch") {
-          const targetLang = settingsRef.current?.target_lang || "zh";
+          const targetLang = String(
+            event.target_lang || settingsRef.current?.target_lang || "zh",
+          );
           const hasPatchPayload =
             typeof event.patched_source === "string" &&
             typeof event.patched_target === "string" &&
@@ -427,7 +514,9 @@ export function OverlayWindow() {
             const hasIncomingTarget =
               event.target_text !== undefined || event.target !== undefined;
             const rawTarget = String(event.target_text ?? event.target ?? "");
-            const targetLang = settingsRef.current?.target_lang || "zh";
+            const targetLang = String(
+              event.target_lang || settingsRef.current?.target_lang || "zh",
+            );
             const nextTarget = hasIncomingTarget
               ? sanitizeTargetForLang(rawTarget, nextSource, targetLang)
               : current.target;
@@ -457,7 +546,9 @@ export function OverlayWindow() {
           const hasIncomingTarget =
             event.target_text !== undefined || event.target !== undefined;
           const rawTarget = String(event.target_text ?? event.target ?? "");
-          const targetLang = settingsRef.current?.target_lang || "zh";
+          const targetLang = String(
+            event.target_lang || settingsRef.current?.target_lang || "zh",
+          );
           const normalizedTarget = hasIncomingTarget
             ? sanitizeTargetForLang(
                 rawTarget,
@@ -508,6 +599,16 @@ export function OverlayWindow() {
     let dispose: () => void = () => undefined;
     void listenOverlayPresentationChanged((snapshot) => {
       if (!active) return;
+      if (snapshot.hoverUnlocked) {
+        showDraggingHint();
+      } else {
+        hideDraggingHint();
+      }
+      syncPassThroughHint(
+        snapshot.immersive,
+        snapshot.locked,
+        snapshot.clickThrough,
+      );
       const currentSettings = settingsRef.current;
       if (currentSettings) {
         const nextSettings: UserSettings = {
@@ -533,7 +634,12 @@ export function OverlayWindow() {
       active = false;
       dispose();
     };
-  }, [inTauri]);
+  }, [
+    hideDraggingHint,
+    inTauri,
+    showDraggingHint,
+    syncPassThroughHint,
+  ]);
 
   useEffect(() => {
     if (!inTauri || stream.phase === "open") return;
@@ -550,6 +656,11 @@ export function OverlayWindow() {
           nextSettings,
         );
         rememberSettings(nextSettings);
+        syncPassThroughHint(
+          nextSettings.overlay_immersive === true,
+          nextSettings.is_overlay_locked === true,
+          nextSettings.overlay_click_through === true,
+        );
         if (nativeChanged) syncPresentation(nextSettings);
       } catch {
         // The next lightweight poll retries after Sidecar reconnect.
@@ -560,7 +671,7 @@ export function OverlayWindow() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [inTauri, stream.phase]);
+  }, [inTauri, stream.phase, syncPassThroughHint]);
 
   const persistGeometry = (next: HudGeometry) => {
     void saveSettings({ hud_geometry: next }).catch(() => undefined);
@@ -623,6 +734,7 @@ export function OverlayWindow() {
   const immersive =
     !isBrowserFallback && settings.overlay_immersive === true && !needsSetup;
   const locked = settings.is_overlay_locked === true;
+  const moveModifier = overlayMoveModifierLabel();
   return (
     <div
       className={`overlay-stage${isBrowserFallback ? " overlay-stage--browser" : ""}`}
@@ -662,7 +774,6 @@ export function OverlayWindow() {
         ) : null}
 
         <OverlayDragArea
-          disabled={immersive || locked}
           onBrowserDragDelta={
             isBrowserFallback
               ? (dx, dy) => {
@@ -717,6 +828,29 @@ export function OverlayWindow() {
             )}
           </>
         </OverlayDragArea>
+        {interactionHint ? (
+          <div
+            className={`overlay-interaction-hint${
+              interactionHint === "dragging" ? " is-dragging" : ""
+            }`}
+            data-mode={interactionHint}
+            role="status"
+            aria-live="polite"
+          >
+            {interactionHint === "dragging" ? (
+              <>
+                <kbd>{moveModifier}</kbd>
+                <span>{t("穿透已暂停 · 拖动后松开恢复")}</span>
+              </>
+            ) : (
+              <>
+                <span>{t("按住")}</span>
+                <kbd>{moveModifier}</kbd>
+                <span>{t("拖动悬浮窗 · 松开恢复穿透")}</span>
+              </>
+            )}
+          </div>
+        ) : null}
       </section>
 
       {isBrowserFallback ? (

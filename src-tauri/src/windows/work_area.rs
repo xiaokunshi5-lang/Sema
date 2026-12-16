@@ -78,6 +78,47 @@ pub fn primary_work_area() -> ScreenRect {
     ScreenRect::default_work_area()
 }
 
+pub fn work_area_for_window(window: &tauri::WebviewWindow) -> ScreenRect {
+    #[cfg(target_os = "windows")]
+    {
+        let monitor = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| window.primary_monitor().ok().flatten());
+        if let Some(monitor) = monitor {
+            let scale = monitor.scale_factor();
+            if scale.is_finite() && scale > 0.0 {
+                let work_area = monitor.work_area();
+                let position = work_area.position.to_logical::<f64>(scale);
+                let size = work_area.size.to_logical::<f64>(scale);
+                if size.width > 0.0 && size.height > 0.0 {
+                    return ScreenRect {
+                        x: position.x,
+                        y: position.y,
+                        width: size.width,
+                        height: size.height,
+                    };
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+
+    primary_work_area()
+}
+
+pub fn work_area_for_app(app: &tauri::AppHandle) -> ScreenRect {
+    use tauri::Manager;
+
+    app.get_webview_window(crate::windows::overlay::PRIMARY_OVERLAY_LABEL)
+        .as_ref()
+        .map(work_area_for_window)
+        .unwrap_or_else(primary_work_area)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
