@@ -80,7 +80,7 @@ class AccountGatewayHTTPTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def _create_bound_account(self) -> tuple[str, str]:
-        sentinel_key = "sk-conference-sentinel-provider-key-987654"
+        sentinel_key = "sk-test1234567890abcd"
         status, key_payload = http_json(
             self.base_url,
             "/v1/admin/keys",
@@ -111,12 +111,12 @@ class AccountGatewayHTTPTests(unittest.TestCase):
             headers=self.admin_headers,
         )
         self.assertEqual(status, 200)
-        self.assertEqual(bind_payload["account"]["bound_key_mask"], "sk-****7654")
+        self.assertEqual(bind_payload["account"]["bound_key_mask"], "sk-****abcd")
         return account_id, key_id
 
     def test_account_key_flow_encrypts_at_rest_and_never_lists_plaintext(self) -> None:
         account_id, key_id = self._create_bound_account()
-        sentinel_key = "sk-conference-sentinel-provider-key-987654"
+        sentinel_key = "sk-test1234567890abcd"
 
         raw_database = (self.root / "accounts.db").read_bytes()
         self.assertNotIn(sentinel_key.encode("utf-8"), raw_database)
@@ -173,7 +173,7 @@ class AccountGatewayHTTPTests(unittest.TestCase):
         self.assertEqual(credential["credential"]["api_key"], sentinel_key)
         self.assertEqual(credential["credential"]["credential_version"], f"{key_id}:1")
 
-        rotated_key = "sk-rotated-conference-provider-key-555555"
+        rotated_key = "sk-synthetic-123456"
         status, rotated = http_json(
             self.base_url,
             f"/v1/admin/keys/{key_id}/rotate",
@@ -253,7 +253,7 @@ class FakeAccountClient:
     def __init__(self) -> None:
         self.available = True
         self.logged_out: list[str] = []
-        self.credential_key = "sk-account-managed-sentinel-abcdef123456"
+        self.credential_key = "sk-test1234567890abcd"
         self.workspace_id = ""
         self.version = 1
 
@@ -293,7 +293,7 @@ class FakeAccountClient:
             },
             "credential": {
                 "assigned": True,
-                "key_mask": "sk-****3456",
+                "key_mask": "sk-****abcd",
                 "provider": "qwen",
                 "model": "qwen3.8-livetranslate-flash-realtime",
                 "version": self.version,
@@ -313,7 +313,7 @@ class FakeAccountClient:
                 "model": "qwen3.8-livetranslate-flash-realtime",
                 "workspace_id": self.workspace_id,
                 "realtime_ws_url": "",
-                "key_mask": "sk-****3456",
+                "key_mask": "sk-****abcd",
                 "version": self.version,
                 "credential_version": f"3:{self.version}",
                 "issued_at": "2026-12-17T00:00:00Z",
@@ -391,13 +391,13 @@ class LocalAccountSessionTests(unittest.TestCase):
         body = json.loads(status.body)
         self.assertTrue(body["authenticated"])
         self.assertFalse(body["needs_setup"])
-        self.assertEqual(body["credential"]["key_mask"], "sk-****3456")
+        self.assertEqual(body["credential"]["key_mask"], "sk-****abcd")
 
         config_response = self._request("/api/config")
         config = json.loads(config_response.body)
         self.assertTrue(config["account_managed"])
         self.assertFalse(config["needs_setup"])
-        self.assertEqual(config["api_key_masked"], "sk-****3456")
+        self.assertEqual(config["api_key_masked"], "sk-****abcd")
         self.assertNotIn(sentinel.encode("utf-8"), config_response.body)
 
         env_text = (self.root / ".env").read_text(encoding="utf-8")
@@ -434,7 +434,7 @@ class LocalAccountSessionTests(unittest.TestCase):
         self.assertIn(PLACEHOLDER, (self.root / ".env").read_text(encoding="utf-8"))
 
     def test_private_maas_key_uses_private_endpoint_when_url_is_empty(self) -> None:
-        self.fake_client.credential_key = "sk-ws-private-meeting-key-123456"
+        self.fake_client.credential_key = "sk-ws-private123"
         self.fake_client.workspace_id = "ws-meeting-01"
         response = self._request(
             "/api/account/login",
@@ -469,16 +469,16 @@ class ManagedCredentialStoreTests(unittest.TestCase):
             )
             with patch.dict(os.environ, {"DASHSCOPE_API_KEY": ""}):
                 store = ConfigStore(root)
-                store.set_api_key("sk-manual-key-1234567890")
+                store.set_api_key("sk-existing987654321")
                 manual_before = store.get_api_key()
                 masked = store.set_managed_credential(
-                    "sk-managed-key-abcdef123456",
+                    "sk-synthetic-123456",
                     workspace_id="ws-123",
                 )
                 self.assertEqual(masked, "sk-****3456")
-                self.assertEqual(store.get_api_key(), "sk-managed-key-abcdef123456")
+                self.assertEqual(store.get_api_key(), "sk-synthetic-123456")
                 self.assertEqual(store.get_env_value("WORKSPACE_ID"), "ws-123")
-                self.assertNotIn("sk-managed", (root / ".env").read_text(encoding="utf-8"))
+                self.assertNotIn("sk-synthetic", (root / ".env").read_text(encoding="utf-8"))
                 store.clear_managed_credential()
                 self.assertEqual(store.get_api_key(), manual_before)
 
@@ -507,7 +507,7 @@ class ProviderProbeTests(unittest.TestCase):
                 provider="qwen",
                 source_lang="auto",
                 target_lang="zh",
-                api_key="sk-probe-sentinel-123456789",
+                api_key="sk-test1234567890abcd",
                 workspace_id="ws-test",
                 configured_url="",
                 model="qwen3.8-livetranslate-flash-realtime",
@@ -516,7 +516,7 @@ class ProviderProbeTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["handshake_stage"], "ready")
-        self.assertNotIn("sk-probe-sentinel", json.dumps(result))
+        self.assertNotIn("sk-test1234567890abcd", json.dumps(result))
         self.assertEqual(len(ReadyAdapter.instances), 1)
         self.assertTrue(ReadyAdapter.instances[0].closed)
         self.assertEqual(ReadyAdapter.instances[0].kwargs["workspace_id"], "ws-test")
