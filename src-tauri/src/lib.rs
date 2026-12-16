@@ -7,7 +7,7 @@ pub mod windows_job;
 
 use parking_lot::Mutex;
 use sidecar::PythonSidecarManager;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,11 +22,14 @@ use windows::settings::show_and_focus_settings_window;
 use windows::summary::SummaryWindowState;
 use windows::tray::install_tray;
 
-const MENU_OPEN_SETTINGS_ID: &str = "harry-menu-open-settings";
-const MENU_QUIT_ID: &str = "harry-menu-quit";
+const MENU_OPEN_SETTINGS_ID: &str = "sema-menu-open-settings";
+const MENU_QUIT_ID: &str = "sema-menu-quit";
+const LEGACY_MIGRATION_MARKER: &str = ".sema-migrated-from-legacy";
 
 fn resolve_project_root() -> PathBuf {
-    if let Ok(explicit) = std::env::var("HARRY_PROJECT_ROOT") {
+    if let Ok(explicit) = std::env::var("SEMA_PROJECT_ROOT")
+        .or_else(|_| std::env::var("HARRY_PROJECT_ROOT"))
+    {
         let candidate = PathBuf::from(explicit);
         if candidate.is_dir() {
             return candidate;
@@ -45,13 +48,59 @@ fn resolve_project_root() -> PathBuf {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
-        let app_data = home
-            .join("Library")
-            .join("Application Support")
-            .join("HARRY Translate");
+        let support_dir = home.join("Library").join("Application Support");
+        let app_data = migrate_legacy_data_dir(
+            support_dir.join("Sema"),
+            support_dir.join("HARRY Translate"),
+        );
         let _ = std::fs::create_dir_all(&app_data);
         app_data
     }
+}
+
+/// Migrate the pre-rename application data directory once. A whole-directory
+/// rename is preferred; if both directories exist, copy only missing entries
+/// into the Sema directory without overwriting newer Sema data.
+fn migrate_legacy_data_dir(primary: PathBuf, legacy: PathBuf) -> PathBuf {
+    if !legacy.is_dir() {
+        return primary;
+    }
+    if !primary.exists() {
+        if let Some(parent) = primary.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if std::fs::rename(&legacy, &primary).is_ok() {
+            return primary;
+        }
+    }
+    if primary.is_dir() {
+        let marker = primary.join(LEGACY_MIGRATION_MARKER);
+        if !marker.exists() && merge_missing_entries(&legacy, &primary).is_ok() {
+            let _ = std::fs::write(&marker, b"migrated-from-harry-v1\n");
+        }
+        return primary;
+    }
+    legacy
+}
+
+fn merge_missing_entries(source: &Path, target: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(target)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let destination = target.join(entry.file_name());
+        if file_type.is_dir() {
+            if !destination.exists() {
+                std::fs::create_dir_all(&destination)?;
+            }
+            if destination.is_dir() {
+                merge_missing_entries(&entry.path(), &destination)?;
+            }
+        } else if file_type.is_file() && !destination.exists() {
+            std::fs::copy(entry.path(), &destination)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -66,8 +115,11 @@ fn windows_project_root() -> PathBuf {
                 .map(|path| path.join("AppData").join("Local"))
         })
         .unwrap_or_else(std::env::temp_dir);
-    // NSIS uses "HARRY Translate" for its default install directory.
-    let app_data = local_data.join("HARRY Translate Data");
+    // Keep the legacy directory name only as a one-time migration source.
+    let app_data = migrate_legacy_data_dir(
+        local_data.join("Sema Data"),
+        local_data.join("HARRY Translate Data"),
+    );
     if let Err(error) = std::fs::create_dir_all(&app_data) {
         tracing::error!("could not initialize Windows application data: {error}");
     }
@@ -75,7 +127,11 @@ fn windows_project_root() -> PathBuf {
 }
 
 fn should_open_settings() -> bool {
-    if std::env::var("HARRY_NO_OPEN_SETTINGS").as_deref() == Ok("1") {
+    if std::env::var("SEMA_NO_OPEN_SETTINGS")
+        .or_else(|_| std::env::var("HARRY_NO_OPEN_SETTINGS"))
+        .as_deref()
+        == Ok("1")
+    {
         return false;
     }
     !std::env::args().any(|arg| arg == "--no-open-settings")
@@ -92,7 +148,7 @@ fn build_app_menu(app: &AppHandle<Wry>) -> tauri::Result<Menu<Wry>> {
     let quit = MenuItem::with_id(
         app,
         MENU_QUIT_ID,
-        "退出 HARRY Translate",
+        "退出 Sema",
         true,
         Some("CmdOrCtrl+Q"),
     )?;
@@ -273,7 +329,10 @@ pub fn run() {
                 });
             }
 
-            let skip_sidecar = std::env::var("HARRY_SKIP_SIDECAR").as_deref() == Ok("1");
+            let skip_sidecar = std::env::var("SEMA_SKIP_SIDECAR")
+                .or_else(|_| std::env::var("HARRY_SKIP_SIDECAR"))
+                .as_deref()
+                == Ok("1");
             let endpoint = if skip_sidecar {
                 None
             } else {
@@ -312,7 +371,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building HARRY Translate Tauri application");
+        .expect("error while building Sema Tauri application");
 
     app.run(move |app_handle, event| match event {
         #[cfg(target_os = "macos")]
@@ -337,9 +396,66 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::migrate_legacy_data_dir;
+    use std::path::PathBuf;
+
     #[test]
     fn default_build_enables_custom_protocol_for_embedded_frontend() {
         assert!(cfg!(feature = "custom-protocol"));
         assert!(!tauri::is_dev());
+    }
+
+    fn migration_test_root(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "sema-migration-test-{}-{name}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn migrates_legacy_directory_when_primary_is_absent() {
+        let root = migration_test_root("rename");
+        let legacy = root.join("HARRY Translate Data");
+        let primary = root.join("Sema Data");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("user_settings.json"), b"legacy").unwrap();
+
+        let resolved = migrate_legacy_data_dir(primary.clone(), legacy.clone());
+
+        assert_eq!(resolved, primary);
+        assert!(!legacy.exists());
+        assert_eq!(
+            std::fs::read(primary.join("user_settings.json")).unwrap(),
+            b"legacy"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn merges_missing_legacy_files_without_overwriting_primary_data() {
+        let root = migration_test_root("merge");
+        let legacy = root.join("HARRY Translate Data");
+        let primary = root.join("Sema Data");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::create_dir_all(&primary).unwrap();
+        std::fs::write(primary.join("user_settings.json"), b"new").unwrap();
+        std::fs::write(legacy.join("user_settings.json"), b"old").unwrap();
+        std::fs::write(legacy.join("glossary.json"), b"legacy-glossary").unwrap();
+
+        let resolved = migrate_legacy_data_dir(primary.clone(), legacy);
+
+        assert_eq!(resolved, primary);
+        assert_eq!(
+            std::fs::read(primary.join("user_settings.json")).unwrap(),
+            b"new"
+        );
+        assert_eq!(
+            std::fs::read(primary.join("glossary.json")).unwrap(),
+            b"legacy-glossary"
+        );
+        assert!(primary.join(super::LEGACY_MIGRATION_MARKER).is_file());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

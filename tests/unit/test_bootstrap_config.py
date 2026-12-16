@@ -437,8 +437,8 @@ class BootstrapScriptTests(unittest.TestCase):
                 encoding="utf-8",
             )
             environment = os.environ.copy()
-            environment["HARRY_BOOTSTRAP_PREPARE_ONLY"] = "1"
-            environment["HARRY_BOOTSTRAP_SKIP_SYNC"] = "1"
+            environment["SEMA_BOOTSTRAP_PREPARE_ONLY"] = "1"
+            environment["SEMA_BOOTSTRAP_SKIP_SYNC"] = "1"
             first = subprocess.run(
                 ["bash", "scripts/bootstrap_macos.sh"],
                 cwd=sandbox,

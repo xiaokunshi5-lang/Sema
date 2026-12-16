@@ -698,7 +698,7 @@ export function OverlayWindow() {
                     }`}
                   />
                   <span className="overlay-minibar__label">
-                    {stream.target || t("HARRY Translate · 迷你条")}
+                    {stream.target || t("Sema · 迷你条")}
                   </span>
                 </span>
               </div>

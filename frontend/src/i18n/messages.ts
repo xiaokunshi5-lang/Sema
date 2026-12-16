@@ -1,5 +1,6 @@
 // The Chinese source text is the lookup key and the default interface copy.
 export const english = {
+  "AI 同声传译": "AI live translation",
   "界面偏好": "Interface preferences",
   "偏好设置": "Preferences",
   "大屏字幕设置": "Caption settings",
@@ -102,7 +103,7 @@ export const english = {
   "已准备下载 {0} 文件": "{0} file is ready to download",
   "导出失败": "Export failed",
   "无法打开浏览器辅助大屏": "Could not open the browser monitor",
-  "退出 HARRY Translate？实时翻译将立即停止，本地服务也会关闭。": "Quit HARRY Translate? This stops live interpretation and shuts down the local service.",
+  "退出 Sema？实时翻译将立即停止，本地服务也会关闭。": "Quit Sema? This stops live interpretation and shuts down the local service.",
   "退出请求失败": "Quit failed",
   "配置中心": "Settings navigation",
   "正在退出…": "Quitting…",
@@ -398,7 +399,7 @@ export const english = {
   "请先在设置页填写 API Key": "Add an API key in Settings first",
   "浏览器预览": "Browser preview",
   "迷你字幕条": "Mini caption bar",
-  "HARRY Translate · 迷你条": "HARRY Translate · Mini bar",
+  "Sema · 迷你条": "Sema · Mini bar",
   "展开字幕悬浮窗": "Expand caption overlay",
   "折叠为迷你条": "Collapse to mini bar",
   "展开": "Expand",

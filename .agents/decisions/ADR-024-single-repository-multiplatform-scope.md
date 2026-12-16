@@ -16,7 +16,7 @@ copy macOS-native implementation into Windows.
 ## Decision
 
 1. This repository is the single source, test, documentation, CI and release
-   home for HARRY Translate V2 on macOS and Windows.
+   home for Sema on macOS and Windows.
 2. Preserve the accepted macOS behavior, release evidence, installed-user data
    expectations and historical tags. Visual redesign may be shared across
    platforms; platform APIs and audio capture remain platform-specific.

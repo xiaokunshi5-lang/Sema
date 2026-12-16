@@ -15,7 +15,7 @@
 
 This document describes the Windows NSIS installer behavior implemented in
 `src-tauri/tauri.windows.conf.json`,
-`src-tauri/nsis/harry-installer-hooks.nsh`, and
+`src-tauri/nsis/sema-installer-hooks.nsh`, and
 `src-tauri/nsis/languages/English.nsh`.
 
 It does not replace physical Windows verification. Installation, upgrade,
@@ -41,11 +41,11 @@ entry remain intact.
 
 ## Sidecar process check
 
-The installer and uninstaller check for `harry-sidecar.exe` with
+The installer and uninstaller check for `sema-sidecar.exe` with
 `nsis_tauri_utils::FindProcessCurrentUser`.
 
 If the Sidecar is alive, the installer or uninstaller shows a blocking message
-and aborts. It does not kill processes by name. The user must exit HARRY
+and aborts. It does not kill processes by name. The user must exit Sema
 Translate and retry.
 
 This is intentionally a refusal path, not a cleanup path. It avoids terminating
@@ -56,7 +56,7 @@ an unrelated process that happens to share the Sidecar executable name.
 The Tauri uninstaller checkbox is relabeled through a small custom English
 language file:
 
-`Delete app web profile (keep HARRY data)`
+`Delete app web profile (keep Sema data)`
 
 The custom file contains the current 27 Tauri English messages with only
 `deleteAppData` changed. It does not copy the NSIS installer template.
@@ -64,7 +64,7 @@ The custom file contains the current 27 Tauri English messages with only
 The install hook intentionally does not implement user-data deletion. The
 application data directory:
 
-`%LOCALAPPDATA%\HARRY Translate Data`
+`%LOCALAPPDATA%\Sema Data`
 
 is always retained by the installer, whether the checkbox is selected or not.
 With the checkbox selected, the Tauri-generated uninstaller removes the
@@ -81,21 +81,21 @@ enabled.
 
 ## Installed sidecar check
 
-After installation, the hook verifies that `$INSTDIR\harry-sidecar.exe` exists.
+After installation, the hook verifies that `$INSTDIR\sema-sidecar.exe` exists.
 If it is missing, the installer reports an incomplete installation and aborts.
 
 ## Portable ZIP
 
-The ZIP can be unpacked and run without installing HARRY Translate. Windows
+The ZIP can be unpacked and run without installing Sema. Windows
 must already have the WebView2 Runtime for the ZIP to start. The NSIS installer
 handles the WebView2 prerequisite. Both editions use the current user's
-`%LOCALAPPDATA%\HARRY Translate Data` and share the desktop single-instance
+`%LOCALAPPDATA%\Sema Data` and share the desktop single-instance
 behavior.
 
 ## Sidecar extraction workspace
 
 The Windows release host gives its owned Sidecar a per-launch extraction
-workspace under `%LOCALAPPDATA%\HARRY Translate Data\sidecar-scratch`.
+workspace under `%LOCALAPPDATA%\Sema Data\sidecar-scratch`.
 The host cleans that workspace after the Sidecar job terminates. On the next
 launch, it retries cleanup of abandoned workspaces whose Windows file leases
 are no longer held. The cleanup only considers marked launch directories under
@@ -105,11 +105,11 @@ the application scratch root and leaves other temporary directories untouched.
 
 - Install on a clean Windows 11 x64 user profile.
 - Install with an existing newer version and confirm downgrade rejection.
-- Upgrade N -> N+1 and confirm `HARRY Translate Data` is preserved.
+- Upgrade N -> N+1 and confirm `Sema Data` is preserved.
 - Start the Sidecar without the host, then run install and uninstall; confirm
   both refuse and do not kill the process.
 - Uninstall with the checkbox cleared and confirm the app web profile and
-  `HARRY Translate Data` are retained.
+  `Sema Data` are retained.
 - Uninstall with the checkbox selected in a test profile. Confirm the bundle-id
-  directories are removed and `HARRY Translate Data` is retained.
-- Uninstall with `/UPDATE`; confirm `HARRY Translate Data` is retained.
+  directories are removed and `Sema Data` is retained.
+- Uninstall with `/UPDATE`; confirm `Sema Data` is retained.

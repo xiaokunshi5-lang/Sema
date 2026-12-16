@@ -33,7 +33,7 @@ def verify_sidecar(binary: Path) -> None:
     for key in ("DASHSCOPE_API_KEY", "WORKSPACE_ID"):
         environment.pop(key, None)
     opener = build_opener(ProxyHandler({}))
-    with tempfile.TemporaryDirectory(prefix="harry-windows-sidecar-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="sema-windows-sidecar-") as temporary:
         # The Sidecar reports a resolved path, including when TEMP is a junction.
         root = Path(temporary).resolve(strict=True)
         runtime = root / "runtime" / "runtime_port"

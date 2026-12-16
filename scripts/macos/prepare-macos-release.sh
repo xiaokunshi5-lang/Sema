@@ -50,7 +50,7 @@ for required in \
   }
 done
 
-python_bin="${HARRY_PYTHON:-}"
+python_bin="${SEMA_PYTHON:-}"
 if [[ -z "$python_bin" ]]; then
   for candidate in \
     "$ROOT_DIR/.venv/bin/python" \

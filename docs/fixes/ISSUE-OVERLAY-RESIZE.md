@@ -20,7 +20,7 @@
 - **修复尝试**：`fix-attempt/OVERLAY-RESIZE/1`（私有开发历史）
 - **首个坏变化**：R12 原生浮窗 resize 状态回归
 - **功能结论**：PASS
-- **安装同步**：PASS；`/Applications/HARRY Translate.app` 已替换为
+- **安装同步**：PASS；`/Applications/Sema.app` 已替换为
   `0.2.1` release
 - **看门狗结论**：PASS；五道门禁全绿，无豁免
 - **用户人工视觉验收**：待用户最终确认
@@ -78,7 +78,7 @@
 | `app/audio/` | 50 ms 采集切片、有界队列、AGC 与设备降级 | 本次不修改，避免把窗口问题扩散到主链 |
 | `app/glossary/`、`app/bypass/` | 热词、纠错与总结旁路 | 本次不修改；不得借修复重排主链 |
 | `src-tauri/src/lib.rs` | Tauri 组合根、命令注册、启动和退出事件 | 窗口状态来源与受控退出边界 |
-| `src-tauri/src/windows/native.rs` | `HarrySubtitlePanel` 转换、层级、Space 集合 | 保持真 `NSPanel` 与全屏行为 |
+| `src-tauri/src/windows/native.rs` | `SemaSubtitlePanel` 转换、层级、Space 集合 | 保持真 `NSPanel` 与全屏行为 |
 | `src-tauri/src/windows/overlay.rs` | 唯一浮窗状态机、几何持久化和缩放计算 | **根因与修复所在模块** |
 | `src-tauri/src/windows/controls.rs` | Tauri 命令、控制服务与 presentation 应用 | 将状态 frame 写入真实窗口 |
 | `frontend/src/windows/overlay/` | 字幕画布、拖动、八方向缩放与 Timeline | 拖拽入口，行为保持不变 |
@@ -166,7 +166,7 @@ config/user_settings.json
 | 流程 | 证据 | 结果 |
 | :--- | :--- | :--- |
 | 打开 | 后端 `/api/overlay/launch` 返回 `visible=true`；原生探针启动遗留 collapsed 配置后得到 `580x240` | PASS |
-| 悬浮 | `HarrySubtitlePanel`，window level `1000`，collection behavior `262481`；全屏 fixture 中仍在 layer `1000` | PASS |
+| 悬浮 | `SemaSubtitlePanel`，window level `1000`，collection behavior `262481`；全屏 fixture 中仍在 layer `1000` | PASS |
 | 调整大小 | 原生探针 `3/3` 以系统鼠标拖拽右边缘，真实 AppKit 宽度 `580 -> 720` | PASS |
 | 关闭/隐藏 | `/api/overlay/hide` 返回 `visible=false`；health 收敛；control shutdown exit code `0` | PASS |
 | 生命周期稳定性 | `tests/smoke/native_overlay_lifecycle.py` 连续 `5/5` PASS | PASS |
@@ -191,23 +191,23 @@ config/user_settings.json
 ## 8. 安装产物同步
 
 代码修复和源码目录内的 debug 验证不等于用户桌面启动的正式应用已经更新。
-首次交付后，`/Applications/HARRY Translate.app` 仍为 2026-11-24 的旧
+首次交付后，`/Applications/Sema.app` 仍为 2026-11-24 的旧
 release，因此用户继续看到旧行为。这是发布同步遗漏，不是修复逻辑回退。
 
 本次重新执行正式打包并原子替换安装应用：
 
 | 项目 | 新值 |
 | :--- | :--- |
-| 安装位置 | `/Applications/HARRY Translate.app` |
+| 安装位置 | `/Applications/Sema.app` |
 | 安装主程序 SHA-256 | `d948ee7b1ed955a4276dd5a5c30a322b2ff0adb654c965277358833189d6be54` |
-| 安装 DMG | `src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.1_aarch64.dmg` |
+| 安装 DMG | `src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/Sema_0.2.1_aarch64.dmg` |
 | DMG SHA-256 | `d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a` |
 | 打包门禁 | `PACKAGE-CHECK PASS`、`PACKAGE-LIFECYCLE PASS` |
 
 随后直接使用安装后的主程序，而不是源码 debug：
 
 - 原生生命周期 smoke：PASS；
-- `HarrySubtitlePanel`，level `1000`，全屏 Space layer `1000`；
+- `SemaSubtitlePanel`，level `1000`，全屏 Space layer `1000`；
 - 历史 collapsed 配置启动为 `580×240`；
 - 真实鼠标拖拽后为 `720×240`；
 - 隐藏返回 `visible=false`；
@@ -251,12 +251,12 @@ R18.1 将 `scripts/bench_latency.py` 的单样本帧重复从 `10` 提高到 `10
 - 历史 collapsed 配置不再锁死原生浮窗。
 - 原生 resize 会同步真实 presentation frame。
 - 打开、悬浮、调整大小、隐藏/关闭均有自动或真实 AppKit 证据。
-- `/Applications/HARRY Translate.app` 已替换为包含修复的正式 release。
+- `/Applications/Sema.app` 已替换为包含修复的正式 release。
 
 ### 保持不变
 
 - `MAX_OVERLAY_WINDOWS=1`、单主会话、单上游 Qwen WebSocket。
-- `HarrySubtitlePanel`、level `1000`、全屏 Space 和点击穿透公式。
+- `SemaSubtitlePanel`、level `1000`、全屏 Space 和点击穿透公式。
 - 零按钮、零链接、零音效、零字幕标红。
 - 安静启动、设置窗恢复、受控退出和 Sidecar 回收。
 

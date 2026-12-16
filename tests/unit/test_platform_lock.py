@@ -40,7 +40,7 @@ with Path(sys.argv[1]).open('a+b') as handle:
     else:
         print('acquired')
 """
-        with tempfile.TemporaryDirectory(prefix="harry lock ") as temporary:
+        with tempfile.TemporaryDirectory(prefix="sema lock ") as temporary:
             lock_path = Path(temporary) / "resource.lock"
             command = [sys.executable, "-c", probe, str(lock_path)]
             with lock_path.open("a+b") as handle:

@@ -9,7 +9,7 @@ export interface ChannelSocketOptions {
 }
 
 const RECOVERY_CONTINUITY_MS = 10_000;
-const SESSION_DRAFT_KEY = "harry-translate-session-draft-v1";
+const SESSION_DRAFT_KEY = "sema-translate-session-draft-v1";
 const SESSION_SAVE_DEBOUNCE_MS = 2_000;
 
 export type SessionExportFormat = "md" | "srt" | "json";

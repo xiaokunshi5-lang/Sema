@@ -5,9 +5,9 @@ import { useEffect, useId, useRef, useState } from "react";
 // 界面固定为浅色青柠一套（2026-12-12 定版）：夜间模式、多配色、
 // 左栏对比度选项已删除。旧版本地偏好在此清理，避免残留值生效。
 const LEGACY_PREFERENCE_KEYS = [
-  "harry.interface-appearance",
-  "harry.interface-theme",
-  "harry.sidebar-contrast",
+  "sema.interface-appearance",
+  "sema.interface-theme",
+  "sema.sidebar-contrast",
 ];
 
 export function useWorkspaceAppearance() {
@@ -92,12 +92,24 @@ export function WorkspacePreferences({ compactLabel = false }: { compactLabel?: 
   );
 }
 
-export function BrandMark() {
+export function BrandMark({ compact = false }: { compact?: boolean } = {}) {
   return (
-    <span className="settings-brand__mark" aria-hidden="true">
-      <svg viewBox="0 0 32 32" fill="none" width="28" height="28">
-        <path d="M5 9h13M5 14h9M5 20h17M5 25h13" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-        <path d="m22 9 5 5-5 5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    <span className="settings-brand__mark" aria-hidden="true" data-sema-brand-mark>
+      <svg
+        className="brand-mark__art"
+        viewBox="0 0 64 64"
+        fill="none"
+        width="100%"
+        height="100%"
+        preserveAspectRatio="xMidYMid meet"
+        shapeRendering="geometricPrecision"
+        focusable="false"
+      >
+        <g transform="translate(1.53 1.07) scale(.23)" stroke="currentColor" strokeWidth={compact ? 12.4 : 10.5} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M196 17 C186 13 171 14 161 16 C150 18 136 22 125 26 C113 30 102 34 92 38 C80 44 73 50 66 58 C59 66 53 73 48 80 C43 87 39 93 35 100 C32 107 29 113 26 120 C23 127 21 134 19 140 C17 147 16 154 16 160 C16 167 16 173 16 180 C16 187 18 193 20 200 C23 210 28 222 36 223 C40 222 33 208 35 198 C37 189 42 180 50 170 C59 158 72 149 87 140 C101 131 116 120 130 112 C147 102 162 91 172 79 C182 67 189 51 193 38 C196 29 198 20 196 17 Z" />
+          <path d="M194 54 C208 47 227 46 237 53 C246 61 251 79 249 98 C249 116 248 133 243 149 C237 169 226 185 211 200 C195 218 176 231 156 241 C140 248 120 255 101 255 C87 256 76 253 72 244 C74 229 82 213 94 196 C105 179 120 166 142 154 C162 144 182 132 200 116 C216 102 229 89 234 73 C237 62 231 51 222 50 C212 48 202 50 194 54 Z" />
+        </g>
+        <ellipse cx="134" cy="136" rx={compact ? 29.5 : 28} ry={compact ? 26.5 : 25} transform="translate(1.53 1.07) scale(.23) rotate(-38 134 136)" fill="currentColor" />
       </svg>
     </span>
   );
@@ -131,8 +143,8 @@ export function WindowsTitlebarControls() {
         onDoubleClick={toggleMaximize}
         onMouseDown={() => invoke("settings_window_start_dragging")}
       >
-        <BrandMark />
-        <span>HARRY Translate</span>
+        <BrandMark compact />
+        <span>Sema</span>
       </button>
       <div className="windows-titlebar__actions">
         <button type="button" aria-label="最小化" title="最小化" onClick={() => invoke("settings_window_minimize")}>

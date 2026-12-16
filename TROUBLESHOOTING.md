@@ -1,4 +1,4 @@
-# HARRY Translate V2 Mac 故障排查
+# Sema 故障排查
 
 ## 1. 先收集最小现场
 
@@ -7,7 +7,7 @@
 ```bash
 git status --short --branch
 cat .agents/runtime_port 2>/dev/null
-pgrep -fl 'harry-translate-mac|fullscreen-fixture'
+pgrep -fl 'sema|fullscreen-fixture'
 pgrep -fl 'app.main|legacy/v1/server.py'
 ```
 
@@ -72,14 +72,14 @@ stat -f '%Sp %N' .env
 检查进程和原生诊断：
 
 ```bash
-pgrep -fl 'harry-translate-mac|fullscreen-fixture'
+pgrep -fl 'sema|fullscreen-fixture'
 PORT_VALUE="$(cat .agents/runtime_port)"
 curl --fail --silent "http://127.0.0.1:${PORT_VALUE}/api/health"
 ```
 
 字幕 overlay 应为：
 
-- `HarrySubtitlePanel`；
+- `SemaSubtitlePanel`；
 - window level `1000`；
 - collection behavior 包含 `CanJoinAllSpaces` 与
   `FullScreenAuxiliary`；
@@ -131,7 +131,7 @@ exceptions`。当前安全路径是普通 `window.close()`。
 先只检查本项目进程：
 
 ```bash
-pgrep -fl 'harry-translate-mac|fullscreen-fixture'
+pgrep -fl 'sema|fullscreen-fixture'
 ```
 
 检查运行 identity：
@@ -165,7 +165,7 @@ PY
 ```
 
 不要执行 `killall python`。如存在最新崩溃报告，只检查与当前项目相关的
-`harry-translate-mac-*.ips`，不要用 `_exit(0)` 或吞异常掩盖问题。
+`sema-*.ips`，不要用 `_exit(0)` 或吞异常掩盖问题。
 
 ## 9. 端口缺失或被占用
 
@@ -238,18 +238,18 @@ SHA-256 为
 先确认不是下载损坏：
 
 ```bash
-shasum -a 256 "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
-hdiutil verify "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
+shasum -a 256 "$HOME/Downloads/Sema_0.2.1_aarch64.dmg"
+hdiutil verify "$HOME/Downloads/Sema_0.2.1_aarch64.dmg"
 ```
 
 哈希必须与 Release 的 `.sha256` 一致，`hdiutil verify` 必须成功。若两项
 均正常，但 Apple Silicon 上仍提示“已损坏”，通常是浏览器 quarantine
 作用于未公证的 ad-hoc 包，而不是文件真的损坏。
 
-把应用拖入 Applications 后，只对 HARRY 应用执行：
+把应用拖入 Applications 后，只对 Sema 应用执行：
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/HARRY Translate.app"
+xattr -dr com.apple.quarantine "/Applications/Sema.app"
 ```
 
 然后再次启动。不要关闭系统全局 Gatekeeper，也不要修改其他应用的隔离
@@ -308,7 +308,7 @@ gitleaks git --redact --no-banner --log-opts=--all .
 
 - 同一窗口崩溃连续出现两次；
 - 5 次原生 smoke 中出现新 `.ips`；
-- 零项目进程时仍残留 HARRY 窗口；
+- 零项目进程时仍残留 Sema 窗口；
 - 修复需要破坏单窗、单会话、零计量或零音效不变量；
 - 需要关闭 TLS、提交密钥或依赖私有商业授权。
 

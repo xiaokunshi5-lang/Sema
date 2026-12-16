@@ -40,8 +40,8 @@ class BootstrapRuntimeTests(unittest.TestCase):
             lock_dir.mkdir(parents=True)
             (lock_dir / "pid").write_text("999999\n", encoding="utf-8")
             environment = os.environ.copy()
-            environment["HARRY_BOOTSTRAP_PREPARE_ONLY"] = "1"
-            environment["HARRY_BOOTSTRAP_SKIP_SYNC"] = "1"
+            environment["SEMA_BOOTSTRAP_PREPARE_ONLY"] = "1"
+            environment["SEMA_BOOTSTRAP_SKIP_SYNC"] = "1"
             result = subprocess.run(
                 ["bash", "scripts/bootstrap_macos.sh"],
                 cwd=sandbox,
@@ -107,7 +107,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
             )
 
             environment = os.environ.copy()
-            environment["HARRY_BOOTSTRAP_PREPARE_ONLY"] = "1"
+            environment["SEMA_BOOTSTRAP_PREPARE_ONLY"] = "1"
             environment["PATH"] = f"{sandbox / 'fake-bin'}:{environment['PATH']}"
             first = subprocess.run(
                 ["bash", "scripts/bootstrap_macos.sh"],
@@ -178,7 +178,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
                         return
                     body = json.dumps(
                         {
-                            "service": "harry-translate-v2",
+                            "service": "sema-translate",
                             "pid": backend_pid,
                             "project_root": str(sandbox.resolve()),
                             "frontend_fingerprint": fingerprint,
@@ -200,7 +200,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
             server_thread.start()
             backend_port = int(server.server_address[1])
             state = {
-                "service": "harry-translate-v2",
+                "service": "sema-translate",
                 "pid": backend_pid,
                 "port": backend_port,
                 "project_root": str(sandbox.resolve()),
@@ -217,7 +217,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
             )
 
             environment = os.environ.copy()
-            environment["HARRY_BOOTSTRAP_SKIP_SYNC"] = "1"
+            environment["SEMA_BOOTSTRAP_SKIP_SYNC"] = "1"
             process = subprocess.Popen(
                 ["bash", "scripts/bootstrap_macos.sh", "--no-open-settings"],
                 cwd=sandbox,
@@ -353,7 +353,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
             venv_python = sandbox / ".venv-v2" / "bin" / "python"
             venv_python.parent.mkdir(parents=True)
             venv_python.symlink_to(ROOT / ".venv-v2" / "bin" / "python")
-            tauri_bin = sandbox / "src-tauri" / "target" / "debug" / "harry-translate-mac"
+            tauri_bin = sandbox / "src-tauri" / "target" / "debug" / "sema"
             tauri_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             tauri_bin.chmod(0o755)
             marker = sandbox / "cargo-called"
@@ -407,7 +407,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
                 def do_GET(self) -> None:  # noqa: N802
                     if self.path.startswith("/api/health?fast=1"):
                         payload = {
-                            "service": "harry-translate-v2",
+                            "service": "sema-translate",
                             "pid": backend_pid,
                             "project_root": str(sandbox.resolve()),
                             "frontend_fingerprint": fingerprint,
@@ -416,7 +416,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
                         }
                     elif self.path == "/api/overlay/status":
                         payload = {
-                            "service": "harry-translate-v2",
+                            "service": "sema-translate",
                             "running": True,
                             "registered": True,
                             "visible": True,
@@ -450,7 +450,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
             server_thread.start()
             backend_port = int(server.server_address[1])
             runtime_state = {
-                "service": "harry-translate-v2",
+                "service": "sema-translate",
                 "pid": backend_pid,
                 "port": backend_port,
                 "project_root": str(sandbox.resolve()),
@@ -467,7 +467,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
             )
 
             environment = os.environ.copy()
-            environment["HARRY_BOOTSTRAP_SKIP_SYNC"] = "1"
+            environment["SEMA_BOOTSTRAP_SKIP_SYNC"] = "1"
             environment["PATH"] = f"{sandbox / 'fake-bin'}:{environment['PATH']}"
             process = subprocess.Popen(
                 ["bash", "scripts/bootstrap_macos.sh", "--desktop"],
@@ -543,7 +543,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
 
             started = sandbox / "tauri-started"
             release = sandbox / "tauri-release"
-            tauri_bin = sandbox / "src-tauri" / "target" / "debug" / "harry-translate-mac"
+            tauri_bin = sandbox / "src-tauri" / "target" / "debug" / "sema"
             tauri_bin.write_text(
                 "#!/bin/sh\n"
                 f"touch {shlex.quote(str(started))}\n"
@@ -563,7 +563,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
                 def do_GET(self) -> None:  # noqa: N802
                     if self.path.startswith("/api/health?fast=1"):
                         payload = {
-                            "service": "harry-translate-v2",
+                            "service": "sema-translate",
                             "pid": backend_pid,
                             "project_root": str(sandbox.resolve()),
                             "frontend_fingerprint": fingerprint,
@@ -573,7 +573,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
                     elif self.path == "/api/overlay/status":
                         registered = started.exists()
                         payload = {
-                            "service": "harry-translate-v2",
+                            "service": "sema-translate",
                             "running": registered,
                             "registered": registered,
                             "visible": registered,
@@ -596,7 +596,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
             server_thread.start()
             backend_port = int(server.server_address[1])
             state = {
-                "service": "harry-translate-v2",
+                "service": "sema-translate",
                 "pid": backend_pid,
                 "port": backend_port,
                 "project_root": str(sandbox.resolve()),
@@ -613,7 +613,7 @@ class BootstrapRuntimeTests(unittest.TestCase):
             )
 
             environment = os.environ.copy()
-            environment["HARRY_BOOTSTRAP_SKIP_SYNC"] = "1"
+            environment["SEMA_BOOTSTRAP_SKIP_SYNC"] = "1"
             environment["PATH"] = f"{sandbox / 'fake-bin'}:{environment['PATH']}"
             process = subprocess.Popen(
                 ["bash", "scripts/bootstrap_macos.sh", "--desktop"],

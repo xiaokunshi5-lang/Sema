@@ -115,7 +115,7 @@ class ReproR155ApiTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         payload = json.loads(response.body)
         self.assertTrue(payload["fast"])
-        self.assertEqual(payload["service"], "harry-translate-v2")
+        self.assertEqual(payload["service"], "sema-translate")
         self.assertEqual(payload["pid"], os.getpid())
         self.assertEqual(Path(payload["project_root"]), self.root.resolve())
         self.assertRegex(payload["frontend_fingerprint"], r"^[0-9a-f]{12,64}$")
@@ -316,7 +316,7 @@ class ReproR155BootstrapContractTests(unittest.TestCase):
             "launch.lock",
             ".venv-v2.lockhash",
             "cargo-build.fingerprint",
-            "HARRY_ATTACH_BACKEND_URL",
+            "SEMA_ATTACH_BACKEND_URL",
             "/api/health?fast=1",
             "/settings",
         ]:

@@ -19,7 +19,7 @@ WebView could therefore leave the microphone or upstream Qwen session running.
 
 ## Decision
 
-1. Tauri startup configures the existing `HarrySubtitlePanel` geometry,
+1. Tauri startup configures the existing `SemaSubtitlePanel` geometry,
    collection behavior, and presentation, but does not display it. The control
    server and `overlay_get_visibility` both begin at `visible=false`.
 2. Initial Sidecar control registration is attempted synchronously for at most

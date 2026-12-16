@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-TAURI_BINARY = ROOT / "src-tauri" / "target" / "debug" / "harry-translate-mac"
+TAURI_BINARY = ROOT / "src-tauri" / "target" / "debug" / "sema"
 PLACEHOLDER = "sk-your-dashscope-api-key-here"
 LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 FULLSCREEN_FIXTURE = ROOT / "tests" / "smoke" / "fullscreen_fixture.swift"
@@ -29,9 +29,9 @@ let rows = windows.compactMap { item -> [String: Any]? in
     let pid = item[kCGWindowOwnerPID as String] as? Int ?? -1
     let name = item[kCGWindowName as String] as? String ?? ""
     let layer = item[kCGWindowLayer as String] as? Int ?? -1
-    guard owner.contains("harry-translate-mac")
-        || owner.contains("HARRY Translate")
-        || name.contains("HARRY Translate")
+    guard owner.contains("sema")
+        || owner.contains("Sema")
+        || name.contains("Sema")
         || owner.contains("fullscreen-fixture")
         || name.contains("R155S Fullscreen Fixture") else {
         return nil
@@ -269,16 +269,16 @@ def _start_overlay(
     overlay_environment = environment.copy()
     overlay_environment.update(
         {
-            "HARRY_PROJECT_ROOT": str(root),
-            "HARRY_ATTACH_BACKEND_URL": f"http://127.0.0.1:{backend_port}",
-            "HARRY_OWNER_PID": str(backend_pid),
-            "HARRY_INSTANCE_TOKEN": instance_token,
+            "SEMA_PROJECT_ROOT": str(root),
+            "SEMA_ATTACH_BACKEND_URL": f"http://127.0.0.1:{backend_port}",
+            "SEMA_OWNER_PID": str(backend_pid),
+            "SEMA_INSTANCE_TOKEN": instance_token,
         }
     )
     if open_settings:
-        overlay_environment.pop("HARRY_NO_OPEN_SETTINGS", None)
+        overlay_environment.pop("SEMA_NO_OPEN_SETTINGS", None)
     else:
-        overlay_environment["HARRY_NO_OPEN_SETTINGS"] = "1"
+        overlay_environment["SEMA_NO_OPEN_SETTINGS"] = "1"
     process = subprocess.Popen(
         [str(TAURI_BINARY)],
         cwd=ROOT,
@@ -326,7 +326,7 @@ def main() -> int:
         raise AssertionError(f"missing Tauri binary: {TAURI_BINARY}")
 
     evidence: dict[str, Any] = {}
-    with tempfile.TemporaryDirectory(prefix="harry-r155s-native-smoke-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="sema-r155s-native-smoke-") as temporary:
         root = Path(temporary)
         (root / "config").mkdir()
         (root / ".env.example").write_text(
@@ -339,7 +339,7 @@ def main() -> int:
             {
                 "DASHSCOPE_API_KEY": PLACEHOLDER,
                 "PYTHONUNBUFFERED": "1",
-                "HARRY_NO_OPEN_SETTINGS": "1",
+                "SEMA_NO_OPEN_SETTINGS": "1",
             }
         )
         backend: subprocess.Popen[str] | None = None
@@ -407,7 +407,7 @@ def main() -> int:
                 time.sleep(0.1)
             _assert_panel(
                 diagnostics["overlay"],
-                "HarrySubtitlePanel",
+                "SemaSubtitlePanel",
                 expected_visible=False,
             )
             _assert_panel(
@@ -436,7 +436,7 @@ def main() -> int:
                 time.sleep(0.1)
             else:
                 raise AssertionError("launch did not make the overlay visible")
-            _assert_panel(diagnostics["overlay"], "HarrySubtitlePanel")
+            _assert_panel(diagnostics["overlay"], "SemaSubtitlePanel")
             evidence["launch"] = launch_payload
 
             for cycle in range(3):

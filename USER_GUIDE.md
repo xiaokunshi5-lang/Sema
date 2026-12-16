@@ -1,11 +1,11 @@
-# HARRY Translate V2 Mac 用户指南
+# Sema 用户指南
 
 ## 启动
 
 首次使用先准备环境：
 
 ```bash
-HARRY_BOOTSTRAP_PREPARE_ONLY=1 ./启动同传系统.command
+SEMA_BOOTSTRAP_PREPARE_ONLY=1 ./启动同传系统.command
 ```
 
 启动原生字幕浮窗：
@@ -55,7 +55,7 @@ Issue 或日志。
 ## 打开设置
 
 正常启动后直接使用原生设置窗口。关闭窗口只会隐藏它；再次点击 Dock 图标、
-在 Finder 中打开应用、选择菜单栏 `HARRY Translate > 打开设置窗口`，或按
+在 Finder 中打开应用、选择菜单栏 `Sema > 打开设置窗口`，或按
 `Command + ,` 可以重新显示。
 
 终端会输出实际端口，也可以读取：
@@ -83,7 +83,7 @@ http://127.0.0.1:<port>/settings
 - 浮窗内部只有字幕，没有按钮或链接。
 - 在非穿透状态可拖动和缩放。历史 collapsed 配置会自动迁移为可交互的
   expanded 浮窗；若更新后仍不能缩放，先完全退出并重新打开 `0.2.1`。
-- 从菜单栏 `harry-tray` 切换沉浸模式、锁定穿透、重置位置和退出。
+- 从菜单栏 `sema-tray` 切换沉浸模式、锁定穿透、重置位置和退出。
 - 穿透后仍可从托盘或原生设置窗口恢复。
 - 字幕会显示在支持的原生全屏 Space 上方。
 - 单窗双语模式和各自字号可在设置中实时预览和保存。
@@ -146,8 +146,8 @@ http://127.0.0.1:<port>/settings
 ## 退出
 
 推荐使用设置窗口底部的“退出应用”、菜单栏
-`HARRY Translate > 退出 HARRY Translate`、`Command + Q`，或从
-`harry-tray` 选择“退出 HARRY Translate”。这些入口会先停止实时翻译和
+`Sema > 退出 Sema`、`Command + Q`，或从
+`sema-tray` 选择“退出 Sema”。这些入口会先停止实时翻译和
 本地服务，再关闭应用。
 
 关闭设置窗口本身只隐藏控制面，不会退出应用。后端异常退出后，Tauri
@@ -156,7 +156,7 @@ http://127.0.0.1:<port>/settings
 如遇异常：
 
 ```bash
-pgrep -fl 'harry-translate-mac|fullscreen-fixture'
+pgrep -fl 'sema|fullscreen-fixture'
 ```
 
 不要使用 `killall python`。详细步骤见

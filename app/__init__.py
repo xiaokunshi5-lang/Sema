@@ -1,1 +1,1 @@
-"""HARRY Translate V2 application package."""
+"""Sema application package."""

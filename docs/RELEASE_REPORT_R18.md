@@ -6,10 +6,10 @@
 > - 修改日期：`2026-12-13`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明
-> - 主题：HARRY Translate V2 Mac R18 验收与发布记录
+> - 主题：Sema R18 验收与发布记录
 <!-- HT-DOC-METADATA END -->
 
-# HARRY Translate V2 Mac R18 验收与发布记录
+# Sema R18 验收与发布记录
 
 > **目标平台**：Apple Silicon Mac，macOS 13 及以上
 > **验收日期**：2026-11-24
@@ -40,7 +40,7 @@
 | 关闭后停流、释放麦克风并保留既有字幕历史 | PASS |
 | 失败或重新聚焦时使用后端真实状态，不出现假开关 | PASS |
 | 设置按钮、应用菜单、`Cmd+Q` 和托盘均可受控退出 | PASS |
-| 退出后无 `harry-translate-mac` 或 `harry-sidecar` 残留 | PASS |
+| 退出后无 `sema` 或 `sema-sidecar` 残留 | PASS |
 
 ## 2. 四轮修复分别解决了什么
 
@@ -75,7 +75,7 @@ Dock、Finder、应用菜单、托盘和 `Cmd+,` 都能把它叫回来，也不�
    `signature_mode=adhoc_local` 与 `notarized=false`，不能冒充已公证。
 
 当前公开资产走的是第二条轨道。它仍可能在浏览器 quarantine 场景显示
-“已损坏”；先验证哈希与 DMG 结构，再只对 `/Applications/HARRY Translate.app`
+“已损坏”；先验证哈希与 DMG 结构，再只对 `/Applications/Sema.app`
 清除 quarantine。禁止关闭系统全局 Gatekeeper。
 
 ## 3. 自动验证证据
@@ -103,11 +103,11 @@ Dock、Finder、应用菜单、托盘和 `Cmd+,` 都能把它叫回来，也不�
 ## 4. 发布产物
 
 - Release：`v2.0-r18-ready`
-- 资产：`HARRY.Translate_0.2.0_aarch64.dmg`
+- 资产：`Sema_0.2.0_aarch64.dmg`
 - 文件大小：`22,222,266` 字节
 - SHA-256：
   `d3f919480afedac359eee8cb26f7848b5bc751cc571da0dd626d71ce96b1efbf`
-- 校验文件：`HARRY.Translate_0.2.0_aarch64.dmg.sha256`
+- 校验文件：`Sema_0.2.0_aarch64.dmg.sha256`
 - 应用内部版本：`0.2.0`
 
 应用内部版本没有为了这次修复单独升号，所以文件名和 `0.2.0` 本身不能区分

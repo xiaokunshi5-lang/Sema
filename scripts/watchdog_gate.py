@@ -36,7 +36,7 @@ CHEAT_PATTERN = re.compile(
 # remain blocked, including expressions that mask failures on Windows.
 PLATFORM_SKIP_GUARD = re.compile(
     r'^\+[ \t]*@unittest\.skipUnless\(os\.name == "nt"'
-    r'( and os\.environ\.get\("HARRY_WASAPI_HARDWARE"\) == "1")?, "[A-Za-z0-9 -]+"\)$'
+    r'( and os\.environ\.get\("SEMA_WASAPI_HARDWARE"\) == "1")?, "[A-Za-z0-9 -]+"\)$'
 )
 FAILURE_LINE_PATTERN = re.compile(
     r"^(FAILED|ERROR|FAIL|not ok|✕|AssertionError|.*(?:failed|error)[: ])",
@@ -349,11 +349,11 @@ def run_self_test() -> int:
         print("WATCHDOG SELF-TEST FAIL: cheat scan")
         return 104
     platform_guard = '+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")'
-    hardware_guard = '+@unittest.skipUnless(os.name == "nt" and os.environ.get("HARRY_WASAPI_HARDWARE") == "1", "opt-in Windows WASAPI hardware probe")'
+    hardware_guard = '+@unittest.skipUnless(os.name == "nt" and os.environ.get("SEMA_WASAPI_HARDWARE") == "1", "opt-in Windows WASAPI hardware probe")'
     bad_guards = (
         platform_guard.replace('== "nt"', '!= "nt"'),
         platform_guard + '  # extra expression',
-        hardware_guard.replace('"HARRY_WASAPI_HARDWARE"', '"SKIP_TESTS"'),
+        hardware_guard.replace('"SEMA_WASAPI_HARDWARE"', '"SKIP_TESTS"'),
     )
     if detect_cheat_hits(platform_guard + "\n" + hardware_guard) or not all(
         detect_cheat_hits(guard) for guard in bad_guards

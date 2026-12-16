@@ -65,7 +65,7 @@ mod macos {
     use tauri_nspanel::{ManagerExt, PanelHandle, WebviewWindowExt};
 
     tauri_nspanel::tauri_panel! {
-        panel!(HarrySubtitlePanel {
+        panel!(SemaSubtitlePanel {
             config: {
                 can_become_key_window: true,
                 can_become_main_window: false,
@@ -75,7 +75,7 @@ mod macos {
             }
         })
 
-        panel!(HarrySummaryPanel {
+        panel!(SemaSummaryPanel {
             config: {
                 can_become_key_window: true,
                 can_become_main_window: false,
@@ -114,10 +114,10 @@ mod macos {
         }
         match kind {
             NativePanelKind::Overlay => window
-                .to_panel::<HarrySubtitlePanel>()
+                .to_panel::<SemaSubtitlePanel>()
                 .map_err(|error| format!("overlay_panel_conversion_failed: {error}")),
             NativePanelKind::Summary => window
-                .to_panel::<HarrySummaryPanel>()
+                .to_panel::<SemaSummaryPanel>()
                 .map_err(|error| format!("summary_panel_conversion_failed: {error}")),
         }
     }

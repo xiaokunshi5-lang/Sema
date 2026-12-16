@@ -1,6 +1,6 @@
 # Contributing
 
-This is the single source repository for HARRY Translate V2. The accepted
+This is the single source repository for Sema. The accepted
 macOS release is `v2.0-r18.1-ready` (application version `0.2.1`). Windows work
 starts from that source tree and follows the supplied R01-R17 plan in seven
 stages. Windows is not a released product until the physical-device and user

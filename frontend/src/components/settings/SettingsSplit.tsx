@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useLocale } from "../../i18n/Locale";
 
-const storagePrefix = "harry.settings.layout.";
+const storagePrefix = "sema.settings.layout.";
 const ranges = {
   sidebar: { min: 12, max: 25, initial: 17 },
   preview: { min: 27, max: 45, initial: 36 },

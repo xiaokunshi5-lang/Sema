@@ -143,7 +143,7 @@ class NativeSettingsLifecycleReproductionTests(unittest.TestCase):
         self.assertIn("pub fn shutdown_for_application_exit", sidecar_full)
         self.assertIn("fn request_overlay_hide", controls)
         self.assertIn("打开设置窗口", tray)
-        self.assertIn("退出 HARRY Translate", tray)
+        self.assertIn("退出 Sema", tray)
         self.assertIn("request_application_exit(app.clone())", tray)
         self.assertNotIn("退出悬浮窗", tray)
 
@@ -204,7 +204,7 @@ class NativeSettingsLifecycleReproductionTests(unittest.TestCase):
             : bootstrap.index("start_desktop_overlay()")
         ]
         self.assertNotIn(
-            "HARRY_NO_OPEN_SETTINGS=1",
+            "SEMA_NO_OPEN_SETTINGS=1",
             launch_section,
             "desktop launcher must let the host open its native settings window",
         )

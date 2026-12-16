@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn scratch_recovers_only_abandoned_runs_with_leases() {
         let project = std::env::temp_dir().join(format!(
-            "harry scratch 验收 {}-{}",
+            "sema scratch 验收 {}-{}",
             std::process::id(),
             RUN_SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ));

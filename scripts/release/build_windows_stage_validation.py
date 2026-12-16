@@ -190,7 +190,7 @@ def build_archive(stage: int, output: Path, source_commit: str) -> tuple[str, in
     if resolved != git("rev-parse", "--verify", "HEAD^{commit}"):
         raise BuildFailure("source commit must match the checked-out HEAD")
 
-    with tempfile.TemporaryDirectory(prefix="harry-stage-validation-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="sema-stage-validation-") as temporary:
         package_root = Path(temporary) / "package"
         package_root.mkdir(parents=True)
         for destination, source in inputs.items():
