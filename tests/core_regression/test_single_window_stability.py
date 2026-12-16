@@ -391,7 +391,7 @@ class SingleWindowStabilityTests(unittest.TestCase):
                     quota = json.loads(add_resp.body)["quota"]
                     self.assertLessEqual(quota["wire_bytes"], 6144)
 
-                    # Switch target language zh->en to zh->fr and audio_input=system (missing loopback)
+                    # Switch target language zh->en to zh->fr and preserve system mode
                     started = time.perf_counter()
                     with patch(
                         "app.main.probe_system_audio",
@@ -419,7 +419,7 @@ class SingleWindowStabilityTests(unittest.TestCase):
                     switch_payload = json.loads(switch_resp.body)
                     self.assertEqual(switch_payload["channel_b_status"], "loopback_missing")
                     self.assertTrue(switch_payload["system_audio_idle"])
-                    self.assertEqual(switch_payload["user_settings"]["audio_input"], "microphone")
+                    self.assertEqual(switch_payload["user_settings"]["audio_input"], "system")
                     self.assertTrue(first_engine.finish_sent)
                     self.assertTrue(first_engine.closed)
                     self.assertLess(elapsed_ms, 250.0)

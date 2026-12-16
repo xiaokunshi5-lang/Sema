@@ -415,6 +415,14 @@ class ConfigStore:
             if correction_model in {"qwen-turbo", "qwen-flash"}
             else DEFAULT_SETTINGS["correction_model"]
         )
+        audio_input = str(
+            normalized.get("audio_input", DEFAULT_SETTINGS["audio_input"])
+        ).strip().casefold()
+        normalized["audio_input"] = (
+            audio_input
+            if audio_input in {"microphone", "system", "both"}
+            else DEFAULT_SETTINGS["audio_input"]
+        )
         normalized["correction_gap_ms"] = cls._normalize_int(
             normalized.get("correction_gap_ms"),
             default=int(DEFAULT_SETTINGS["correction_gap_ms"]),
