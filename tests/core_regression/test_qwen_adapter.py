@@ -329,6 +329,28 @@ class QwenAdapterTests(unittest.TestCase):
         self.assertTrue(engine._last_health_at > 0)
         engine.close()
 
+    def test_close_frame_1007_marks_quota_error_instead_of_generic_disconnect(self) -> None:
+        socket = ControlFrameSocket()
+        engine = QwenRealtimeAdapter(
+            api_key="sk-test1234567890abcd",
+            target_lang="zh",
+            enable_health_check=False,
+        )
+        engine._running = True
+        engine._socket = socket
+        engine._state = EngineState.READY
+        socket.push_control(
+            websocket.ABNF.OPCODE_CLOSE,
+            (1007).to_bytes(2, "big") + b"rate limit exceeded",
+        )
+
+        engine._read_until_disconnect()
+
+        self.assertEqual(engine.current_state, EngineState.QUOTA_ERROR)
+        self.assertIn("1007", engine.current_reason)
+        self.assertIn("rate limit exceeded", engine.current_reason)
+        engine.close()
+
     def test_response_usage_is_ignored_and_callback_errors_are_isolated(self) -> None:
         events: list[dict[str, Any]] = []
         structured: list[Any] = []

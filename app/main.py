@@ -8,9 +8,9 @@ import atexit
 import hashlib
 import json
 import os
+import re
 import signal
 import socket
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -26,7 +26,6 @@ from typing import Any
 from urllib.parse import urlparse
 import urllib.request
 
-import certifi
 import uvicorn
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,9 +37,16 @@ from app.audio.mixer import PcmMixer
 from app.audio.device_probe import probe_system_audio
 from app.bypass.patch_worker import PatchWorker
 from app.bypass.summary_worker import SummaryWorker
+from app.account_client import (
+    SESSION_FILENAME,
+    AccountGatewayClient,
+    AccountGatewayError,
+    AccountSessionStore,
+)
 from app.config_store import ConfigStore
+from app.engines.aidge_bidirectional import AidgeBidirectionalAdapter
+from app.engines.base import EngineState
 from app.engines import (
-    DEFAULT_QWEN_WS_URL,
     EngineRegistry,
     OpenAICompatibleAdapter,
     QwenRealtimeAdapter,
@@ -1332,9 +1338,9 @@ def probe_provider_endpoint(
     workspace_id: str,
     configured_url: str,
     model: str,
-    timeout: float = 5.0,
+    timeout: float = 8.0,
 ) -> dict[str, Any]:
-    """Perform a bounded TLS reachability check without starting a translation."""
+    """Perform a bounded authenticated handshake without sending audio."""
 
     if provider != "qwen":
         return {
@@ -1344,6 +1350,10 @@ def probe_provider_endpoint(
             "latency_ms": None,
             "error_code": "provider_probe_not_implemented",
         }
+    engine: QwenRealtimeAdapter | None = None
+    started = time.perf_counter()
+    last_state = "idle"
+    last_reason = ""
     try:
         url = resolve_ws_url(
             configured_url,
@@ -1351,23 +1361,85 @@ def probe_provider_endpoint(
             model=model,
             workspace_id=workspace_id,
         )
-        host = urlparse(url).hostname
-        if not host:
-            raise ValueError("endpoint_host_missing")
-        started = time.perf_counter()
-        context = ssl.create_default_context(cafile=certifi.where())
-        with socket.create_connection((host, 443), timeout=timeout) as raw:
-            with context.wrap_socket(raw, server_hostname=host) as tls:
-                tls.getpeercert()
-        latency_ms = round((time.perf_counter() - started) * 1_000, 2)
+        engine = QwenRealtimeAdapter(
+            api_key=api_key,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            workspace_id=workspace_id,
+            ws_url=configured_url,
+            model=model,
+            event_callback=lambda _event: None,
+            connect_timeout=min(5.0, max(1.0, float(timeout))),
+            setup_timeout=min(5.0, max(1.0, float(timeout))),
+            enable_health_check=False,
+            session_finish_drain=0.0,
+        )
+        if not engine.connect():
+            raise RuntimeError("engine_connect_failed")
+        deadline = time.monotonic() + max(1.0, float(timeout))
+        while time.monotonic() < deadline:
+            raw_state = getattr(engine, "current_state", "idle")
+            last_state = str(getattr(raw_state, "value", raw_state) or "idle")
+            last_reason = str(getattr(engine, "current_reason", "") or "")
+            if last_state == "ready":
+                latency_ms = round((time.perf_counter() - started) * 1_000, 2)
+                return {
+                    "ok": True,
+                    "provider": provider,
+                    "routed_endpoint": _safe_endpoint_label(url),
+                    "latency_ms": latency_ms,
+                    "error_code": None,
+                    "message": "鉴权与实时会话握手成功",
+                    "hint": "测试未发送音频；开始同传时由本机直接连接该阿里云端点。",
+                    "handshake_stage": "ready",
+                    "upstream_error_code": None,
+                    "source_lang": source_lang,
+                    "target_lang": target_lang,
+                }
+            if last_state in {"auth_error", "quota_error", "closed"}:
+                break
+            time.sleep(0.05)
+
+        elapsed_ms = round((time.perf_counter() - started) * 1_000, 2)
+        safe_reason = last_reason[:64]
+        if last_state == "auth_error":
+            return {
+                "ok": False,
+                "provider": provider,
+                "routed_endpoint": "",
+                "latency_ms": None,
+                "error_code": "auth_failed",
+                "message": "API Key 鉴权未通过",
+                "hint": "确认 Key 有效、已开通实时翻译模型权限；私有 MaaS Key 还需正确 Workspace。",
+                "handshake_stage": last_state,
+                "upstream_error_code": safe_reason,
+                "elapsed_ms": elapsed_ms,
+            }
+        if last_state == "quota_error":
+            return {
+                "ok": False,
+                "provider": provider,
+                "routed_endpoint": "",
+                "latency_ms": None,
+                "error_code": "quota_exceeded",
+                "message": "实时翻译服务限流或额度不足",
+                "hint": "检查阿里云账号余额、服务额度或稍后重试。",
+                "handshake_state": last_state,
+                "handshake_stage": last_state,
+                "upstream_error_code": safe_reason,
+                "elapsed_ms": elapsed_ms,
+            }
         return {
-            "ok": True,
+            "ok": False,
             "provider": provider,
-            "routed_endpoint": _safe_endpoint_label(url),
-            "latency_ms": latency_ms,
-            "error_code": None,
-            "source_lang": source_lang,
-            "target_lang": target_lang,
+            "routed_endpoint": "",
+            "latency_ms": None,
+            "error_code": "handshake_failed",
+            "message": "实时翻译会话握手未完成",
+            "hint": "检查本机网络、代理、防火墙、DNS、系统时间后重试。",
+            "handshake_stage": last_state or "timeout",
+            "upstream_error_code": safe_reason,
+            "elapsed_ms": elapsed_ms,
         }
     except Exception as error:
         return {
@@ -1375,8 +1447,305 @@ def probe_provider_endpoint(
             "provider": provider,
             "routed_endpoint": "",
             "latency_ms": None,
-            "error_code": getattr(error, "code", None) or "tls_probe_failed",
+            "error_code": getattr(error, "code", None) or "handshake_failed",
+            "message": "实时翻译会话握手未能启动",
+            "hint": "请检查网络、API Key、Workspace，或稍后重试。",
         }
+    finally:
+        if engine is not None:
+            try:
+                engine.close()
+            except Exception:
+                pass
+
+
+def _provider_test_checked_at() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _provider_test_snapshot(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    snapshot: dict[str, Any] = {}
+    for key in (
+        "ok",
+        "provider",
+        "routed_endpoint",
+        "latency_ms",
+        "error_code",
+        "message",
+        "hint",
+        "checked_at",
+        "handshake_stage",
+        "upstream_error_code",
+        "elapsed_ms",
+    ):
+        value = raw.get(key)
+        if value is None:
+            snapshot[key] = None
+        elif isinstance(value, bool):
+            snapshot[key] = value
+        elif isinstance(value, (int, float)):
+            if isinstance(value, float) and not (
+                value == value and abs(value) != float("inf")
+            ):
+                continue
+            snapshot[key] = value
+        elif isinstance(value, str):
+            snapshot[key] = value[:240]
+    missing_fields = raw.get("missing_fields")
+    if isinstance(missing_fields, list):
+        allowed_missing = {"access_key_id", "access_key_secret", "api_key"}
+        snapshot["missing_fields"] = [
+            item
+            for item in missing_fields
+            if isinstance(item, str) and item in allowed_missing
+        ]
+    return snapshot
+
+
+def _provider_test_payload(
+    provider: str,
+    *,
+    ok: bool,
+    routed_endpoint: str = "",
+    latency_ms: float | None = None,
+    error_code: str | None = None,
+    message: str = "",
+    hint: str = "",
+    checked_at: str | None = None,
+    handshake_stage: str | None = None,
+    upstream_error_code: str | None = None,
+    missing_fields: list[str] | None = None,
+    elapsed_ms: float | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "ok": ok,
+        "provider": provider,
+        "routed_endpoint": routed_endpoint,
+        "latency_ms": latency_ms,
+        "error_code": error_code,
+    }
+    if message:
+        payload["message"] = message
+    if hint:
+        payload["hint"] = hint
+    if checked_at:
+        payload["checked_at"] = checked_at
+    if handshake_stage is not None:
+        payload["handshake_stage"] = handshake_stage
+    if upstream_error_code is not None:
+        payload["upstream_error_code"] = upstream_error_code
+    if missing_fields is not None:
+        payload["missing_fields"] = list(missing_fields)
+    if elapsed_ms is not None:
+        payload["elapsed_ms"] = elapsed_ms
+    return payload
+
+
+_SAFE_PROBE_TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+
+
+def _safe_probe_token(value: Any) -> str:
+    token = str(value or "").strip()
+    return token if _SAFE_PROBE_TOKEN.fullmatch(token) else ""
+
+
+def _aidge_missing_credentials_result(
+    missing_fields: list[str],
+    *,
+    checked_at: str | None = None,
+) -> dict[str, Any]:
+    labels: list[str] = []
+    if "access_key_id" in missing_fields:
+        labels.append("AccessKey ID")
+    if "access_key_secret" in missing_fields:
+        labels.append("AccessKey Secret")
+    missing_label = " 和 ".join(labels) if labels else "阿里云 AccessKey"
+    return _provider_test_payload(
+        "aidge_bidirectional",
+        ok=False,
+        error_code="missing_api_key",
+        message=f"还缺少 {missing_label}",
+        hint="请填写并保存缺失项，然后重新点击“测试连接”。",
+        checked_at=checked_at or _provider_test_checked_at(),
+        handshake_stage="not_started",
+        missing_fields=missing_fields,
+        elapsed_ms=0.0,
+    )
+
+
+def _wait_for_aidge_probe_result(
+    engine: AidgeBidirectionalAdapter,
+    *,
+    started: float,
+    checked_at: str,
+    timeout: float = 18.0,
+) -> dict[str, Any]:
+    last_state = "idle"
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    while time.monotonic() < deadline:
+        raw_state = getattr(engine, "current_state", "idle")
+        last_state = str(getattr(raw_state, "value", raw_state) or "idle")
+        if last_state == "ready":
+            latency_ms = round((time.perf_counter() - started) * 1_000, 2)
+            return _provider_test_payload(
+                "aidge_bidirectional",
+                ok=True,
+                routed_endpoint="Aidge 实时语音同传（会话握手成功）",
+                latency_ms=latency_ms,
+                message="连接成功，鉴权与实时会话握手已通过",
+                hint="测试未发送音频；开始实时翻译时会沿用这组已保存的凭据。",
+                checked_at=checked_at,
+                handshake_stage="ready",
+                elapsed_ms=latency_ms,
+            )
+        if last_state in {
+            "auth_error",
+            "quota_error",
+            "reconnecting",
+            "closed",
+            "error",
+        }:
+            break
+        time.sleep(0.05)
+
+    diagnostics: dict[str, Any] = {}
+    snapshot = getattr(engine, "diagnostics_snapshot", None)
+    if callable(snapshot):
+        try:
+            candidate = snapshot()
+            if isinstance(candidate, dict):
+                diagnostics = candidate
+        except Exception:
+            diagnostics = {}
+    handshake_stage = _safe_probe_token(diagnostics.get("handshake_state"))
+    if not handshake_stage:
+        handshake_stage = _safe_probe_token(last_state)
+    errors = diagnostics.get("errors")
+    upstream_error_code = ""
+    if isinstance(errors, dict):
+        upstream_error_code = _safe_probe_token(errors.get("last_code"))
+    elapsed_ms = round((time.perf_counter() - started) * 1_000, 2)
+
+    if last_state == "auth_error" or handshake_stage == "auth_error":
+        return _provider_test_payload(
+            "aidge_bidirectional",
+            ok=False,
+            error_code="aidge_auth_failed",
+            message="AccessKey 鉴权未通过",
+            hint="请确认 AccessKey ID 与 Secret 相互匹配、未使用占位符，且账号已开通语音同传权限。",
+            checked_at=checked_at,
+            handshake_stage=handshake_stage or "auth_error",
+            upstream_error_code=upstream_error_code,
+            elapsed_ms=elapsed_ms,
+        )
+    if last_state == "quota_error" or handshake_stage == "quota_error":
+        return _provider_test_payload(
+            "aidge_bidirectional",
+            ok=False,
+            error_code="aidge_quota_exceeded",
+            message="服务已限流或额度不足",
+            hint="请检查阿里云账号余额、服务额度或稍后重试。",
+            checked_at=checked_at,
+            handshake_stage=handshake_stage or "quota_error",
+            upstream_error_code=upstream_error_code,
+            elapsed_ms=elapsed_ms,
+        )
+    if last_state in {"reconnecting", "error"}:
+        return _provider_test_payload(
+            "aidge_bidirectional",
+            ok=False,
+            error_code="aidge_connection_failed",
+            message="无法连接阿里云实时同传服务",
+            hint="请检查本机网络、代理/防火墙、DNS 与系统时间后重试。",
+            checked_at=checked_at,
+            handshake_stage=handshake_stage or last_state,
+            upstream_error_code=upstream_error_code,
+            elapsed_ms=elapsed_ms,
+        )
+    if last_state == "closed":
+        return _provider_test_payload(
+            "aidge_bidirectional",
+            ok=False,
+            error_code="aidge_connection_closed",
+            message="连接在握手完成前被关闭",
+            hint="请稍后重试；若持续出现，请检查账号权限与阿里云服务状态。",
+            checked_at=checked_at,
+            handshake_stage=handshake_stage or "closed",
+            upstream_error_code=upstream_error_code,
+            elapsed_ms=elapsed_ms,
+        )
+    return _provider_test_payload(
+        "aidge_bidirectional",
+        ok=False,
+        error_code="aidge_handshake_timeout",
+        message="连接握手超时",
+        hint="请检查网络是否可达阿里云，或关闭代理后重试。",
+        checked_at=checked_at,
+        handshake_stage=handshake_stage or last_state or "connecting",
+        upstream_error_code=upstream_error_code,
+        elapsed_ms=elapsed_ms,
+    )
+
+
+def probe_aidge_bidirectional_connection(
+    *,
+    access_key_id: str,
+    access_key_secret: str,
+    timeout: float = 18.0,
+) -> dict[str, Any]:
+    """Perform a bounded real Aidge session handshake without sending audio."""
+
+    started = time.perf_counter()
+    checked_at = _provider_test_checked_at()
+    missing_fields: list[str] = []
+    if not (access_key_id or "").strip():
+        missing_fields.append("access_key_id")
+    if not (access_key_secret or "").strip():
+        missing_fields.append("access_key_secret")
+    if missing_fields:
+        return _aidge_missing_credentials_result(
+            missing_fields,
+            checked_at=checked_at,
+        )
+
+    engine: AidgeBidirectionalAdapter | None = None
+    try:
+        engine = AidgeBidirectionalAdapter(
+            access_key_id=access_key_id.strip(),
+            access_key_secret=access_key_secret.strip(),
+            event_callback=lambda _event: None,
+        )
+        if not engine.connect():
+            return _aidge_missing_credentials_result(
+                ["access_key_id", "access_key_secret"],
+                checked_at=checked_at,
+            )
+        return _wait_for_aidge_probe_result(
+            engine,
+            started=started,
+            checked_at=checked_at,
+            timeout=timeout,
+        )
+    except Exception:
+        elapsed_ms = round((time.perf_counter() - started) * 1_000, 2)
+        return _provider_test_payload(
+            "aidge_bidirectional",
+            ok=False,
+            error_code="aidge_probe_failed",
+            message="本地连接测试未能完成",
+            hint="请确认阿里云 SDK 依赖完整且版本正确，然后重试。",
+            checked_at=checked_at,
+            handshake_stage="probe_failed",
+            elapsed_ms=elapsed_ms,
+        )
+    finally:
+        if engine is not None:
+            try:
+                engine.close()
+            except Exception:
+                pass
 
 
 def _health_audio() -> tuple[str, list[dict[str, Any]], dict[str, str] | None]:
@@ -1443,6 +1812,8 @@ def create_app(
     project_root: Path | str = PROJECT_ROOT,
     *,
     enable_audio_capture: bool = True,
+    account_gateway_client: Any | None = None,
+    account_session_store: AccountSessionStore | None = None,
 ) -> FastAPI:
     root = Path(project_root).resolve()
     if getattr(sys, "frozen", False):
@@ -1459,6 +1830,17 @@ def create_app(
         return application.state.config_store
 
     config_bootstrap = ConfigStore(root)
+    account_sessions = account_session_store or AccountSessionStore(
+        root / "config" / SESSION_FILENAME
+    )
+    account_client_instance = account_gateway_client
+
+    def get_account_client() -> Any:
+        nonlocal account_client_instance
+        if account_client_instance is None:
+            account_client_instance = AccountGatewayClient()
+        return account_client_instance
+
     initial_settings = config_bootstrap.load_settings(create_if_missing=True)
     glossary_store = GlossaryStore(
         root,
@@ -1497,6 +1879,121 @@ def create_app(
     if not catalog_path.is_file():
         catalog_path = BUNDLE_ROOT / "config" / "provider_catalog.json"
     engine_registry = EngineRegistry(catalog_path)
+
+    def _account_session_response(
+        cached: dict[str, Any],
+        *,
+        offline: bool = False,
+        warning: str = "",
+        message: str = "",
+    ) -> dict[str, Any]:
+        account = cached.get("account") if isinstance(cached.get("account"), dict) else {}
+        return {
+            "authenticated": True,
+            "account": {
+                "id": account.get("id"),
+                "username": str(account.get("username") or ""),
+                "display_name": str(
+                    account.get("display_name") or account.get("username") or ""
+                ),
+            },
+            "credential": {
+                "assigned": not store().needs_setup,
+                "key_mask": str(cached.get("key_mask") or store().key_mask),
+                "credential_version": str(cached.get("credential_version") or ""),
+            },
+            "session_expires_at": str(cached.get("expires_at") or ""),
+            "offline": offline,
+            "warning": warning,
+            "message": message,
+            "needs_setup": store().needs_setup,
+        }
+
+    def _account_unauthenticated_response(
+        code: str,
+        message: str = "",
+    ) -> dict[str, Any]:
+        return {
+            "authenticated": False,
+            "error": code,
+            "message": message,
+            "needs_setup": store().needs_setup,
+        }
+
+    async def _apply_account_credential(credential: dict[str, Any]) -> dict[str, Any]:
+        if str(credential.get("provider") or "").strip() != "qwen":
+            raise AccountGatewayError(
+                "unsupported_credential_provider",
+                "测试账号返回了不支持的翻译服务",
+                status=502,
+            )
+        api_key = str(credential.get("api_key") or "").strip()
+        workspace_id = str(credential.get("workspace_id") or "").strip()
+        realtime_ws_url = str(credential.get("realtime_ws_url") or "").strip()
+        model = str(
+            credential.get("model") or "qwen3.8-livetranslate-flash-realtime"
+        ).strip()
+        try:
+            key_mask = store().set_managed_credential(
+                api_key,
+                workspace_id=workspace_id,
+                realtime_ws_url=realtime_ws_url,
+            )
+        except ValueError as error:
+            raise AccountGatewayError(
+                "invalid_assigned_credential",
+                f"账号分配的翻译凭据无效：{error}",
+                status=502,
+            ) from error
+
+        settings = store().load_settings()
+        if (
+            settings.get("active_provider") != "qwen"
+            or settings.get("provider") != "qwen"
+            or settings.get("translation_mode") != "single"
+            or settings.get("active_model") != model
+            or settings.get("model") != model
+        ):
+            store().update_settings(
+                {
+                    "active_provider": "qwen",
+                    "provider": "qwen",
+                    "translation_mode": "single",
+                    "active_model": model,
+                    "model": model,
+                }
+            )
+        effective_workspace = (
+            store().get_env_value("WORKSPACE_ID")
+            or store().get_env_value("DASHSCOPE_WORKSPACE_ID")
+        )
+        for channel in SUPPORTED_CHANNELS:
+            controller = manager.controller(channel)
+            engine = controller.engine if controller is not None else None
+            if engine is not None:
+                await asyncio.to_thread(
+                    engine.update_api_key,
+                    store().get_api_key(),
+                    effective_workspace,
+                )
+        await _broadcast_config_update(store().load_settings())
+        return {
+            "assigned": True,
+            "key_mask": key_mask,
+            "credential_version": str(
+                credential.get("credential_version") or ""
+            ),
+        }
+
+    async def _clear_account_credential() -> None:
+        store().clear_managed_credential()
+        for channel in SUPPORTED_CHANNELS:
+            controller = manager.controller(channel)
+            engine = controller.engine if controller is not None else None
+            if engine is not None:
+                await asyncio.to_thread(engine.update_api_key, "", "")
+        await _broadcast_config_update(store().load_settings())
+
     active_sockets: set[WebSocket] = set()
     passive_config_sockets: set[WebSocket] = set()
     config_socket_lock = asyncio.Lock()
@@ -1582,6 +2079,7 @@ def create_app(
     application.state.overlay_process = None
     application.state.overlay_process_lock = threading.RLock()
     application.state.overlay_launch_lock = asyncio.Lock()
+    application.state.last_connection_test = None
     application.state.runtime_state_path = None
     application.state.runtime_state_lock = threading.RLock()
     application.state.instance_token = None
@@ -1718,12 +2216,17 @@ def create_app(
     ) -> QwenRealtimeAdapter:
         settings = store().load_settings()
         configured_url = store().get_env_value("QWEN_REALTIME_WS_URL")
-        configured_url = configured_url or DEFAULT_QWEN_WS_URL
-        workspace_id = (
-            str(settings.get("workspace_id", "")).strip()
-            or store().get_env_value("WORKSPACE_ID")
-            or store().get_env_value("DASHSCOPE_WORKSPACE_ID")
-        )
+        if store().managed_credential_active:
+            workspace_id = (
+                store().get_env_value("WORKSPACE_ID")
+                or store().get_env_value("DASHSCOPE_WORKSPACE_ID")
+            )
+        else:
+            workspace_id = (
+                str(settings.get("workspace_id", "")).strip()
+                or store().get_env_value("WORKSPACE_ID")
+                or store().get_env_value("DASHSCOPE_WORKSPACE_ID")
+            )
         return QwenRealtimeAdapter(
             api_key=store().get_api_key(),
             source_lang=source_lang,
@@ -1744,8 +2247,24 @@ def create_app(
     def openai_factory(*, event_callback: Any, **_kwargs: Any) -> OpenAICompatibleAdapter:
         return OpenAICompatibleAdapter(event_callback=event_callback)
 
+    def aidge_bidirectional_factory(
+        *,
+        event_callback: Any,
+        window_id: str = "main",
+        channel_id: str = "main",
+        **_kwargs: Any,
+    ) -> AidgeBidirectionalAdapter:
+        return AidgeBidirectionalAdapter(
+            access_key_id=store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID"),
+            access_key_secret=store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET"),
+            event_callback=event_callback,
+            window_id=window_id,
+            channel_id=channel_id,
+        )
+
     engine_registry.register("qwen", qwen_factory)
     engine_registry.register("openai_compatible", openai_factory)
+    engine_registry.register("aidge_bidirectional", aidge_bidirectional_factory)
 
     def engine_factory(channel: str) -> Any:
         settings = store().load_settings()
@@ -2213,6 +2732,317 @@ def create_app(
             "settings": settings,
         }
 
+    async def _invalidate_account_session() -> None:
+        account_sessions.clear()
+        await _clear_account_credential()
+
+    @application.get("/api/account/session")
+    async def get_account_session(request: Request) -> JSONResponse:
+        cached = account_sessions.load()
+        if cached is None:
+            return JSONResponse(
+                content=_account_unauthenticated_response("login_required")
+            )
+        refresh_value = str(request.query_params.get("refresh", "1")).strip().casefold()
+        should_refresh = refresh_value not in {"0", "false", "no"}
+        cached_key_mask = str(cached.get("key_mask") or "")
+        local_credential_matches = bool(
+            cached_key_mask
+            and store().key_mask == cached_key_mask
+            and not store().needs_setup
+        )
+        if not should_refresh:
+            if local_credential_matches:
+                return JSONResponse(content=_account_session_response(cached))
+            should_refresh = True
+
+        token = str(cached.get("access_token") or "")
+        client = get_account_client()
+        try:
+            profile = await asyncio.to_thread(client.me, token)
+        except AccountGatewayError as error:
+            invalid_session_codes = {
+                "session_expired",
+                "invalid_token",
+                "missing_token",
+                "account_disabled",
+            }
+            if error.status in {401, 403} or error.code in invalid_session_codes:
+                await _invalidate_account_session()
+                return JSONResponse(
+                    content=_account_unauthenticated_response(error.code, error.message)
+                )
+            if local_credential_matches:
+                return JSONResponse(
+                    content=_account_session_response(
+                        cached,
+                        offline=True,
+                        warning=error.code,
+                        message="账号服务暂时不可达，已使用本机有效会话继续直连翻译。",
+                    )
+                )
+            return JSONResponse(
+                content=_account_unauthenticated_response(error.code, error.message)
+            )
+
+        credential_meta = (
+            profile.get("credential")
+            if isinstance(profile.get("credential"), dict)
+            else {}
+        )
+        server_key_mask = str(credential_meta.get("key_mask") or "")
+        server_version = str(credential_meta.get("credential_version") or "")
+        if not bool(credential_meta.get("assigned")):
+            await _invalidate_account_session()
+            return JSONResponse(
+                content=_account_unauthenticated_response(
+                    "no_assigned_key",
+                    "测试账号尚未分配翻译密钥，请联系管理员。",
+                )
+            )
+
+        local_credential_matches = bool(
+            server_key_mask
+            and store().key_mask == server_key_mask
+            and not store().needs_setup
+        )
+        cached_version = str(cached.get("credential_version") or "")
+        needs_credential_fetch = (
+            not local_credential_matches or cached_version != server_version
+        )
+        effective_key_mask = server_key_mask or cached_key_mask
+        effective_version = server_version or cached_version
+        account_data = (
+            profile.get("account")
+            if isinstance(profile.get("account"), dict)
+            else cached.get("account", {})
+        )
+
+        if needs_credential_fetch:
+            try:
+                credential_payload = await asyncio.to_thread(
+                    client.fetch_credential,
+                    token,
+                )
+            except AccountGatewayError as error:
+                invalid_credential_codes = {
+                    "session_expired",
+                    "account_disabled",
+                    "key_disabled",
+                    "no_assigned_key",
+                }
+                if error.status in {401, 403} or error.code in invalid_credential_codes:
+                    await _invalidate_account_session()
+                    return JSONResponse(
+                        content=_account_unauthenticated_response(
+                            error.code,
+                            error.message,
+                        )
+                    )
+                if local_credential_matches and cached_version == server_version:
+                    return JSONResponse(
+                        content=_account_session_response(
+                            cached,
+                            offline=True,
+                            warning=error.code,
+                            message="凭据刷新暂时失败，已使用本机有效会话继续直连翻译。",
+                        )
+                    )
+                return JSONResponse(
+                    content=_account_unauthenticated_response(
+                        error.code,
+                        f"无法同步账号翻译凭据：{error.message}",
+                    )
+                )
+            credential = (
+                credential_payload.get("credential")
+                if isinstance(credential_payload.get("credential"), dict)
+                else {}
+            )
+            if not credential:
+                return JSONResponse(
+                    content=_account_unauthenticated_response(
+                        "account_gateway_invalid_response",
+                        "账号服务未返回有效翻译凭据。",
+                    )
+                )
+            try:
+                applied = await _apply_account_credential(credential)
+            except AccountGatewayError as error:
+                if error.code == "invalid_assigned_credential":
+                    await _invalidate_account_session()
+                return JSONResponse(
+                    content=_account_unauthenticated_response(
+                        error.code,
+                        error.message,
+                    )
+                )
+            effective_key_mask = str(
+                applied.get("key_mask")
+                or credential.get("key_mask")
+                or effective_key_mask
+            )
+            effective_version = str(
+                applied.get("credential_version")
+                or credential.get("credential_version")
+                or effective_version
+            )
+            if isinstance(credential_payload.get("account"), dict):
+                account_data = credential_payload["account"]
+
+        updated = dict(cached)
+        updated.update(
+            {
+                "account": account_data,
+                "credential_version": effective_version,
+                "key_mask": effective_key_mask,
+                "expires_at": str(
+                    profile.get("session_expires_at")
+                    or cached.get("expires_at")
+                    or ""
+                ),
+                "offline_usable": True,
+            }
+        )
+        saved = account_sessions.save(updated)
+        return JSONResponse(content=_account_session_response(saved))
+
+    @application.post("/api/account/login")
+    async def login_account(request: Request) -> JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "invalid_json", "message": "登录请求格式无效"},
+            )
+        if not isinstance(payload, dict):
+            return JSONResponse(
+                status_code=400,
+                content={"error": "invalid_json", "message": "登录请求格式无效"},
+            )
+        username = str(payload.get("username") or "").strip()
+        password = str(payload.get("password") or "")
+        if not username or not password:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "invalid_request", "message": "请输入账号和密码"},
+            )
+        client = get_account_client()
+        access_token = ""
+        try:
+            login_payload = await asyncio.to_thread(
+                client.login,
+                username,
+                password,
+                client_label="HARRY Translate Desktop",
+            )
+            password = ""
+            access_token = str(login_payload.get("access_token") or "").strip()
+            if not access_token:
+                raise AccountGatewayError(
+                    "account_gateway_invalid_response",
+                    "账号服务未返回有效登录会话",
+                    status=502,
+                )
+            credential_payload = await asyncio.to_thread(
+                client.fetch_credential,
+                access_token,
+            )
+            credential = (
+                credential_payload.get("credential")
+                if isinstance(credential_payload.get("credential"), dict)
+                else {}
+            )
+            if not credential:
+                raise AccountGatewayError(
+                    "account_gateway_invalid_response",
+                    "账号服务未返回有效翻译凭据",
+                    status=502,
+                )
+            applied = await _apply_account_credential(credential)
+            account_data = (
+                credential_payload.get("account")
+                if isinstance(credential_payload.get("account"), dict)
+                else login_payload.get("account")
+            )
+            if not isinstance(account_data, dict):
+                account_data = {}
+            cached = account_sessions.save(
+                {
+                    "access_token": access_token,
+                    "expires_at": str(
+                        login_payload.get("expires_at")
+                        or credential_payload.get("session_expires_at")
+                        or ""
+                    ),
+                    "account": account_data,
+                    "credential_version": str(
+                        applied.get("credential_version")
+                        or credential.get("credential_version")
+                        or ""
+                    ),
+                    "key_mask": str(
+                        applied.get("key_mask")
+                        or credential.get("key_mask")
+                        or ""
+                    ),
+                    "offline_usable": True,
+                }
+            )
+            return JSONResponse(content=_account_session_response(cached))
+        except AccountGatewayError as error:
+            if access_token:
+                try:
+                    await asyncio.wait_for(
+                        asyncio.to_thread(client.logout, access_token),
+                        timeout=1.5,
+                    )
+                except Exception:
+                    pass
+            status_code = (
+                error.status
+                if 400 <= error.status < 500
+                else 503
+                if error.retryable
+                else 502
+            )
+            return JSONResponse(
+                status_code=status_code,
+                content={
+                    "error": error.code,
+                    "message": error.message,
+                    "authenticated": False,
+                    "needs_setup": store().needs_setup,
+                },
+            )
+
+    @application.post("/api/account/logout")
+    async def logout_account() -> JSONResponse:
+        cached = account_sessions.load()
+        token = str(cached.get("access_token") or "") if cached else ""
+        if manager.total_active_clients() > 0 or application.state.realtime_enabled:
+            try:
+                await _stop_main_realtime("account_logout")
+            except Exception:
+                pass
+        if token:
+            try:
+                await asyncio.wait_for(
+                    asyncio.to_thread(get_account_client().logout, token),
+                    timeout=1.5,
+                )
+            except Exception:
+                pass
+        await _invalidate_account_session()
+        return JSONResponse(
+            content={
+                "ok": True,
+                "authenticated": False,
+                "needs_setup": store().needs_setup,
+            }
+        )
+
     @application.get("/api/config")
     def get_config() -> dict[str, Any]:
         payload = store().public_config()
@@ -2220,6 +3050,8 @@ def create_app(
         payload["engine_states"] = {
             channel: manager.current_state_event(channel) for channel in SUPPORTED_CHANNELS
         }
+        payload["account_managed"] = account_sessions.is_authenticated()
+        payload["account"] = account_sessions.public_session()
         return payload
 
     @application.get("/api/summary")
@@ -2312,6 +3144,9 @@ def create_app(
             "settings": settings,
             "needs_setup": store().needs_setup,
             "key_mask": store().key_mask,
+            "aidge_credentials": store().alibaba_credentials_status(),
+            "account_managed": account_sessions.is_authenticated(),
+            "account": account_sessions.public_session(),
         }
 
     async def _broadcast_config_update(settings: dict[str, Any]) -> None:
@@ -2565,7 +3400,7 @@ def create_app(
         }
         runtime_changed = any(
             before.get(key) != settings.get(key) for key in runtime_keys
-        )
+        ) or before.get("translation_mode") != settings.get("translation_mode")
         glossary_policy_changed = (
             before.get("glossary_enabled") != settings.get("glossary_enabled")
             or before.get("glossary_wire_budget_bytes")
@@ -2673,11 +3508,35 @@ def create_app(
             payload = await request.json()
         except Exception:
             return JSONResponse(status_code=400, content={"error": "invalid_json"})
-        api_key = payload.get("api_key", "") if isinstance(payload, dict) else ""
-        try:
-            key_mask = store().set_api_key(str(api_key))
-        except ValueError as error:
-            return JSONResponse(status_code=400, content={"error": str(error)})
+        if account_sessions.is_authenticated():
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "error": "account_managed",
+                    "message": "当前翻译密钥由测试账号统一管理，不能手动覆盖。",
+                },
+            )
+        if not isinstance(payload, dict):
+            return JSONResponse(status_code=400, content={"error": "invalid_json"})
+        if "alibaba_access_key_id" in payload or "alibaba_access_key_secret" in payload:
+            try:
+                store().set_alibaba_access_keys(
+                    str(payload.get("alibaba_access_key_id") or ""),
+                    str(payload.get("alibaba_access_key_secret") or ""),
+                )
+            except ValueError as error:
+                return JSONResponse(status_code=400, content={"error": str(error)})
+            key_mask = (
+                "已配置（不回传）"
+                if store().alibaba_credentials_status()["ready"]
+                else ""
+            )
+        else:
+            api_key = payload.get("api_key", "")
+            try:
+                key_mask = store().set_api_key(str(api_key))
+            except ValueError as error:
+                return JSONResponse(status_code=400, content={"error": str(error)})
         workspace_id = (
             str(store().load_settings().get("workspace_id", "")).strip()
             or store().get_env_value("WORKSPACE_ID")
@@ -2698,6 +3557,7 @@ def create_app(
                 "key_mask": key_mask,
                 "api_key_masked": key_mask,
                 "needs_setup": store().needs_setup,
+                "aidge_credentials": store().alibaba_credentials_status(),
             }
         )
 
@@ -2716,8 +3576,7 @@ def create_app(
             request_shutdown()
         return {"ok": True, "status": "shutting_down"}
 
-    @application.post("/api/providers/test")
-    async def provider_test(request: Request) -> JSONResponse:
+    async def _provider_test_unlocked(request: Request) -> JSONResponse:
         try:
             payload = await request.json()
         except Exception:
@@ -2732,28 +3591,246 @@ def create_app(
             engine_registry.validate_language_pair(provider, source_lang, target_lang)
         except UnsupportedLanguagePairError as error:
             return JSONResponse(status_code=400, content=error.as_dict())
-        if store().needs_setup:
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "ok": False,
-                    "provider": provider,
-                    "routed_endpoint": "",
-                    "latency_ms": None,
-                    "error_code": "missing_api_key",
-                },
+        if provider == "aidge_bidirectional":
+            credentials = store().alibaba_credentials_status()
+            if not credentials["ready"]:
+                result = _aidge_missing_credentials_result(
+                    list(credentials["missing_fields"])
+                )
+                status_code = 400
+            else:
+                controller = manager.controller("main")
+                if controller is None:
+                    result = _provider_test_payload(
+                        provider,
+                        ok=False,
+                        error_code="session_controller_unavailable",
+                        message="本地实时会话控制器不可用",
+                        hint="请稍后重试，或重启应用。",
+                        checked_at=_provider_test_checked_at(),
+                    )
+                    status_code = 503
+                else:
+                    engine = AidgeBidirectionalAdapter(
+                        access_key_id=store().get_env_value(
+                            "ALIBABA_CLOUD_ACCESS_KEY_ID"
+                        ),
+                        access_key_secret=store().get_env_value(
+                            "ALIBABA_CLOUD_ACCESS_KEY_SECRET"
+                        ),
+                        event_callback=lambda _event: None,
+                    )
+                    started = time.perf_counter()
+                    checked_at = _provider_test_checked_at()
+                    if not await controller.adopt_probe_engine(engine):
+                        result = _provider_test_payload(
+                            provider,
+                            ok=False,
+                            error_code="realtime_session_active",
+                            message="实时翻译会话正在运行",
+                            hint="请先停止实时翻译，再测试连接。",
+                            checked_at=checked_at,
+                        )
+                        status_code = 409
+                    else:
+                        try:
+                            result = await asyncio.to_thread(
+                                _wait_for_aidge_probe_result,
+                                engine,
+                                started=started,
+                                checked_at=checked_at,
+                            )
+                        finally:
+                            if controller.engine is engine:
+                                await controller.stop()
+                        if controller.close_incomplete:
+                            result = _provider_test_payload(
+                                provider,
+                                ok=False,
+                                error_code="provider_probe_shutdown_incomplete",
+                                message="测试会话未能完全关闭",
+                                hint="请稍后重试，避免同时启动新的翻译会话。",
+                                checked_at=checked_at,
+                            )
+                            status_code = 503
+                        else:
+                            status_code = 200
+        elif not store().key_mask:
+            result = _provider_test_payload(
+                provider,
+                ok=False,
+                error_code="missing_api_key",
+                message="尚未填写有效的 API Key",
+                hint="请先保存有效的 API Key，再点击连接测试。",
+                checked_at=_provider_test_checked_at(),
+                handshake_stage="not_started",
+                missing_fields=["api_key"],
+                elapsed_ms=0.0,
             )
-        result = await asyncio.to_thread(
-            probe_provider_endpoint,
-            provider=provider,
-            source_lang=source_lang,
-            target_lang=target_lang,
-            api_key=store().get_api_key(),
-            workspace_id=str(payload.get("workspace_id") or settings.get("workspace_id") or ""),
-            configured_url=store().get_env_value("QWEN_REALTIME_WS_URL"),
-            model=str(settings.get("active_model") or settings.get("model")),
+            status_code = 400
+        else:
+            result = await asyncio.to_thread(
+                probe_provider_endpoint,
+                provider=provider,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                api_key=store().get_api_key(),
+                workspace_id=(
+                    store().get_env_value("WORKSPACE_ID")
+                    or store().get_env_value("DASHSCOPE_WORKSPACE_ID")
+                    if store().managed_credential_active
+                    else str(
+                        payload.get("workspace_id")
+                        or settings.get("workspace_id")
+                        or ""
+                    )
+                ),
+                configured_url=store().get_env_value("QWEN_REALTIME_WS_URL"),
+                model=str(settings.get("active_model") or settings.get("model")),
+            )
+            status_code = 200
+        application.state.last_connection_test = _provider_test_snapshot(result)
+        content = dict(result)
+        if status_code >= 400 and not content.get("error"):
+            content["error"] = content.get("error_code") or "provider_test_failed"
+        return JSONResponse(status_code=status_code, content=content)
+
+    @application.post("/api/providers/test")
+    async def provider_test(request: Request) -> JSONResponse:
+        # Share admission with realtime sessions so a probe cannot overlap a live upstream.
+        async with lifecycle_lock:
+            active_engine = any(
+                (controller := manager.controller(channel)) is not None
+                and controller.engine is not None
+                and controller.engine.current_state
+                not in {
+                    EngineState.IDLE,
+                    EngineState.CLOSED,
+                    EngineState.AUTH_ERROR,
+                    EngineState.QUOTA_ERROR,
+                }
+                for channel in SUPPORTED_CHANNELS
+            )
+            if (
+                application.state.realtime_enabled
+                or manager.total_active_clients() > 0
+                or active_engine
+                or manager.has_incomplete_engine_close()
+                or bool(runtime and runtime.is_running)
+            ):
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "ok": False,
+                        "error_code": "realtime_session_active",
+                        "error": "realtime_session_active",
+                        "message": "实时翻译会话正在运行",
+                        "hint": "请先停止实时翻译，再测试连接。",
+                    },
+                )
+            return await _provider_test_unlocked(request)
+
+    @application.get("/api/debug/aidge-bidirectional", include_in_schema=False)
+    def debug_aidge_bidirectional() -> JSONResponse:
+        """Hidden, read-only, secret-free diagnostics for the experimental engine."""
+
+        current_store = store()
+        settings = current_store.load_settings()
+        credentials = current_store.alibaba_credentials_status()
+        active_provider = str(settings.get("active_provider") or "qwen")
+        source_lang = str(settings.get("source_lang") or "auto")
+        target_lang = str(settings.get("target_lang") or "zh")
+        try:
+            engine_registry.validate_language_pair(
+                "aidge_bidirectional",
+                source_lang,
+                target_lang,
+            )
+            language_pair_valid = True
+        except UnsupportedLanguagePairError:
+            language_pair_valid = False
+
+        raw_engine = dict(manager.current_state_event("main"))
+        engine_snapshot: dict[str, Any] = {}
+        for key in (
+            "type",
+            "channel",
+            "state",
+            "health_status",
+            "reason",
+            "phase",
+            "session_generation",
+            "reconnect_attempt",
+            "backoff_seconds",
+        ):
+            value = raw_engine.get(key)
+            if isinstance(value, bool):
+                engine_snapshot[key] = value
+            elif isinstance(value, (int, float)):
+                engine_snapshot[key] = value
+            elif isinstance(value, str):
+                engine_snapshot[key] = _safe_probe_token(value)
+        raw_diagnostics = raw_engine.get("diagnostics")
+        if isinstance(raw_diagnostics, dict):
+            diagnostics: dict[str, Any] = {}
+            for key in (
+                "handshake_state",
+                "event_count",
+                "last_event_type",
+                "last_event_age_ms",
+                "pending_segments",
+                "finish_timed_out",
+            ):
+                value = raw_diagnostics.get(key)
+                if isinstance(value, bool):
+                    diagnostics[key] = value
+                elif isinstance(value, (int, float)):
+                    diagnostics[key] = value
+                elif isinstance(value, str):
+                    diagnostics[key] = _safe_probe_token(value)
+            engine_snapshot["diagnostics"] = diagnostics
+
+        return JSONResponse(
+            content={
+                "schema": "harry-debug-aidge-v1",
+                "captured_at": _provider_test_checked_at(),
+                "provider": "aidge_bidirectional",
+                "config": {
+                    "active_provider": active_provider,
+                    "translation_mode": str(
+                        settings.get("translation_mode") or "single"
+                    ),
+                    "mode_active": active_provider == "aidge_bidirectional",
+                    "source_lang": source_lang,
+                    "target_lang": target_lang,
+                    "language_pair_valid": language_pair_valid,
+                    "workspace_id_configured": bool(
+                        str(settings.get("workspace_id") or "").strip()
+                    ),
+                    "credentials": credentials,
+                    "missing_fields": list(credentials["missing_fields"]),
+                    "needs_setup": current_store.needs_setup,
+                    "account_managed": account_sessions.is_authenticated(),
+                    "ready_for_realtime": bool(
+                        active_provider == "aidge_bidirectional"
+                        and credentials["ready"]
+                        and language_pair_valid
+                        and not current_store.needs_setup
+                    ),
+                },
+                "engine": engine_snapshot,
+                "last_connection_test": _provider_test_snapshot(
+                    getattr(application.state, "last_connection_test", None)
+                ),
+                "routes": {
+                    "config": "/api/config",
+                    "save_credentials": "POST /api/config/secrets",
+                    "test_connection": "POST /api/providers/test",
+                    "debug_state": "GET /api/debug/aidge-bidirectional",
+                },
+            },
+            headers={"Cache-Control": "no-store"},
         )
-        return JSONResponse(content=result)
 
     @application.websocket("/ws/config")
     async def websocket_config(websocket: WebSocket) -> None:

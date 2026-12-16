@@ -23,6 +23,7 @@ class DependencyLockTests(unittest.TestCase):
         self.assertEqual(
             dependencies,
             [
+                "alibabacloud-aidge20260428==6.1.1",
                 "certifi==2026.11.20",
                 "fastapi==0.165.0",
                 "pyaudiowpatch==0.2.12.9 ; sys_platform == 'win32'",
@@ -48,6 +49,8 @@ class DependencyLockTests(unittest.TestCase):
         self.assertEqual(self.project["project"]["requires-python"], ">=3.12,<3.13")
         self.assertTrue(UV_LOCK.is_file())
         self.assertTrue(REQUIREMENTS_LOCK.is_file())
+        self.assertIn('name = "alibabacloud-aidge20260428"', self.uv_lock)
+        self.assertIn("alibabacloud-aidge20260428==6.1.1", self.requirements_lock)
         self.assertIn('name = "sounddevice"', self.uv_lock)
         self.assertIn('version = "0.5.6"', self.uv_lock)
         self.assertIn("sounddevice==0.5.6", self.requirements_lock)
@@ -79,6 +82,7 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn("sounddevice", locked_names)
         self.assertIn("certifi", locked_names)
         self.assertIn("websockets", locked_names)
+        self.assertIn("alibabacloud-aidge20260428", locked_names)
 
 
 if __name__ == "__main__":

@@ -348,6 +348,16 @@ class SessionManager:
         if self._engines.get(channel) is engine:
             self._engines.pop(channel, None)
 
+    def is_engine_closing(self, channel: str) -> bool:
+        controller = self._controllers.get(channel)
+        return bool(getattr(controller, "close_incomplete", False))
+
+    def has_incomplete_engine_close(self, *, exclude_channel: str | None = None) -> bool:
+        return any(
+            channel != exclude_channel and self.is_engine_closing(channel)
+            for channel in list(self._controllers)
+        )
+
     def register_controller(self, channel: str, controller: SessionController) -> None:
         if channel not in self.connected_clients:
             raise ValueError(f"unsupported channel: {channel}")
@@ -365,9 +375,14 @@ class SessionManager:
 
         if channel not in self.connected_clients:
             raise ValueError(f"unsupported channel: {channel}")
+        all_closed = True
         for other_channel, controller in list(self._controllers.items()):
             if other_channel != channel:
                 await controller.stop()
+                if controller.close_incomplete:
+                    all_closed = False
+        if not all_closed:
+            return
         self._active_channel = channel
 
     async def deactivate_channel_if_idle(self, channel: str) -> None:
@@ -378,6 +393,8 @@ class SessionManager:
         if self.paused or self.active_client_count(channel) == 0:
             return False
         if self.needs_setup():
+            return False
+        if self.is_engine_closing(channel):
             return False
         engine = self._engines.get(channel)
         return engine is not None and engine.current_state == EngineState.READY
@@ -623,19 +640,21 @@ class SessionManager:
             )
             src = str(getattr(engine, "source_lang", "") or default_src)
             tgt = str(getattr(engine, "target_lang", "") or default_tgt)
+            event_src = str(event.get("source_lang") or src)
+            event_tgt = str(event.get("target_lang") or tgt)
             if self._glossary_engine is not None:
                 event = _apply_glossary_to_event(
                     self._glossary_engine,
                     event,
-                    source_lang=src,
-                    target_lang=tgt,
+                    source_lang=event_src,
+                    target_lang=event_tgt,
                 )
-            event = _apply_purity_to_event(event, target_lang=tgt)
+            event = _apply_purity_to_event(event, target_lang=event_tgt)
             event = self._finalize_subtitle_event(
                 event,
                 channel=channel,
-                source_lang=src,
-                target_lang=tgt,
+                source_lang=event_src,
+                target_lang=event_tgt,
                 generation=effective_generation,
             )
             with self._event_lock:
@@ -655,7 +674,50 @@ class SessionManager:
         if event.get("type") not in {"subtitle", "subtitle.final"} or not is_final:
             return event
         if event.get("sent_id") is not None and event.get("source_hash"):
+            if event.get("direction") and event.get("source_is_final") is True:
+                source = str(event.get("source_text") or event.get("source") or "")
+                if source.strip():
+                    self._enqueue_summary_task(
+                        event, channel=channel, generation=generation
+                    )
             return event
+
+        if event.get("direction"):
+            source = str(event.get("source_text") or event.get("source") or "")
+            target = str(event.get("target_text") or event.get("target") or "")
+            updated = dict(event)
+            raw_sent_id = event.get("sent_id")
+            try:
+                provider_sent_id = int(raw_sent_id) if raw_sent_id is not None else 0
+            except (TypeError, ValueError):
+                provider_sent_id = 0
+            with self._event_lock:
+                if provider_sent_id > 0:
+                    sent_id = provider_sent_id
+                    self._next_sent_id = max(self._next_sent_id, sent_id)
+                else:
+                    self._next_sent_id += 1
+                    sent_id = self._next_sent_id
+            source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()[:12]
+            updated.update({
+                "type": "subtitle",
+                "window_id": str(event.get("window_id") or channel),
+                "channel_id": str(event.get("channel_id") or channel),
+                "audio_source": str(event.get("audio_source") or self._audio_source),
+                "source": source,
+                "target": target,
+                "source_text": source,
+                "target_text": target,
+                "source_lang": str(event.get("source_lang") or source_lang),
+                "target_lang": str(event.get("target_lang") or target_lang),
+                "is_final": True,
+                "sent_id": sent_id,
+                "source_hash": source_hash,
+            })
+            summary_ready = bool(source.strip()) and event.get("source_is_final") is True
+            if summary_ready:
+                self._enqueue_summary_task(updated, channel=channel, generation=generation)
+            return updated
 
         source = str(
             event["source_text"] if "source_text" in event else event.get("source") or ""
@@ -683,8 +745,8 @@ class SessionManager:
         updated.update(
             {
                 "type": "subtitle",
-                "window_id": "main",
-                "channel_id": "main",
+                "window_id": str(event.get("window_id") or channel),
+                "channel_id": str(event.get("channel_id") or channel),
                 "audio_source": str(
                     event.get("audio_source") or self._audio_source
                 ),
@@ -878,7 +940,13 @@ class SessionManager:
                     channel, 0
                 ):
                     continue
-            await self.publish_event(channel, event, generation=generation)
+            try:
+                await self.publish_event(channel, event, generation=generation)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # A malformed or transient event must not stop subtitle delivery.
+                continue
 
     def pending_events(self, channel: str) -> list[dict[str, Any]]:
         with self._event_lock:
@@ -908,11 +976,25 @@ class SessionController:
         self.manager = manager
         self.engine_factory = engine_factory
         self.engine: RealtimeEngine | None = None
+        self._closing = False
         self._lock = asyncio.Lock()
 
     async def start(self) -> bool:
         async with self._lock:
             return await self._start_unlocked()
+
+    async def adopt_probe_engine(self, engine: RealtimeEngine) -> bool:
+        """Register a temporary provider probe under normal session ownership."""
+        async with self._lock:
+            if self.engine is not None:
+                return False
+            if self.manager.has_incomplete_engine_close(exclude_channel=self.channel):
+                return False
+            self.engine = engine
+            self._closing = False
+            self.manager.register_engine(self.channel, engine)
+            await asyncio.to_thread(engine.connect)
+            return True
 
     async def _start_unlocked(self) -> bool:
         if self.manager.active_client_count(self.channel) == 0:
@@ -924,19 +1006,28 @@ class SessionController:
             EngineState.READY,
             EngineState.RECONNECTING,
         }
-        if self.engine is not None and self.engine.current_state in reusable_states:
-            return True
-        await self._close_engine()
+        if self.engine is not None:
+            if not self._closing and self.engine.current_state in reusable_states:
+                return True
+            await self._close_engine()
+            if self.engine is not None:
+                return False
+        if self.manager.has_incomplete_engine_close(exclude_channel=self.channel):
+            return False
         await self.manager.reset_transcript_state_async(self.channel)
         engine = self.engine_factory()
         self.engine = engine
+        self._closing = False
         self.manager.register_engine(self.channel, engine)
         await asyncio.to_thread(engine.connect)
         return engine.current_state not in {EngineState.AUTH_ERROR, EngineState.CLOSED}
 
     async def reload_session(self) -> bool:
         async with self._lock:
-            await self._close_engine()
+            if not await self._close_engine():
+                return False
+            if self.manager.has_incomplete_engine_close(exclude_channel=self.channel):
+                return False
             await self.manager.reset_channel_session_async(self.channel)
             if self.manager.active_client_count(self.channel) > 0:
                 await self.manager.broadcast_to_channel(
@@ -954,12 +1045,24 @@ class SessionController:
             if self.manager.active_client_count(self.channel) == 0:
                 await self._close_engine()
 
-    async def _close_engine(self) -> None:
-        engine, self.engine = self.engine, None
+    async def _close_engine(self) -> bool:
+        engine = self.engine
         if engine is None:
-            return
+            return True
+        if engine.current_state != EngineState.CLOSED:
+            self._closing = True
+            await asyncio.to_thread(engine.close)
+        if engine.current_state != EngineState.CLOSED:
+            return False
         self.manager.unregister_engine(self.channel, engine)
-        await asyncio.to_thread(engine.close)
+        if self.engine is engine:
+            self.engine = None
+        self._closing = False
+        return True
+
+    @property
+    def close_incomplete(self) -> bool:
+        return self.engine is not None and self._closing
 
     @property
     def session_update_count(self) -> int:

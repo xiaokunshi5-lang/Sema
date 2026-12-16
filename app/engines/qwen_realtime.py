@@ -44,7 +44,8 @@ HEALTH_PROBE_TIMEOUT_SEC = 4.0
 SESSION_FINISH_DRAIN_SEC = 0.25
 MIN_RATE_LIMIT_BACKOFF_SEC = 1.0
 MAX_CORPUS_WIRE_BYTES = 6144
-AUTO_COMMIT_LOW_ENERGY_RMS = 380.0
+# Far-field and loopback speech can sit well below the old 380 RMS floor.
+AUTO_COMMIT_LOW_ENERGY_RMS = 140.0
 AUTO_COMMIT_PAUSE_SEC = 2.4
 AUTO_COMMIT_MAX_SEC = 3.8
 
@@ -204,12 +205,15 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         self._reader_thread: threading.Thread | None = None
         self._tx_thread: threading.Thread | None = None
         self._health_thread: threading.Thread | None = None
-        self._audio_queue: queue.Queue[bytes | None] = queue.Queue(
+        self._audio_queue: queue.Queue[tuple[bytes, bool]] = queue.Queue(
             maxsize=AUDIO_TX_QUEUE_MAXSIZE
         )
+        self._audio_enqueue_lock = threading.Lock()
         self.dropped_audio_frames = 0
         self._audio_energy_lock = threading.Lock()
         self._continuous_speech_sec = 0.0
+        self._silence_sec = 0.0
+        self._turn_has_speech = False
         self._commit_turn_count = 0
         self._session_update_count = 0
         self._reconnect_attempt = 0
@@ -558,6 +562,26 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
                             self._mark_healthy()
                             continue
                         if opcode == websocket.ABNF.OPCODE_CLOSE:
+                            raw_close = frame.data
+                            if isinstance(raw_close, bytes) and len(raw_close) >= 2:
+                                close_code = int.from_bytes(raw_close[:2], "big")
+                                close_reason = raw_close[2:].decode(
+                                    "utf-8",
+                                    errors="replace",
+                                ).strip()
+                                if close_code != 1000:
+                                    detail = (
+                                        f"upstream_close:{close_code}"
+                                        + (f":{close_reason}" if close_reason else "")
+                                    )
+                                    self._record_failure(detail)
+                                    self._set_state(
+                                        classify_engine_error(
+                                            detail,
+                                            status_code=close_code,
+                                        ),
+                                        detail,
+                                    )
                             return
                         message = frame.data
                     else:
@@ -620,13 +644,15 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         with self._state_lock:
             if not self._running or self._stop_event.is_set():
                 return False
-            with self._socket_lock:
-                socket = self._socket
-                if socket is None:
-                    return False
-                socket.send(json.dumps(payload, ensure_ascii=False))
-                self._session_update_count += 1
-                return True
+            socket = self._socket
+        if socket is None:
+            return False
+        with self._socket_lock:
+            if self._socket is not socket:
+                return False
+            socket.send(json.dumps(payload, ensure_ascii=False))
+            self._session_update_count += 1
+            return True
 
     @staticmethod
     def _fit_phrases_to_wire_budget(phrases: dict[str, str]) -> dict[str, str]:
@@ -842,32 +868,16 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
             return False
         frame = bytes(pcm_bytes)
         commit_after_frame = self._observe_audio_energy(frame)
-        try:
-            self._audio_queue.put_nowait(frame)
-        except queue.Full:
+        queued_item = (frame, commit_after_frame)
+        with self._audio_enqueue_lock:
             try:
-                self._audio_queue.get_nowait()
+                self._audio_queue.put_nowait(queued_item)
+            except queue.Full:
+                _, dropped_commit = self._audio_queue.get_nowait()
                 self.dropped_audio_frames += 1
-            except queue.Empty:
-                pass
-            try:
-                self._audio_queue.put_nowait(frame)
-            except queue.Full:
-                return False
-        if commit_after_frame:
-            try:
-                self._audio_queue.put_nowait(None)
-            except queue.Full:
-                try:
-                    dropped = self._audio_queue.get_nowait()
-                    if dropped is not None:
-                        self.dropped_audio_frames += 1
-                except queue.Empty:
-                    pass
-                try:
-                    self._audio_queue.put_nowait(None)
-                except queue.Full:
-                    pass
+                self._audio_queue.put_nowait(
+                    (frame, commit_after_frame or dropped_commit)
+                )
         return True
 
     def send_audio(self, pcm_bytes: bytes) -> bool:
@@ -883,17 +893,35 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         rms = calc_rms(pcm_bytes)
         duration_sec = max(0.001, len(pcm_bytes) / (SAMPLE_RATE * 2))
         with self._audio_energy_lock:
-            if rms < AUTO_COMMIT_LOW_ENERGY_RMS:
-                should_commit = (
-                    self._continuous_speech_sec >= AUTO_COMMIT_PAUSE_SEC - 1e-6
+            if rms >= AUTO_COMMIT_LOW_ENERGY_RMS:
+                self._turn_has_speech = True
+                self._silence_sec = 0.0
+                self._continuous_speech_sec += duration_sec
+            elif self._turn_has_speech:
+                self._silence_sec += duration_sec
+                self._continuous_speech_sec += duration_sec
+            else:
+                self._silence_sec += duration_sec
+                if self._silence_sec >= AUTO_COMMIT_MAX_SEC - 1e-6:
+                    self._silence_sec = 0.0
+                    self._continuous_speech_sec = 0.0
+            should_commit = (
+                self._turn_has_speech
+                and (
+                    self._continuous_speech_sec >= AUTO_COMMIT_MAX_SEC - 1e-6
+                    or self._silence_sec >= AUTO_COMMIT_PAUSE_SEC - 1e-6
+                    or (
+                        self._silence_sec > 0.0
+                        and self._continuous_speech_sec
+                        >= AUTO_COMMIT_PAUSE_SEC - 1e-6
+                    )
                 )
+            )
+            if should_commit:
                 self._continuous_speech_sec = 0.0
-                return should_commit
-            self._continuous_speech_sec += duration_sec
-            if self._continuous_speech_sec >= AUTO_COMMIT_MAX_SEC - 1e-6:
-                self._continuous_speech_sec = 0.0
-                return True
-        return False
+                self._silence_sec = 0.0
+                self._turn_has_speech = False
+            return should_commit
 
     def commit_turn(self) -> bool:
         if self.current_state != EngineState.READY:
@@ -914,12 +942,10 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
     def _audio_sender_loop(self) -> None:
         while not self._stop_event.is_set():
             try:
-                pcm_bytes = self._audio_queue.get(timeout=0.1)
+                queued_item = self._audio_queue.get(timeout=0.1)
             except queue.Empty:
                 continue
-            if pcm_bytes is None:
-                self.commit_turn()
-                continue
+            pcm_bytes, commit_after = queued_item
             if self.current_state != EngineState.READY:
                 continue
             with self._socket_lock:
@@ -934,6 +960,8 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
                     socket.send(json.dumps(payload, separators=(",", ":")))
                 except Exception:
                     self._close_socket()
+            if commit_after:
+                self.commit_turn()
 
     def _close_socket(self) -> None:
         with self._socket_lock:

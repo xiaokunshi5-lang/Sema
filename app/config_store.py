@@ -46,6 +46,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "input_device": None,
     "audio_device": None,
     "workspace_id": "",
+    "translation_mode": "single",
     "subtitle_display_mode": "bilingual",
     "line_height_multiplier": 1.32,
     "show_subtitle_dividers": True,
@@ -178,6 +179,7 @@ class ConfigStore:
         self.env_example_path = self.project_root / ".env.example"
         self.settings_path = self.project_root / "config" / "user_settings.json"
         self._lock = threading.RLock()
+        self._managed_env: dict[str, str] | None = None
         self.ensure_env_file()
         self.load_settings(create_if_missing=True)
 
@@ -209,6 +211,9 @@ class ConfigStore:
             return values
 
     def get_env_value(self, key: str, default: str = "") -> str:
+        managed = self._managed_env
+        if managed is not None and key in managed:
+            return managed.get(key, "")
         file_value = self.read_env().get(key, "")
         if key == "DASHSCOPE_API_KEY" and file_value:
             valid, _reason = KeyValidator.is_valid_api_key(file_value)
@@ -252,6 +257,13 @@ class ConfigStore:
 
     @property
     def needs_setup(self) -> bool:
+        settings = self.load_settings()
+        provider = str(settings.get("active_provider") or "qwen")
+        if provider == "aidge_bidirectional":
+            return not (
+                self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID").strip()
+                and self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET").strip()
+            )
         valid, _reason = KeyValidator.is_valid_api_key(self.get_api_key())
         return not valid
 
@@ -264,6 +276,92 @@ class ConfigStore:
         candidate = api_key.strip()
         self.update_env_value("DASHSCOPE_API_KEY", candidate)
         return KeyValidator.mask_api_key(candidate)
+
+    def set_alibaba_access_keys(self, access_key_id: str, access_key_secret: str) -> None:
+        access_key_id = access_key_id.strip()
+        access_key_secret = access_key_secret.strip()
+        if not access_key_id and not access_key_secret:
+            raise ValueError("请至少填写阿里云 AccessKey ID 或 Secret 中的一项")
+        if any(c in access_key_id + access_key_secret for c in "\r\n\0"):
+            raise ValueError("密钥包含无效字符")
+        if access_key_id:
+            self.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID", access_key_id)
+        if access_key_secret:
+            self.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET", access_key_secret)
+
+    @staticmethod
+    def _mask_access_key_id(access_key_id: str) -> str:
+        candidate = access_key_id.strip()
+        if not candidate:
+            return ""
+        if len(candidate) >= 10:
+            return f"{candidate[:4]}****{candidate[-4:]}"
+        if len(candidate) >= 6:
+            return f"{candidate[:2]}****{candidate[-2:]}"
+        return "已配置（已隐藏）"
+
+    def alibaba_credentials_status(self) -> dict[str, Any]:
+        """Return redacted Alibaba Cloud credential status for UI and diagnostics."""
+
+        access_key_id = self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID").strip()
+        access_key_secret = self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET").strip()
+        missing_fields: list[str] = []
+        if not access_key_id:
+            missing_fields.append("access_key_id")
+        if not access_key_secret:
+            missing_fields.append("access_key_secret")
+        return {
+            "access_key_id_configured": bool(access_key_id),
+            "access_key_secret_configured": bool(access_key_secret),
+            "access_key_id_mask": self._mask_access_key_id(access_key_id),
+            "access_key_secret_mask": "********" if access_key_secret else "",
+            "ready": not missing_fields,
+            "missing_fields": missing_fields,
+        }
+
+    @property
+    def managed_credential_active(self) -> bool:
+        return self._managed_env is not None
+
+    def set_managed_credential(
+        self,
+        api_key: str,
+        *,
+        workspace_id: str = "",
+        realtime_ws_url: str = "",
+    ) -> str:
+        """Hold an account-assigned key in memory without overwriting manual .env data."""
+
+        candidate = (api_key or "").strip()
+        valid, reason = KeyValidator.is_valid_api_key(candidate)
+        if not valid:
+            raise ValueError(reason)
+        workspace = (workspace_id or "").strip()
+        if workspace and not re.fullmatch(r"[A-Za-z0-9-]{1,128}", workspace):
+            raise ValueError("Workspace ID 格式无效")
+        if candidate.startswith("sk-ws-") and not workspace:
+            raise ValueError("私有 MaaS Key 必须同时提供 Workspace ID")
+        realtime_url = (realtime_ws_url or "").strip()
+        if realtime_url:
+            parsed = re.match(r"^wss://([^/:]+)", realtime_url, flags=re.IGNORECASE)
+            host = parsed.group(1).casefold() if parsed else ""
+            if not host or (
+                host != "dashscope.aliyuncs.com"
+                and not host.endswith(".maas.aliyuncs.com")
+            ):
+                raise ValueError("实时翻译地址必须使用阿里云 DashScope 官方域名")
+        with self._lock:
+            self._managed_env = {
+                "DASHSCOPE_API_KEY": candidate,
+                "WORKSPACE_ID": workspace,
+                "DASHSCOPE_WORKSPACE_ID": workspace,
+                "QWEN_REALTIME_WS_URL": realtime_url,
+            }
+        return KeyValidator.mask_api_key(candidate)
+
+    def clear_managed_credential(self) -> None:
+        with self._lock:
+            self._managed_env = None
 
     def load_settings(self, *, create_if_missing: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -534,7 +632,15 @@ class ConfigStore:
         if active_provider in {"", "dashscope"}:
             active_provider = provider
         normalized["provider"] = provider
+        mode = str(normalized.get("translation_mode", "single")).strip().casefold()
+        normalized["translation_mode"] = mode if mode in {"single", "bidirectional"} else "single"
+        if active_provider == "aidge_bidirectional":
+            normalized["translation_mode"] = "bidirectional"
+        elif normalized["translation_mode"] == "bidirectional":
+            active_provider = "aidge_bidirectional"
         normalized["active_provider"] = active_provider
+        if active_provider == "aidge_bidirectional":
+            normalized["provider"] = active_provider
 
         model = str(normalized.get("model", "")).strip()
         active_model = str(normalized.get("active_model", "")).strip()
@@ -597,4 +703,5 @@ class ConfigStore:
             "key_mask": self.key_mask,
             "api_key_masked": self.key_mask,
             "needs_setup": self.needs_setup,
+            "aidge_credentials": self.alibaba_credentials_status(),
         }

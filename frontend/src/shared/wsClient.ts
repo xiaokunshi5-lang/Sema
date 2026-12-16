@@ -24,6 +24,7 @@ export interface TranscriptSessionEntry {
   start_ms: number;
   end_ms: number;
   channel: string;
+  source_lang: string;
   target_lang: string;
   source_hash: string;
   para_id?: string;
@@ -165,13 +166,18 @@ export class TranscriptSessionRecorder {
     const entry: TranscriptSessionEntry = {
       window_id: "main",
       sent_id: targetId,
-      source,
-      target,
+      source: source.trim() ? source : previous?.source ?? "",
+      target: target.trim() ? target : previous?.target ?? "",
       start_ms: previous?.start_ms ?? endMs,
-      end_ms: Math.max(endMs, previous?.start_ms ?? 0),
+      end_ms: Math.max(endMs, previous?.end_ms ?? previous?.start_ms ?? 0),
       channel: "main",
-      target_lang: this.targetLang,
-      source_hash: String(event.source_hash || ""),
+      source_lang: String(event.source_lang || previous?.source_lang || this.sourceLang),
+      target_lang: String(event.target_lang || previous?.target_lang || this.targetLang),
+      source_hash: String(
+        source.trim()
+          ? event.source_hash || previous?.source_hash || ""
+          : previous?.source_hash || event.source_hash || "",
+      ),
       ...(event.para_id ? { para_id: event.para_id } : {}),
       ...(mergedId >= 0 ? { merged_with_prev_id: mergedId } : {}),
     };

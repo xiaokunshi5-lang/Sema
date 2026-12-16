@@ -1,0 +1,25 @@
+__DOMAIN__ {
+	encode zstd gzip
+	@admin path /v1/admin/*
+	respond @admin 404
+
+	reverse_proxy 127.0.0.1:8787 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto https
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/harry-account-access.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+		format json
+	}
+}

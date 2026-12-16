@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   getHealth: vi.fn(),
   getProviderCatalog: vi.fn(),
   saveApiKey: vi.fn(),
+  saveAlibabaKeys: vi.fn(),
   saveSettings: vi.fn(),
   testProvider: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock("../shared/apiClient", () => ({
   getHealth: api.getHealth,
   getProviderCatalog: api.getProviderCatalog,
   saveApiKey: api.saveApiKey,
+  saveAlibabaKeys: api.saveAlibabaKeys,
   saveSettings: api.saveSettings,
   testProvider: api.testProvider,
 }));
@@ -297,5 +299,72 @@ describe("settingsStore realtime save coordinator", () => {
     expect(api.saveSettings).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(api.saveSettings).toHaveBeenCalledTimes(3);
+  });
+
+  it("turns a rejected connection test into a structured failure result", async () => {
+    api.testProvider.mockRejectedValueOnce(new Error("network_down"));
+    const store = moduleUnderTest.useSettingsStore;
+    await store.getState().runConnectionTest();
+    expect(store.getState().testState).toBe("error");
+    expect(store.getState().error).toBe("");
+    expect(store.getState().testResult).toMatchObject({
+      ok: false,
+      provider: "qwen",
+      error_code: "network_down",
+    });
+  });
+
+  it("clears stale feedback when provider or translation mode changes", () => {
+    const store = moduleUnderTest.useSettingsStore;
+    store.setState({
+      testState: "success",
+      testResult: {
+        ok: true,
+        provider: "qwen",
+        routed_endpoint: "wss://example.invalid",
+        latency_ms: 12,
+        error_code: null,
+      },
+    });
+    store.getState().applyImmediate(
+      { active_provider: "aidge_bidirectional", translation_mode: "bidirectional" },
+      60,
+    );
+    expect(store.getState().testState).toBe("idle");
+    expect(store.getState().testResult).toBeNull();
+  });
+
+  it("stores redacted Alibaba credential status and clears old test feedback", async () => {
+    const aidgeCredentials = {
+      access_key_id_configured: true,
+      access_key_secret_configured: true,
+      access_key_id_mask: "LTAI****7654",
+      access_key_secret_mask: "********",
+      ready: true,
+      missing_fields: [],
+    };
+    api.saveAlibabaKeys.mockResolvedValueOnce({
+      key_mask: "已配置（不回传）",
+      needs_setup: false,
+      aidge_credentials: aidgeCredentials,
+    });
+    const store = moduleUnderTest.useSettingsStore;
+    store.setState({
+      testState: "success",
+      testResult: {
+        ok: true,
+        provider: "aidge_bidirectional",
+        routed_endpoint: "old",
+        latency_ms: 1,
+        error_code: null,
+      },
+    });
+    const result = await store
+      .getState()
+      .saveAlibabaSecret("LTAI-example-id-987654", "example-secret-value");
+    expect(result).toEqual(aidgeCredentials);
+    expect(store.getState().config?.aidge_credentials).toEqual(aidgeCredentials);
+    expect(store.getState().testState).toBe("idle");
+    expect(store.getState().testResult).toBeNull();
   });
 });

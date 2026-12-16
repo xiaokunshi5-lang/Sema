@@ -1,5 +1,7 @@
 import { resolveApiUrl } from "../lib/backendBridge";
 import type {
+  AccountSessionResponse,
+  AidgeCredentialStatus,
   ConfigResponse,
   HealthResponse,
   ProviderCatalog,
@@ -57,6 +59,35 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function getConfig(): Promise<ConfigResponse> {
   return request<ConfigResponse>("/api/config");
+}
+
+export function getAccountSession(
+  refresh = true,
+): Promise<AccountSessionResponse> {
+  return request<AccountSessionResponse>(
+    `/api/account/session?refresh=${refresh ? "1" : "0"}`,
+  );
+}
+
+export function loginAccount(
+  username: string,
+  password: string,
+): Promise<AccountSessionResponse> {
+  return request<AccountSessionResponse>("/api/account/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function logoutAccount(): Promise<{
+  ok: boolean;
+  authenticated: false;
+  needs_setup: boolean;
+}> {
+  return request("/api/account/logout", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
 
 export function getHealth(): Promise<HealthResponse> {
@@ -214,6 +245,20 @@ export function saveApiKey(apiKey: string): Promise<{
   return request("/api/config/secrets", {
     method: "POST",
     body: JSON.stringify({ api_key: apiKey }),
+  });
+}
+
+export function saveAlibabaKeys(accessKeyId: string, accessKeySecret: string): Promise<{
+  key_mask: string;
+  needs_setup: boolean;
+  aidge_credentials: AidgeCredentialStatus;
+}> {
+  return request("/api/config/secrets", {
+    method: "POST",
+    body: JSON.stringify({
+      alibaba_access_key_id: accessKeyId,
+      alibaba_access_key_secret: accessKeySecret,
+    }),
   });
 }
 

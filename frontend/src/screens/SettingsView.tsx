@@ -22,6 +22,7 @@ import {
   useWorkspaceAppearance,
 } from "../components/WorkspaceChrome";
 import { AudioLanguagePanel } from "../components/settings/AudioLanguagePanel";
+import { AccountControl } from "../components/settings/AccountControl";
 import { Toggle } from "../components/settings/Controls";
 import { GeneralDiagnosticsPanel } from "../components/settings/GeneralDiagnosticsPanel";
 import { GlossaryInsightsPanel } from "../components/settings/GlossaryInsightsPanel";
@@ -93,12 +94,27 @@ type BrowserFallbackHost = {
 };
 
 export function configSyncOptions(
-  event: Pick<EngineEvent, "needs_setup" | "key_mask">,
-): { needsSetup?: boolean; keyMask?: string } {
-  return {
+  event: Pick<
+    EngineEvent,
+    "needs_setup" | "key_mask" | "aidge_credentials"
+  >,
+): {
+  needsSetup?: boolean;
+  keyMask?: string;
+  aidgeCredentials?: NonNullable<EngineEvent["aidge_credentials"]>;
+} {
+  const options: {
+    needsSetup?: boolean;
+    keyMask?: string;
+    aidgeCredentials?: NonNullable<EngineEvent["aidge_credentials"]>;
+  } = {
     needsSetup: event.needs_setup,
     keyMask: event.key_mask,
   };
+  if (event.aidge_credentials) {
+    options.aidgeCredentials = event.aidge_credentials;
+  }
+  return options;
 }
 
 export function fallbackUrlForLaunch(
@@ -194,6 +210,7 @@ export function SettingsView() {
     applyImmediate,
     syncExternalSettings,
     saveSecret,
+    saveAlibabaSecret,
     runConnectionTest,
   } = useSettingsStore();
 
@@ -555,6 +572,7 @@ export function SettingsView() {
           })}
         </Tabs.List>
 
+        <AccountControl />
         <div className="settings-sidebar__preferences">
           <WorkspacePreferences compactLabel />
         </div>
@@ -691,13 +709,17 @@ export function SettingsView() {
                     draft={draft}
                     catalog={catalog}
                     apiKeyMask={apiKeyMask}
+                    aidgeCredentials={config?.aidge_credentials ?? null}
                     needsSetup={needsSetup}
+                    saveState={saveState}
                     error={error}
                     testState={testState}
                     testResult={testResult}
                     onImmediate={applyImmediate}
                     onSaveSecret={saveSecret}
+                    onSaveAlibabaSecret={saveAlibabaSecret}
                     onTest={runConnectionTest}
+                    accountManaged={config?.account_managed === true}
                   />
                 ) : null}
                 {activeTab === "audio" ? (

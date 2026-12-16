@@ -5,10 +5,12 @@ import {
   getHealth,
   getProviderCatalog,
   saveApiKey,
+  saveAlibabaKeys,
   saveSettings,
   testProvider,
 } from "../shared/apiClient";
 import type {
+  AidgeCredentialStatus,
   ConfigResponse,
   HealthResponse,
   ProviderCatalog,
@@ -35,9 +37,17 @@ interface SettingsState {
   flush: () => void;
   syncExternalSettings: (
     settings: UserSettings,
-    options?: { needsSetup?: boolean; keyMask?: string },
+    options?: {
+      needsSetup?: boolean;
+      keyMask?: string;
+      aidgeCredentials?: AidgeCredentialStatus;
+    },
   ) => void;
   saveSecret: (apiKey: string) => Promise<boolean>;
+  saveAlibabaSecret: (
+    id: string,
+    secret: string,
+  ) => Promise<AidgeCredentialStatus | null>;
   runConnectionTest: () => Promise<void>;
 }
 
@@ -138,12 +148,22 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       pendingPatchValues = mergePatches(pendingPatchValues, pickField(patch, key));
       pendingDeadlines.set(key, Date.now() + Math.max(0, debounceMs));
     }
+    const providerChanged =
+      (Object.hasOwn(patch, "active_provider") &&
+        patch.active_provider !== current.active_provider) ||
+      (Object.hasOwn(patch, "provider") &&
+        patch.provider !== current.provider) ||
+      (Object.hasOwn(patch, "translation_mode") &&
+        patch.translation_mode !== current.translation_mode);
 
     set({
       draft: mergeDraft(current, patch),
       pendingPatch: { ...pendingPatchValues },
       saveState: "saving",
       error: "",
+      ...(providerChanged
+        ? { testState: "idle" as const, testResult: null }
+        : {}),
     });
     scheduleNextFlush();
   },
@@ -162,6 +182,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         ? preserveDirtyFields(settings, current, dirtyKeys)
         : settings;
     const config = get().config;
+    const aidgeCredentials =
+      options?.aidgeCredentials ?? config?.aidge_credentials;
     localRevision += 1;
     const keyMask = options?.keyMask ?? config?.key_mask;
     set({
@@ -174,6 +196,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
             needs_setup: options?.needsSetup ?? config.needs_setup,
             key_mask: keyMask ?? config.key_mask,
             api_key_masked: keyMask ?? config.api_key_masked,
+            ...(aidgeCredentials ? { aidge_credentials: aidgeCredentials } : {}),
           }
         : config,
     });
@@ -193,6 +216,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
             needs_setup: secret.needs_setup,
           },
           saveState: "saved",
+          testState: "idle",
+          testResult: null,
         });
       }
       return true;
@@ -202,9 +227,34 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 
+  saveAlibabaSecret: async (id, secretValue) => {
+    set({ saveState: "saving", error: "" });
+    try {
+      const result = await saveAlibabaKeys(id, secretValue);
+      const config = get().config;
+      set({
+        config: config
+          ? {
+              ...config,
+              needs_setup: result.needs_setup,
+              aidge_credentials: result.aidge_credentials,
+            }
+          : config,
+        saveState: "saved",
+        testState: "idle",
+        testResult: null,
+      });
+      return result.aidge_credentials;
+    } catch (error) {
+      set({ saveState: "error", error: messageFor(error) });
+      return null;
+    }
+  },
+
   runConnectionTest: async () => {
     const draft = get().draft;
     if (!draft) return;
+    get().flush();
     set({ testState: "testing", testResult: null, error: "" });
     try {
       const result = await testProvider({
@@ -218,7 +268,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         testResult: result,
       });
     } catch (error) {
-      set({ testState: "error", error: messageFor(error) });
+      const code = error instanceof ApiError ? error.code : messageFor(error);
+      const detail =
+        error instanceof ApiError &&
+        error.message &&
+        error.message !== error.code
+          ? error.message
+          : "";
+      set({
+        testState: "error",
+        error: "",
+        testResult: {
+          ok: false,
+          provider: draft.active_provider,
+          routed_endpoint: "",
+          latency_ms: null,
+          error_code: code,
+          message: detail,
+        },
+      });
     }
   },
 }));

@@ -2,6 +2,7 @@ import { MonitorScreens } from "./screens/MonitorScreens";
 import { SettingsView } from "./screens/SettingsView";
 import { SummaryWindow } from "./components/summary/SummaryWidget";
 import { OverlayWindow } from "./windows/overlay/OverlayWindow";
+import { AccountGate } from "./components/AccountGate";
 
 import { LocaleProvider } from "./i18n/Locale";
 
@@ -16,10 +17,18 @@ function RoutedWindow() {
     return <SummaryWindow />;
   }
   if (path === "/settings") {
-    return <SettingsView />;
+    return (
+      <AccountGate>
+        <SettingsView />
+      </AccountGate>
+    );
   }
   if (path === "/hud") {
     return <OverlayWindow />;
   }
-  return <MonitorScreens />;
+  return (
+    <AccountGate>
+      <MonitorScreens />
+    </AccountGate>
+  );
 }

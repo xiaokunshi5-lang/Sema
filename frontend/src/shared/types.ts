@@ -21,6 +21,7 @@ export type CorrectionModel = "qwen-turbo" | "qwen-flash";
 export type SummaryMode = "bailian" | "rules";
 export type SummaryModel = "qwen-turbo" | "qwen-flash";
 export type AudioInputMode = "microphone" | "system" | "both";
+export type TranslationMode = "single" | "bidirectional";
 
 export type OverlayMode = "expanded" | "collapsed";
 
@@ -37,6 +38,7 @@ export interface UserSettings {
   active_provider: string;
   active_model: string;
   provider: string;
+  translation_mode?: TranslationMode;
   model: string;
   source_lang: LanguageCode;
   target_lang: Exclude<LanguageCode, "auto">;
@@ -87,8 +89,50 @@ export interface ConfigResponse {
   key_mask: string;
   api_key_masked: string;
   needs_setup: boolean;
+  aidge_credentials?: AidgeCredentialStatus;
   provider_catalog?: ProviderCatalog;
   engine_states?: Record<string, EngineEvent>;
+  account_managed?: boolean;
+  account?: AccountPublicInfo;
+}
+
+export interface AidgeCredentialStatus {
+  access_key_id_configured: boolean;
+  access_key_secret_configured: boolean;
+  access_key_id_mask: string;
+  access_key_secret_mask: string;
+  ready: boolean;
+  missing_fields: Array<"access_key_id" | "access_key_secret">;
+}
+
+export interface AccountPublicInfo {
+  username: string;
+  display_name: string;
+  account_id?: number | string | null;
+  expires_at?: string;
+  credential_version?: string;
+  key_mask?: string;
+  offline_usable?: boolean;
+}
+
+export interface AccountSessionResponse {
+  authenticated: boolean;
+  account?: {
+    id?: number | string | null;
+    username: string;
+    display_name: string;
+  };
+  credential?: {
+    assigned: boolean;
+    key_mask: string;
+    credential_version: string;
+  };
+  session_expires_at?: string;
+  offline?: boolean;
+  warning?: string;
+  message?: string;
+  error?: string;
+  needs_setup?: boolean;
 }
 
 export interface ProviderCatalogEntry {
@@ -283,6 +327,13 @@ export interface ProviderTestResult {
   routed_endpoint: string;
   latency_ms: number | null;
   error_code: string | null;
+  message?: string;
+  hint?: string;
+  checked_at?: string;
+  handshake_stage?: string;
+  upstream_error_code?: string | null;
+  elapsed_ms?: number;
+  missing_fields?: string[];
 }
 
 export interface SessionSwitchResponse {
@@ -298,6 +349,9 @@ export interface EngineEvent {
   overlay?: OverlayStatus;
   needs_setup?: boolean;
   key_mask?: string;
+  aidge_credentials?: AidgeCredentialStatus;
+  account_managed?: boolean;
+  account?: AccountPublicInfo;
   state?: string;
   reason?: string;
   health_status?: string;
@@ -311,12 +365,17 @@ export interface EngineEvent {
   target_text?: string;
   source_lang?: string;
   target_lang?: string;
+  source_language?: string;
+  target_language?: string;
+  direction?: string;
   is_final?: boolean;
   id?: number;
   sentence_id?: number;
   window_id?: string;
   audio_source?: string;
   sent_id?: number;
+  segment_id?: string;
+  source_is_final?: boolean;
   source_hash?: string;
   merged_with_prev_id?: number;
   para_id?: string;
@@ -360,6 +419,7 @@ export interface StoredSessionEntry {
   start_ms?: number;
   end_ms?: number;
   channel?: string;
+  source_lang?: string;
   target_lang?: string;
   source_hash?: string;
   para_id?: string;

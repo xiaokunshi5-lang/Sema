@@ -61,6 +61,7 @@ exports/*
 config/user_settings.json
 config/user_settings.*.json
 config/user_settings.corrupt-*.json
+config/account_session.json
 config/*.local.json
 config/*.lock
 config/.*.tmp

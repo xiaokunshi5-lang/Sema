@@ -42,6 +42,7 @@ async def asgi_request(
     *,
     method: str = "GET",
     payload: dict[str, Any] | None = None,
+    query_string: bytes = b"",
 ) -> AsgiResponse:
     body = json.dumps(payload).encode("utf-8") if payload is not None else b""
     headers = [(b"host", b"testserver")]
@@ -55,7 +56,7 @@ async def asgi_request(
         "scheme": "http",
         "path": path,
         "raw_path": path.encode("ascii"),
-        "query_string": b"",
+        "query_string": query_string,
         "root_path": "",
         "headers": headers,
         "server": ("testserver", 80),

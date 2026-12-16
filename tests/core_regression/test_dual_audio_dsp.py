@@ -160,6 +160,48 @@ class QwenSafeCommitTests(unittest.TestCase):
         engine._stop_event.set()
         sender.join(timeout=1)
 
+    def test_short_utterance_commits_after_silence_without_losing_pauses(self) -> None:
+        socket = FakeSocket()
+        engine = self._engine(socket)
+        sender = self._start_sender(engine)
+        try:
+            for _ in range(10):
+                self.assertTrue(engine.send_audio_chunk(pcm(500)))
+            for _ in range(2):
+                self.assertTrue(engine.send_audio_chunk(pcm(0)))
+            for _ in range(10):
+                self.assertTrue(engine.send_audio_chunk(pcm(500)))
+            for _ in range(48):
+                self.assertTrue(engine.send_audio_chunk(pcm(0)))
+            wait_for(lambda: engine.commit_turn_count >= 1)
+            self.assertTrue(
+                any(
+                    item.get("type") == "input_audio_buffer.commit"
+                    for item in socket.sent
+                )
+            )
+        finally:
+            engine._stop_event.set()
+            sender.join(timeout=1)
+
+    def test_low_volume_speech_has_a_bounded_commit(self) -> None:
+        socket = FakeSocket()
+        engine = self._engine(socket)
+        sender = self._start_sender(engine)
+        try:
+            for _ in range(76):
+                self.assertTrue(engine.send_audio_chunk(pcm(180)))
+            wait_for(lambda: engine.commit_turn_count >= 1)
+            self.assertTrue(
+                any(
+                    item.get("type") == "input_audio_buffer.commit"
+                    for item in socket.sent
+                )
+            )
+        finally:
+            engine._stop_event.set()
+            sender.join(timeout=1)
+
 
 if __name__ == "__main__":
     unittest.main()

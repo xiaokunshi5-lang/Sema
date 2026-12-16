@@ -1,0 +1,28 @@
+[Unit]
+Description=HARRY Translate Account Gateway
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=harry-gateway
+Group=harry-gateway
+WorkingDirectory=/opt/harry-account-gateway
+EnvironmentFile=/etc/harry-account-gateway/service.env
+ExecStart=/usr/bin/python3 /opt/harry-account-gateway/server.py
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/harry-account-gateway
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

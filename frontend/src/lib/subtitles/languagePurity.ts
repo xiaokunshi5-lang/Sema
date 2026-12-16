@@ -5,6 +5,15 @@ const LATIN_RE = /[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]/;
 const LETTER_RE = /\p{L}/u;
 const DIGIT_RE = /[0-9]/;
 
+export function resolveSubtitleTargetLanguage(
+  eventTargetLang: unknown,
+  configuredTargetLang: string,
+): string {
+  return typeof eventTargetLang === "string" && eventTargetLang.trim()
+    ? eventTargetLang
+    : configuredTargetLang;
+}
+
 const LATIN_TARGET_LANGS = new Set(["en", "fr", "es", "it", "de", "pt"]);
 
 function isAcronymOrTechnicalToken(text: string): boolean {
