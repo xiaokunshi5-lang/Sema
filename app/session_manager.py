@@ -3,24 +3,34 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import dataclasses
 import hashlib
+import inspect
 import json
 import random
 import re
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
 from app.engines.base import EngineState, RealtimeTranslatorEngine
 from app.engines.registry import EngineRegistry
-from app.transcript_cleaner import SingleSessionCleaner
+from app.transcript_cleaner import (
+    SingleSessionCleaner,
+    _join_text,
+    _strip_false_period,
+    clean_speech,
+    mend_fragment,
+)
 
 SUPPORTED_CHANNELS = ("main", "en", "zh")
 MAX_OVERLAY_WINDOWS = 1
 EVENT_QUEUE_MAXSIZE = 64
+MAX_FINAL_REVISION_IDENTITIES = 2048
+DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS = 7.0
 FORBIDDEN_BUSINESS_KEYS = {
     "cost",
     "cost_rmb",
@@ -254,6 +264,8 @@ class SessionManager:
         summary_worker: Any | None = None,
         audio_source: str = "microphone",
     ) -> None:
+        # Invoked from the audio callback for every routed frame. Callers must
+        # provide a lock-free, in-memory readiness probe; exceptions fail closed.
         self._needs_setup = needs_setup
         self._glossary_engine = glossary_engine
         self._transcript_cleaner = transcript_cleaner or SingleSessionCleaner()
@@ -261,6 +273,11 @@ class SessionManager:
         self._summary_worker = summary_worker
         self._audio_source = audio_source or "microphone"
         self._next_sent_id = 0
+        # Keyed by channel, generation, direction and provider sentence id.
+        # A late final revision reuses the original sent_id for its entry.
+        self._final_revisions: OrderedDict[
+            tuple[str, int, str, str], dict[str, Any]
+        ] = OrderedDict()
         self._channel_langs: dict[str, tuple[str, str]] = {
             "main": ("auto", "zh"),
             "en": ("auto", "en"),
@@ -287,6 +304,7 @@ class SessionManager:
             str, asyncio.Queue[tuple[int | None, dict[str, Any]]]
         ] = {}
         self._event_workers: set[asyncio.Task[Any]] = set()
+        self._event_listeners: list[Callable[[str, dict[str, Any]], Any]] = []
         self._broadcast_locks = {
             channel: asyncio.Lock() for channel in SUPPORTED_CHANNELS
         }
@@ -388,9 +406,22 @@ class SessionManager:
         engine = self._engines.get(channel)
         if engine is None:
             return False
-        return bool(engine.send_audio(pcm_bytes))
+        send = getattr(engine, "send_audio_chunk", None) or getattr(
+            engine, "send_audio", None
+        )
+        return bool(send(pcm_bytes)) if callable(send) else False
 
     def current_state_event(self, channel: str) -> dict[str, Any]:
+        controller = self._controllers.get(channel)
+        if controller is not None:
+            controller_state = getattr(controller, "current_state_event", None)
+            if callable(controller_state):
+                try:
+                    event = controller_state()
+                except Exception:
+                    event = None
+                if isinstance(event, dict):
+                    return event
         engine = self._engines.get(channel)
         if engine is None:
             return {
@@ -400,6 +431,78 @@ class SessionManager:
                 "reason": "needs_setup" if self.needs_setup() else "waiting_for_client",
             }
         return engine.state_event()
+
+    def engine_diagnostics_snapshot(self, channel: str) -> dict[str, Any]:
+        """Return privacy-safe provider diagnostics without business content."""
+
+        if channel not in self.connected_clients:
+            return {
+                "available": False,
+                "state": "unknown",
+                "provider": "",
+            }
+        controller = self._controllers.get(channel)
+        if controller is not None:
+            snapshot = getattr(controller, "diagnostics_snapshot", None)
+            if callable(snapshot):
+                try:
+                    candidate = snapshot()
+                except Exception:
+                    candidate = None
+                if isinstance(candidate, dict):
+                    return dict(candidate)
+        engine = self._engines.get(channel)
+        if engine is None:
+            state_event = self.current_state_event(channel)
+            return {
+                "available": False,
+                "state": str(state_event.get("state") or "idle"),
+                "provider": "",
+            }
+        provider = str(getattr(engine, "provider", "") or "")
+        snapshot = getattr(engine, "diagnostics_snapshot", None)
+        if callable(snapshot):
+            try:
+                candidate = snapshot()
+            except Exception:
+                candidate = None
+            if isinstance(candidate, dict):
+                result = dict(candidate)
+                result.setdefault("available", True)
+                if provider and not result.get("provider"):
+                    result["provider"] = provider
+                return result
+        return {
+            "available": True,
+            "state": engine.current_state.value,
+            "provider": provider,
+        }
+
+    def add_event_listener(
+        self,
+        listener: Callable[[str, dict[str, Any]], Any],
+    ) -> None:
+        if not callable(listener):
+            raise TypeError("event_listener_must_be_callable")
+        with self._event_lock:
+            self._event_listeners.append(listener)
+
+    async def _notify_event_listeners(
+        self,
+        channel: str,
+        event: dict[str, Any],
+    ) -> None:
+        with self._event_lock:
+            listeners = tuple(self._event_listeners)
+        for listener in listeners:
+            try:
+                result = listener(channel, dict(event))
+                if inspect.isawaitable(result):
+                    await result
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                continue
 
     async def broadcast_to_channel(
         self,
@@ -431,8 +534,11 @@ class SessionManager:
         *,
         timeout: float,
     ) -> bool:
+        send_text = getattr(client, "send_text", None)
+        if not callable(send_text):
+            return False
         try:
-            await asyncio.wait_for(client.send_text(message), timeout=timeout)
+            await asyncio.wait_for(send_text(message), timeout=timeout)
             return True
         except Exception:
             self.disconnect_client(channel, client)
@@ -486,6 +592,25 @@ class SessionManager:
         with self._event_lock:
             return self._channel_generations.get(channel, 0)
 
+    def invalidate_channel_generation(self, channel: str) -> int:
+        """Advance the channel epoch and drop queued events from older engines."""
+
+        if channel not in self.connected_clients:
+            return 0
+        with self._event_lock:
+            next_gen = self._channel_generations.get(channel, 0) + 1
+            self._channel_generations[channel] = next_gen
+            self._events[channel].clear()
+            self._preloop_events[channel].clear()
+            event_queue = self._event_queues.get(channel)
+            if event_queue is not None:
+                while not event_queue.empty():
+                    try:
+                        event_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+            return next_gen
+
     def reset_channel_session(self, channel: str) -> int:
         """Synchronous non-concurrent reset used by direct unit scenarios."""
 
@@ -521,6 +646,7 @@ class SessionManager:
 
         with self._event_lock:
             self._next_sent_id = 0
+            self._final_revisions.clear()
             self._transcript_cleaner.reset()
             self.clear_pending_patches()
             self.clear_pending_summaries()
@@ -540,6 +666,7 @@ class SessionManager:
 
     def _reset_transcript_state_unlocked(self) -> None:
         self._next_sent_id = 0
+        self._final_revisions.clear()
         self._transcript_cleaner.reset()
         self.clear_pending_patches()
         self.clear_pending_summaries()
@@ -642,7 +769,62 @@ class SessionManager:
             )
             with self._event_lock:
                 self._events[channel].append(dict(event))
+            if event.get("type") == "engine_state":
+                await self._notify_event_listeners(channel, event)
             await self.broadcast_to_channel(channel, event)
+
+    @staticmethod
+    def _sentence_identity(event: dict[str, Any]) -> str:
+        for field in ("sentence_id", "id"):
+            value = event.get(field)
+            if value is None or isinstance(value, bool):
+                continue
+            normalized = str(value).strip()
+            if normalized:
+                return normalized
+        return ""
+
+    def _revision_key(
+        self,
+        event: dict[str, Any],
+        *,
+        channel: str,
+        generation: int,
+    ) -> tuple[str, int, str, str] | None:
+        identity = self._sentence_identity(event)
+        if not identity:
+            return None
+        direction = str(event.get("direction") or "").strip().casefold()
+        return (channel, int(generation), direction, identity)
+
+    def _remember_final_revision(
+        self,
+        key: tuple[str, int, str, str],
+        *,
+        sent_id: int,
+        source_text: str,
+        target_text: str,
+        para_id: str | None = None,
+        merged_with_prev_id: int | None = None,
+        prefix_source: str = "",
+        prefix_target: str = "",
+    ) -> None:
+        entry: dict[str, Any] = {
+            "sent_id": int(sent_id),
+            "source_text": source_text,
+            "target_text": target_text,
+        }
+        if para_id is not None:
+            entry["para_id"] = para_id
+        if merged_with_prev_id is not None:
+            entry["merged_with_prev_id"] = int(merged_with_prev_id)
+        if prefix_source:
+            entry["prefix_source"] = prefix_source
+            entry["prefix_target"] = prefix_target
+        self._final_revisions[key] = entry
+        self._final_revisions.move_to_end(key)
+        while len(self._final_revisions) > MAX_FINAL_REVISION_IDENTITIES:
+            self._final_revisions.popitem(last=False)
 
     def _finalize_subtitle_event(
         self,
@@ -659,14 +841,41 @@ class SessionManager:
         if event.get("sent_id") is not None and event.get("source_hash"):
             return event
 
+        revision_key = self._revision_key(
+            event,
+            channel=channel,
+            generation=generation,
+        )
         if event.get("direction"):
             source = str(event.get("source_text") or event.get("source") or "")
             target = str(event.get("target_text") or event.get("target") or "")
-            updated = dict(event)
-            with self._event_lock:
-                self._next_sent_id += 1
-                sent_id = self._next_sent_id
             source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()[:12]
+            with self._event_lock:
+                existing = (
+                    self._final_revisions.get(revision_key)
+                    if revision_key is not None
+                    else None
+                )
+                if existing is not None:
+                    sent_id = int(existing["sent_id"])
+                    should_enqueue = (
+                        str(existing.get("source_text") or ""),
+                        str(existing.get("target_text") or ""),
+                    ) != (source, target)
+                    if revision_key is not None:
+                        self._final_revisions.move_to_end(revision_key)
+                else:
+                    self._next_sent_id += 1
+                    sent_id = self._next_sent_id
+                    should_enqueue = True
+                if revision_key is not None:
+                    self._remember_final_revision(
+                        revision_key,
+                        sent_id=sent_id,
+                        source_text=source,
+                        target_text=target,
+                    )
+            updated = dict(event)
             updated.update({
                 "type": "subtitle",
                 "window_id": str(event.get("window_id") or channel),
@@ -682,7 +891,12 @@ class SessionManager:
                 "sent_id": sent_id,
                 "source_hash": source_hash,
             })
-            self._enqueue_summary_task(updated, channel=channel, generation=generation)
+            if should_enqueue:
+                self._enqueue_summary_task(
+                    updated,
+                    channel=channel,
+                    generation=generation,
+                )
             return updated
 
         source = str(
@@ -692,20 +906,104 @@ class SessionManager:
             event["target_text"] if "target_text" in event else event.get("target") or ""
         )
         with self._event_lock:
-            self._next_sent_id += 1
-            sent_id = self._next_sent_id
-            (
-                cleaned_source,
-                cleaned_target,
-                merged_with_prev_id,
-                para_id,
-            ) = self._transcript_cleaner.finalize_utterance(
-                source,
-                target,
-                sent_id=sent_id,
-                source_lang=source_lang,
-                target_lang=target_lang,
+            existing = (
+                self._final_revisions.get(revision_key)
+                if revision_key is not None
+                else None
             )
+            if existing is not None:
+                sent_id = int(existing["sent_id"])
+                para_id = str(existing.get("para_id") or "p1")
+                raw_merged_with_prev_id = existing.get("merged_with_prev_id")
+                merged_with_prev_id = (
+                    int(raw_merged_with_prev_id)
+                    if raw_merged_with_prev_id is not None
+                    else None
+                )
+                prefix_source = str(existing.get("prefix_source") or "")
+                prefix_target = str(existing.get("prefix_target") or "")
+                # Revisions update one logical sentence without re-entering
+                # the stateful cleaner, which would duplicate paragraph state.
+                standalone_source = clean_speech(source, source_lang)
+                standalone_target = clean_speech(target, target_lang)
+                rebuilt_source = standalone_source
+                rebuilt_target = standalone_target
+                if prefix_source:
+                    should_merge, previous_source, following = mend_fragment(
+                        prefix_source,
+                        standalone_source,
+                        gap_ms=None,
+                    )
+                    if should_merge:
+                        rebuilt_source = _join_text(previous_source, following)
+                        rebuilt_target = _join_text(
+                            prefix_target,
+                            standalone_target,
+                        )
+                cleaned_source = _strip_false_period(rebuilt_source)
+                cleaned_target = rebuilt_target
+                should_enqueue = (
+                    str(existing.get("source_text") or ""),
+                    str(existing.get("target_text") or ""),
+                ) != (cleaned_source, cleaned_target)
+                if revision_key is not None:
+                    self._final_revisions.move_to_end(revision_key)
+            else:
+                self._next_sent_id += 1
+                sent_id = self._next_sent_id
+                previous_pre_mend_source = str(
+                    getattr(
+                        self._transcript_cleaner,
+                        "_last_pre_mend_source",
+                        "",
+                    )
+                    or ""
+                )
+                previous_cleaned_target = str(
+                    getattr(
+                        self._transcript_cleaner,
+                        "_last_output_target",
+                        "",
+                    )
+                    or ""
+                )
+                (
+                    cleaned_source,
+                    cleaned_target,
+                    merged_with_prev_id,
+                    para_id,
+                ) = self._transcript_cleaner.finalize_utterance(
+                    source,
+                    target,
+                    sent_id=sent_id,
+                    source_lang=source_lang,
+                    target_lang=target_lang,
+                )
+                should_enqueue = True
+                prefix_source = (
+                    previous_pre_mend_source
+                    if merged_with_prev_id is not None
+                    else ""
+                )
+                prefix_target = (
+                    previous_cleaned_target
+                    if merged_with_prev_id is not None
+                    else ""
+                )
+            source_hash = hashlib.sha256(
+                cleaned_source.encode("utf-8")
+            ).hexdigest()[:12]
+            if revision_key is not None:
+                self._remember_final_revision(
+                    revision_key,
+                    sent_id=sent_id,
+                    source_text=cleaned_source,
+                    target_text=cleaned_target,
+                    para_id=para_id,
+                    merged_with_prev_id=merged_with_prev_id,
+                    prefix_source=prefix_source,
+                    prefix_target=prefix_target,
+                )
 
         updated = dict(event)
         updated.update(
@@ -724,9 +1022,7 @@ class SessionManager:
                 "target_lang": target_lang,
                 "is_final": True,
                 "sent_id": sent_id,
-                "source_hash": hashlib.sha256(
-                    cleaned_source.encode("utf-8")
-                ).hexdigest()[:12],
+                "source_hash": source_hash,
                 "para_id": para_id,
             }
         )
@@ -734,18 +1030,19 @@ class SessionManager:
             updated.pop("merged_with_prev_id", None)
         else:
             updated["merged_with_prev_id"] = merged_with_prev_id
-        self._enqueue_patch_task(
-            updated,
-            channel=channel,
-            source_lang=source_lang,
-            target_lang=target_lang,
-            generation=generation,
-        )
-        self._enqueue_summary_task(
-            updated,
-            channel=channel,
-            generation=generation,
-        )
+        if should_enqueue:
+            self._enqueue_patch_task(
+                updated,
+                channel=channel,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                generation=generation,
+            )
+            self._enqueue_summary_task(
+                updated,
+                channel=channel,
+                generation=generation,
+            )
         return updated
 
     def _enqueue_patch_task(
@@ -914,7 +1211,10 @@ class SessionManager:
 
     async def stop_all(self) -> None:
         for controller in list(self._controllers.values()):
-            await controller.stop()
+            try:
+                await controller.stop()
+            except Exception:
+                continue
         workers = list(self._event_workers)
         for task in workers:
             task.cancel()
@@ -931,12 +1231,268 @@ class SessionController:
         channel: str,
         manager: SessionManager,
         engine_factory: Callable[[], RealtimeEngine],
+        *,
+        close_timeout_seconds: float = DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS,
     ) -> None:
         self.channel = channel
         self.manager = manager
         self.engine_factory = engine_factory
         self.engine: RealtimeEngine | None = None
         self._lock = asyncio.Lock()
+        self._generation = 0
+        self._phase = "idle"
+        self._phase_reason = ""
+        self._last_close_error: str | None = None
+        self._close_future: concurrent.futures.Future[None] | None = None
+        self._closing_engine: RealtimeEngine | None = None
+        self._close_thread: threading.Thread | None = None
+        self._pending_stop_reason = "session_stopping"
+        self._close_timeout_seconds = max(0.01, float(close_timeout_seconds))
+
+    @property
+    def generation(self) -> int:
+        return self._generation
+
+    @property
+    def phase(self) -> str:
+        return self._phase
+
+    @property
+    def is_closing(self) -> bool:
+        return self._close_future is not None and not self._close_future.done()
+
+    @property
+    def close_pending(self) -> bool:
+        return self.is_closing
+
+    @property
+    def last_close_error(self) -> str | None:
+        return self._last_close_error
+
+    def prepare_stop(self, reason: str) -> None:
+        safe_reason = reason.strip() or "session_stopping"
+        self._pending_stop_reason = safe_reason
+        if self.engine is not None or self._close_future is not None:
+            self._phase = "stopping"
+            self._phase_reason = safe_reason
+
+    def mark_close_timeout(self, reason: str = "engine_close_timeout") -> None:
+        if self.is_closing:
+            self._phase = "error"
+            self._phase_reason = reason
+            self._last_close_error = reason
+
+    def _state_event(
+        self,
+        state: str,
+        reason: str,
+        *,
+        phase: str | None = None,
+        close_pending: bool = False,
+        **fields: Any,
+    ) -> dict[str, Any]:
+        event: dict[str, Any] = {
+            "type": "engine_state",
+            "state": state,
+            "health_status": state,
+            "reason": reason,
+            "channel": self.channel,
+            "session_generation": self._generation,
+        }
+        if phase is not None:
+            event["phase"] = phase
+        if close_pending:
+            event["close_pending"] = True
+        event.update(fields)
+        return event
+
+    def current_state_event(self) -> dict[str, Any] | None:
+        if self._close_future is not None:
+            pending = not self._close_future.done()
+            if pending:
+                state = "error" if self._phase == "error" else "stopping"
+                reason = self._phase_reason or (
+                    "engine_close_timeout"
+                    if state == "error"
+                    else self._pending_stop_reason
+                )
+                return self._state_event(
+                    state,
+                    reason,
+                    phase="stopping",
+                    close_pending=True,
+                )
+            if self._phase == "error":
+                return self._state_event(
+                    "error",
+                    self._phase_reason or "engine_close_failed",
+                    phase="error",
+                )
+            if self._phase == "stopping":
+                return self._state_event(
+                    "idle",
+                    "session_stopped",
+                    phase="idle",
+                )
+        if self.engine is not None:
+            engine_event = self.engine.state_event()
+            engine_state = str(engine_event.get("state") or "")
+            if self._phase == "stopping":
+                return self._state_event(
+                    "stopping",
+                    self._phase_reason or self._pending_stop_reason,
+                    phase="stopping",
+                )
+            if self._phase == "connecting" and engine_state in {
+                "",
+                "idle",
+                "connecting",
+            }:
+                return self._state_event(
+                    "connecting",
+                    self._phase_reason or "session_starting",
+                    phase="connecting",
+                )
+            return {
+                **engine_event,
+                "session_generation": self._generation,
+            }
+        if self._phase == "connecting":
+            return self._state_event(
+                "connecting",
+                self._phase_reason or "session_starting",
+                phase="connecting",
+            )
+        if self._phase == "stopping":
+            return self._state_event(
+                "stopping",
+                self._phase_reason or self._pending_stop_reason,
+                phase="stopping",
+            )
+        if self._phase == "error":
+            return self._state_event(
+                "error",
+                self._phase_reason or "session_error",
+                phase="error",
+            )
+        return None
+
+    async def _publish_state_event(self, event: dict[str, Any]) -> None:
+        try:
+            await self.manager.publish_event(self.channel, event)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return
+
+    def _engine_state_event(self, engine: RealtimeEngine) -> dict[str, Any]:
+        try:
+            raw = dict(engine.state_event())
+        except Exception:
+            raw = {}
+        try:
+            state = getattr(engine.current_state, "value", str(engine.current_state))
+        except Exception:
+            state = str(raw.get("state") or "error")
+        raw["type"] = "engine_state"
+        raw.setdefault("state", state)
+        raw.setdefault("health_status", str(raw.get("state") or state))
+        raw.setdefault("reason", "")
+        raw.setdefault("channel", self.channel)
+        raw["session_generation"] = self._generation
+        if self._phase:
+            raw.setdefault("phase", self._phase)
+        return raw
+
+    def _begin_engine_close(
+        self,
+        engine: RealtimeEngine,
+    ) -> concurrent.futures.Future[None]:
+        future: concurrent.futures.Future[None] = concurrent.futures.Future()
+
+        def close_in_thread() -> None:
+            try:
+                engine.close()
+            except BaseException as error:
+                future.set_exception(error)
+            else:
+                future.set_result(None)
+
+        thread = threading.Thread(
+            target=close_in_thread,
+            name=f"session-close-{self.channel}",
+            daemon=True,
+        )
+        self._close_future = future
+        self._closing_engine = engine
+        self._close_thread = thread
+        thread.start()
+        return future
+
+    async def _await_close_future(
+        self,
+        future: concurrent.futures.Future[None],
+        *,
+        timeout: float | None,
+        raise_on_error: bool,
+    ) -> BaseException | None:
+        deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
+        while not future.done():
+            if deadline is None:
+                await asyncio.sleep(0.01)
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._phase = "error"
+                self._phase_reason = "engine_close_timeout"
+                self._last_close_error = "engine_close_timeout"
+                await self._publish_state_event(
+                    self._state_event(
+                        "error",
+                        "engine_close_timeout",
+                        phase="stopping",
+                        close_pending=True,
+                    )
+                )
+                raise TimeoutError("engine_close_timeout")
+            await asyncio.sleep(min(0.01, remaining))
+        if self._close_future is future:
+            self._close_future = None
+            self._closing_engine = None
+            self._close_thread = None
+        error = future.exception()
+        if error is not None:
+            code = "engine_close_failed"
+            candidate = getattr(error, "code", None)
+            if isinstance(candidate, str) and re.fullmatch(
+                r"[a-z][a-z0-9_]{0,47}",
+                candidate.strip().casefold(),
+            ):
+                code = candidate.strip().casefold()
+            self._phase = "error"
+            self._phase_reason = code
+            self._last_close_error = code
+            await self._publish_state_event(
+                self._state_event("error", code, phase="error")
+            )
+            if raise_on_error:
+                raise error
+            return error
+        return None
+
+    async def _complete_pending_close(
+        self,
+        *,
+        raise_on_error: bool,
+    ) -> BaseException | None:
+        future = self._close_future
+        if future is None:
+            return None
+        return await self._await_close_future(
+            future,
+            timeout=self._close_timeout_seconds,
+            raise_on_error=raise_on_error,
+        )
 
     async def start(self) -> bool:
         async with self._lock:
@@ -947,6 +1503,13 @@ class SessionController:
             return False
         if self.manager.needs_setup():
             return False
+        if self._close_future is not None:
+            prior_error = await self._complete_pending_close(raise_on_error=False)
+            if prior_error is not None:
+                self._last_close_error = self._phase_reason or "engine_close_failed"
+            else:
+                self._phase = "idle"
+                self._phase_reason = ""
         reusable_states = {
             EngineState.CONNECTING,
             EngineState.READY,
@@ -954,17 +1517,79 @@ class SessionController:
         }
         if self.engine is not None and self.engine.current_state in reusable_states:
             return True
-        await self._close_engine()
+        if self.engine is not None:
+            await self._close_engine("replacing_session")
         await self.manager.reset_transcript_state_async(self.channel)
-        engine = self.engine_factory()
+        self._generation += 1
+        self._phase = "connecting"
+        self._phase_reason = "session_starting"
+        self._last_close_error = None
+        await self._publish_state_event(
+            self._state_event(
+                "connecting",
+                "session_starting",
+                phase="connecting",
+            )
+        )
+        try:
+            engine = self.engine_factory()
+        except Exception:
+            self._phase = "error"
+            self._phase_reason = "engine_create_failed"
+            self._last_close_error = "engine_create_failed"
+            await self._publish_state_event(
+                self._state_event(
+                    "error",
+                    "engine_create_failed",
+                    phase="error",
+                )
+            )
+            raise
         self.engine = engine
         self.manager.register_engine(self.channel, engine)
-        await asyncio.to_thread(engine.connect)
-        return engine.current_state not in {EngineState.AUTH_ERROR, EngineState.CLOSED}
+        try:
+            await asyncio.to_thread(engine.connect)
+        except Exception:
+            self.engine = None
+            self.manager.unregister_engine(self.channel, engine)
+            self.manager.invalidate_channel_generation(self.channel)
+            if self._close_future is None:
+                self._begin_engine_close(engine)
+            self._phase = "error"
+            self._phase_reason = "engine_connect_failed"
+            self._last_close_error = "engine_connect_failed"
+            await self._publish_state_event(
+                self._state_event(
+                    "error",
+                    "engine_connect_failed",
+                    phase="error",
+                )
+            )
+            raise
+        state = engine.current_state
+        if state in {
+            EngineState.AUTH_ERROR,
+            EngineState.QUOTA_ERROR,
+            EngineState.CLOSED,
+        }:
+            self._phase = "error"
+            self._phase_reason = state.value
+            self._last_close_error = state.value
+            await self._publish_state_event(self._engine_state_event(engine))
+            return False
+        if state == EngineState.READY:
+            self._phase = "ready"
+            self._phase_reason = "session_ready"
+            await self._publish_state_event(self._engine_state_event(engine))
+        elif state == EngineState.RECONNECTING:
+            self._phase = "connecting"
+            self._phase_reason = state.value
+            await self._publish_state_event(self._engine_state_event(engine))
+        return True
 
     async def reload_session(self) -> bool:
         async with self._lock:
-            await self._close_engine()
+            await self._close_engine("session_reloading")
             await self.manager.reset_channel_session_async(self.channel)
             if self.manager.active_client_count(self.channel) > 0:
                 await self.manager.broadcast_to_channel(
@@ -975,23 +1600,112 @@ class SessionController:
 
     async def stop(self) -> None:
         async with self._lock:
-            await self._close_engine()
+            await self._close_engine(self._pending_stop_reason)
 
     async def stop_if_idle(self) -> None:
         async with self._lock:
             if self.manager.active_client_count(self.channel) == 0:
-                await self._close_engine()
+                await self._close_engine(self._pending_stop_reason)
 
-    async def _close_engine(self) -> None:
+    async def _close_engine(self, reason: str = "session_stopping") -> None:
+        stop_reason = reason.strip() or "session_stopping"
+        if self._close_future is not None:
+            prior_error = await self._complete_pending_close(raise_on_error=False)
+            if prior_error is not None:
+                if self.engine is None:
+                    raise prior_error
+            elif self.engine is None:
+                self._phase = "idle"
+                self._phase_reason = "session_stopped"
+                self._last_close_error = None
+                self._pending_stop_reason = "session_stopping"
+                await self._publish_state_event(
+                    self._state_event(
+                        "idle",
+                        "session_stopped",
+                        phase="idle",
+                    )
+                )
+                return
         engine, self.engine = self.engine, None
         if engine is None:
+            if self._phase == "stopping":
+                self._phase = "idle"
+                self._phase_reason = "session_stopped"
+                self._pending_stop_reason = "session_stopping"
+                await self._publish_state_event(
+                    self._state_event(
+                        "idle",
+                        "session_stopped",
+                        phase="idle",
+                    )
+                )
             return
+        self._phase = "stopping"
+        self._phase_reason = stop_reason
         self.manager.unregister_engine(self.channel, engine)
-        await asyncio.to_thread(engine.close)
+        self.manager.invalidate_channel_generation(self.channel)
+        future = self._begin_engine_close(engine)
+        await self._publish_state_event(
+            self._state_event(
+                "stopping",
+                stop_reason,
+                phase="stopping",
+            )
+        )
+        await self._await_close_future(
+            future,
+            timeout=self._close_timeout_seconds,
+            raise_on_error=True,
+        )
+        self._phase = "idle"
+        self._phase_reason = "session_stopped"
+        self._last_close_error = None
+        self._pending_stop_reason = "session_stopping"
+        await self._publish_state_event(
+            self._state_event(
+                "idle",
+                "session_stopped",
+                phase="idle",
+            )
+        )
 
     @property
     def session_update_count(self) -> int:
         return self.engine.session_update_count if self.engine is not None else 0
+
+    def diagnostics_snapshot(self) -> dict[str, Any]:
+        engine = self.engine or self._closing_engine
+        if engine is None:
+            return {
+                "available": False,
+                "state": self._phase,
+                "provider": "",
+                "phase": self._phase,
+                "close_pending": self.close_pending,
+            }
+        provider = str(getattr(engine, "provider", "") or "")
+        snapshot = getattr(engine, "diagnostics_snapshot", None)
+        if callable(snapshot):
+            try:
+                candidate = snapshot()
+            except Exception:
+                candidate = None
+            if isinstance(candidate, dict):
+                result = dict(candidate)
+                result.setdefault("available", True)
+                result.setdefault("phase", self._phase)
+                result.setdefault("close_pending", self.close_pending)
+                if provider and not result.get("provider"):
+                    result["provider"] = provider
+                return result
+        return {
+            "available": True,
+            "state": engine.current_state.value,
+            "provider": provider,
+            "phase": self._phase,
+            "close_pending": self.close_pending,
+        }
 
 
 class TokenBucketLimiter:
@@ -1064,6 +1778,8 @@ class SessionPool:
         if not 0.0 <= jitter_sec <= 0.08:
             raise ValueError("jitter_must_not_exceed_80ms")
         self.registry = registry
+        # Invoked from the audio callback for every routed frame. Callers must
+        # provide a lock-free, in-memory readiness probe; exceptions fail closed.
         self._needs_setup = needs_setup
         self._slots: dict[str, SessionSlot] = {}
         self._lock = threading.RLock()

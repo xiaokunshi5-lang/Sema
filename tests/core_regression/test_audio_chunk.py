@@ -141,7 +141,7 @@ class AudioMathFallbackTests(unittest.TestCase):
 
 class AudioBackendTests(unittest.TestCase):
     def test_module_import_does_not_require_optional_backends(self) -> None:
-        module = importlib.reload(backend)
+        module = importlib.import_module("app.audio.backend")
         self.assertTrue(hasattr(module, "SoundDeviceBackend"))
         self.assertTrue(hasattr(module, "PyAudioBackend"))
 

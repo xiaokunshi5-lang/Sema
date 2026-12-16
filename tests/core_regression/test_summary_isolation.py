@@ -842,18 +842,6 @@ class R15StaticContractTests(unittest.TestCase):
         self.assertIn("_EN_NARRATION", worker_source)
         self.assertIn("_ZH_NARRATION", worker_source)
 
-        adr = (
-            ROOT / ".agents" / "decisions" / "ADR-013-r15-summary-boundary.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn("fc8d9a2195903cef780c8a295183b21a3561db12", adr)
-        self.assertIn(
-            "616ae6dd6cac79a910da1ab2ef1290c8b66c8c4940641ed41be50119be104404",
-            adr,
-        )
-        self.assertIn("_EN_NARRATION", adr)
-        self.assertIn("_ZH_NARRATION", adr)
-        self.assertIn("standard-library", adr)
-
         tauri_config = (
             ROOT / "src-tauri" / "capabilities" / "summary.json"
         ).read_text(encoding="utf-8")
@@ -891,7 +879,8 @@ class R15StaticContractTests(unittest.TestCase):
         )
         self.assertIn("if (!enabled) return null", widget)
         self.assertIn("width: 48px", styles)
-        self.assertIn("backdrop-filter: blur(20px) saturate(190%)", styles)
+        self.assertIn("backdrop-filter: blur(18px)", styles)
+        self.assertIn("-webkit-backdrop-filter: blur(18px)", styles)
         self.assertIn("overflow-x: hidden", styles)
         self.assertIn("isBrowserFallback", overlay)
         self.assertIn('tauriInvoke<void>("summary_set_enabled"', overlay)

@@ -160,6 +160,80 @@ class QwenSafeCommitTests(unittest.TestCase):
         engine._stop_event.set()
         sender.join(timeout=1)
 
+    def test_short_speech_manual_commit_keeps_append_before_commit(self) -> None:
+        socket = FakeSocket()
+        engine = self._engine(socket)
+        sender = self._start_sender(engine)
+        try:
+            self.assertTrue(engine.send_audio_chunk(pcm(500)))
+            wait_for(
+                lambda: any(
+                    item.get("type") == "input_audio_buffer.append"
+                    for item in socket.sent
+                )
+            )
+            self.assertEqual(engine.commit_turn_count, 0)
+            self.assertTrue(engine.commit_turn())
+            wait_for(lambda: engine.commit_turn_count == 1)
+            self.assertEqual(
+                [item.get("type") for item in socket.sent],
+                ["input_audio_buffer.append", "input_audio_buffer.commit"],
+            )
+        finally:
+            engine._stop_event.set()
+            sender.join(timeout=1)
+
+    def test_saturated_commit_queue_keeps_commit_after_audio(self) -> None:
+        cases = [
+            (
+                "pause_after_2_4_seconds",
+                [pcm(500)] * 48 + [pcm(0)],
+                42,
+            ),
+            (
+                "continuous_3_8_seconds",
+                [pcm(500)] * 76,
+                69,
+            ),
+        ]
+        for name, frames, expected_dropped in cases:
+            with self.subTest(name=name):
+                socket = FakeSocket()
+                engine = self._engine(socket)
+                for frame in frames:
+                    self.assertTrue(engine.send_audio_chunk(frame))
+
+                self.assertEqual(len(engine._audio_queue.queue), 8)
+                self.assertIsNone(engine._audio_queue.queue[-1])
+                self.assertEqual(engine.dropped_audio_frames, expected_dropped)
+                self.assertEqual(
+                    sum(item is not None for item in engine._audio_queue.queue),
+                    7,
+                )
+
+                sender = self._start_sender(engine)
+                try:
+                    wait_for(
+                        lambda current=engine: current.commit_turn_count == 1
+                        and current._audio_queue.empty()
+                    )
+                    self.assertEqual(
+                        [item.get("type") for item in socket.sent],
+                        [
+                            "input_audio_buffer.append",
+                            "input_audio_buffer.append",
+                            "input_audio_buffer.append",
+                            "input_audio_buffer.append",
+                            "input_audio_buffer.append",
+                            "input_audio_buffer.append",
+                            "input_audio_buffer.append",
+                            "input_audio_buffer.commit",
+                        ],
+                    )
+                finally:
+                    engine._stop_event.set()
+                    sender.join(timeout=1)
+
 
 if __name__ == "__main__":
     unittest.main()

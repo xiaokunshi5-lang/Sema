@@ -1,7 +1,7 @@
 //! Eight-direction resize geometry adapted from MIT `yuxino/Mimi` (commit `bce7164`).
 //! Copyright (c) 2026 yuxino — MIT License.
 
-use crate::windows::work_area::{clamp_frame_to_work_area, ScreenRect};
+use crate::windows::work_area::ScreenRect;
 use serde::{Deserialize, Serialize};
 
 pub struct SubtitleOverlayMetrics;
@@ -66,54 +66,71 @@ pub fn apply_resize_delta(
     dy: f64,
     work_area: ScreenRect,
 ) -> ScreenRect {
-    let mut left = start.x;
-    let mut top = start.y;
-    let mut right = start.x + start.width;
-    let mut bottom = start.y + start.height;
+    let work_left = work_area.x;
+    let work_top = work_area.y;
+    let work_right = work_area.x + work_area.width;
+    let work_bottom = work_area.y + work_area.height;
+    let (base_min_w, base_min_h) = clamp_expanded_size(
+        SubtitleOverlayMetrics::MIN_WIDTH,
+        SubtitleOverlayMetrics::MIN_HEIGHT,
+    );
+    let (base_max_w, base_max_h) = clamp_expanded_size(
+        SubtitleOverlayMetrics::MAX_WIDTH,
+        SubtitleOverlayMetrics::MAX_HEIGHT,
+    );
+    let min_w = base_min_w.min(work_area.width).max(1.0);
+    let min_h = base_min_h.min(work_area.height).max(1.0);
+    let max_w = base_max_w.min(work_area.width).max(min_w);
+    let max_h = base_max_h.min(work_area.height).max(min_h);
 
-    match edge {
-        ResizeEdge::N => top += dy,
-        ResizeEdge::S => bottom += dy,
-        ResizeEdge::E => right += dx,
-        ResizeEdge::W => left += dx,
-        ResizeEdge::Ne => {
-            top += dy;
-            right += dx;
-        }
-        ResizeEdge::Nw => {
-            top += dy;
-            left += dx;
-        }
-        ResizeEdge::Se => {
-            bottom += dy;
-            right += dx;
-        }
-        ResizeEdge::Sw => {
-            bottom += dy;
-            left += dx;
-        }
+    let resizes_west = matches!(edge, ResizeEdge::W | ResizeEdge::Nw | ResizeEdge::Sw);
+    let resizes_east = matches!(edge, ResizeEdge::E | ResizeEdge::Ne | ResizeEdge::Se);
+    let (left, width) = if resizes_west {
+        let anchor_right = (start.x + start.width).min(work_right);
+        let available = (anchor_right - work_left).max(min_w);
+        let width = (start.width - dx).clamp(min_w, max_w.min(available));
+        (anchor_right - width, width)
+    } else if resizes_east {
+        let anchor_left = start
+            .x
+            .clamp(work_left, (work_right - min_w).max(work_left));
+        let available = (work_right - anchor_left).max(min_w);
+        let width = (start.width + dx).clamp(min_w, max_w.min(available));
+        (anchor_left, width)
+    } else {
+        let width = start.width.clamp(min_w, max_w);
+        let left = start
+            .x
+            .clamp(work_left, (work_right - width).max(work_left));
+        (left, width)
+    };
+
+    let resizes_north = matches!(edge, ResizeEdge::N | ResizeEdge::Ne | ResizeEdge::Nw);
+    let resizes_south = matches!(edge, ResizeEdge::S | ResizeEdge::Se | ResizeEdge::Sw);
+    let (top, height) = if resizes_north {
+        let anchor_bottom = (start.y + start.height).min(work_bottom);
+        let available = (anchor_bottom - work_top).max(min_h);
+        let height = (start.height - dy).clamp(min_h, max_h.min(available));
+        (anchor_bottom - height, height)
+    } else if resizes_south {
+        let anchor_top = start.y.clamp(work_top, (work_bottom - min_h).max(work_top));
+        let available = (work_bottom - anchor_top).max(min_h);
+        let height = (start.height + dy).clamp(min_h, max_h.min(available));
+        (anchor_top, height)
+    } else {
+        let height = start.height.clamp(min_h, max_h);
+        let top = start
+            .y
+            .clamp(work_top, (work_bottom - height).max(work_top));
+        (top, height)
+    };
+
+    ScreenRect {
+        x: left,
+        y: top,
+        width,
+        height,
     }
-
-    let raw_width = right - left;
-    let raw_height = bottom - top;
-    let (clamped_w, clamped_h) = clamp_expanded_size(raw_width, raw_height);
-
-    if matches!(edge, ResizeEdge::W | ResizeEdge::Nw | ResizeEdge::Sw) {
-        left = right - clamped_w;
-    }
-    if matches!(edge, ResizeEdge::N | ResizeEdge::Ne | ResizeEdge::Nw) {
-        top = bottom - clamped_h;
-    }
-
-    clamp_frame_to_work_area(
-        ScreenRect {
-            x: left,
-            y: top,
-            width: clamped_w,
-            height: clamped_h,
-        },
-        work_area,
-    )
 }
 
 #[cfg(test)]
@@ -165,5 +182,49 @@ mod tests {
         assert_eq!(shrunk.height, SubtitleOverlayMetrics::MIN_HEIGHT);
         assert_eq!(shrunk.x + shrunk.width, start.x + start.width);
         assert_eq!(shrunk.y + shrunk.height, start.y + start.height);
+    }
+
+    #[test]
+    fn edge_resize_clamps_at_work_area_without_shifting_opposite_edges() {
+        let work_area = ScreenRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let start = ScreenRect {
+            x: 1000.0,
+            y: 700.0,
+            width: 580.0,
+            height: 240.0,
+        };
+
+        let southeast = apply_resize_delta(start, ResizeEdge::Se, 800.0, 400.0, work_area);
+        assert_eq!(southeast.x, 1000.0);
+        assert_eq!(southeast.y, 700.0);
+        assert_eq!(southeast.width, 920.0);
+        assert_eq!(southeast.height, 380.0);
+        assert_eq!(southeast.x + southeast.width, 1920.0);
+        assert_eq!(southeast.y + southeast.height, 1080.0);
+
+        let near_origin = ScreenRect {
+            x: 20.0,
+            y: 20.0,
+            width: 580.0,
+            height: 240.0,
+        };
+        let northwest = apply_resize_delta(near_origin, ResizeEdge::Nw, -100.0, -100.0, work_area);
+        assert_eq!(northwest.x, 0.0);
+        assert_eq!(northwest.y, 0.0);
+        assert_eq!(northwest.width, 600.0);
+        assert_eq!(northwest.height, 260.0);
+        assert_eq!(
+            northwest.x + northwest.width,
+            near_origin.x + near_origin.width
+        );
+        assert_eq!(
+            northwest.y + northwest.height,
+            near_origin.y + near_origin.height
+        );
     }
 }

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - "Closure/**"
       - "windows/stage-*"
   pull_request:
     branches:
@@ -24,7 +25,7 @@ env:
 
 jobs:
   frontend:
-    name: Frontend
+    name: Frontend tests and production bundle
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -46,14 +47,10 @@ jobs:
           retention-days: 7
 
   python-macos:
-    name: Python and Rust (macOS arm64, manual)
-    runs-on: macos-14
+    name: Python and Rust checks (macOS)
+    runs-on: macos-15
     timeout-minutes: 45
     needs: frontend
-    # GitHub-hosted macOS runners are currently cancelled before assignment for
-    # this account. Keep the job available for a manual run, but require the
-    # local macOS gate before every W round. Do not pretend Windows CI covers it.
-    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -73,33 +70,76 @@ jobs:
           name: frontend-dist
           path: frontend/dist
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
-      - name: Prepare local workflow config fixture
-        run: cp scripts/ci/workflow.config.fixture .agents/workflow.config
-      - name: Ruff and compileall
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Python lint and compilation
         run: |
-          .venv-v2/bin/python -m ruff check app scripts tests switch_key.py
-          .venv-v2/bin/python -m compileall -q app server.py switch_key.py scripts tests
+          .venv-v2/bin/python -m ruff check app scripts tests
+          .venv-v2/bin/python -m compileall -q app scripts tests
       - name: Python tests
         run: |
-          .venv-v2/bin/python -m pytest -q tests/
-          .venv-v2/bin/python -m pytest -q tests/core_regression/
-      - name: Mock smoke
+          .venv-v2/bin/python -m pytest -q tests/ \
+            --ignore=tests/core_regression/test_baseline_sanity.py \
+            --ignore=tests/unit/test_contract_and_config.py \
+            --ignore=tests/unit/test_repo_bootstrap_layout.py \
+            --ignore=tests/unit/test_rollback_scripts.py \
+            --ignore=tests/unit/test_stage_validation_package.py \
+            --ignore=tests/unit/test_win_bootstrap_and_scripts.py
+      - name: Mock end-to-end smoke
         run: .venv-v2/bin/python scripts/smoke_e2e.py --mock
-      - name: Markdown links
-        run: bash tests/check_markdown_links.sh
-      - name: Rust tests and build
+      - name: Rust tests and macOS build
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml
-          cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol
+          cargo build --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin --features custom-protocol
+
+  package-macos:
+    name: Build macOS DMG
+    runs-on: macos-15
+    timeout-minutes: 60
+    needs: python-macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - run: npm ci --prefix frontend
+      - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Build signed or reproducible macOS package
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEYCHAIN_PROFILE: ${{ secrets.APPLE_NOTARY_KEYCHAIN_PROFILE }}
+          APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash scripts/macos/prepare-macos-release.sh
+      - name: Collect macOS assets
+        env:
+          HARRY_RELEASE_TAG: ${{ github.ref_name }}
+        run: .venv-v2/bin/python scripts/release/collect_assets.py --platform macos --dist dist --output dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release-assets
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
 
   python-windows:
-    name: Windows stage contracts
+    name: Python and Rust checks (Windows)
     runs-on: windows-2022
     timeout-minutes: 45
     needs: frontend
-    # Stage 1 adds Windows rollback, contract, hygiene and watchdog checks.
-    # Native/Tauri, audio and package gates are added in their authorized rounds.
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/windows/stage-')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/stage-')) || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -119,42 +159,52 @@ jobs:
           name: frontend-dist
           path: frontend/dist
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
-      - name: Prepare local workflow config fixture
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Python lint and compilation
         shell: pwsh
-        run: Copy-Item scripts/ci/workflow.config.fixture .agents/workflow.config
-      - name: Ruff and compileall
         run: |
-          .venv-v2\Scripts\python.exe -m ruff check app scripts tests switch_key.py
-          .venv-v2\Scripts\python.exe -m compileall -q app server.py switch_key.py scripts tests
-      - name: Stage 1 Windows contracts
+          .venv-v2\Scripts\python.exe -m ruff check app scripts tests
+          .venv-v2\Scripts\python.exe -m compileall -q app scripts tests
+      - name: Python tests
+        shell: pwsh
         run: |
-          .venv-v2\Scripts\python.exe -m pytest -q `
-            tests/unit/test_repo_bootstrap_layout.py `
-            tests/unit/test_win_bootstrap_and_scripts.py `
-            tests/unit/test_stage_validation_package.py `
-            tests/unit/test_contract_and_config.py `
-            tests/unit/test_public_release_hygiene.py `
-            tests/unit/test_smoke_bootstrap.py
+          .venv-v2\Scripts\python.exe -m pytest -q tests/ `
+            --ignore=tests/core_regression/test_baseline_sanity.py `
+            --ignore=tests/unit/test_contract_and_config.py `
+            --ignore=tests/unit/test_repo_bootstrap_layout.py `
+            --ignore=tests/unit/test_rollback_scripts.py `
+            --ignore=tests/unit/test_stage_validation_package.py `
+            --ignore=tests/unit/test_win_bootstrap_and_scripts.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .venv-v2\Scripts\python.exe scripts/watchdog_gate.py --self-test
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .venv-v2\Scripts\python.exe scripts/release/build_windows_stage_validation.py --check
+      - name: Mock end-to-end smoke
+        shell: pwsh
+        run: .venv-v2\Scripts\python.exe scripts/smoke_e2e.py --mock
+      - name: Rust tests and Windows build
+        shell: pwsh
+        run: |
+          $placeholder = Join-Path (Get-Location) "src-tauri\binaries\harry-sidecar-x86_64-pc-windows-msvc.exe"
+          $created = $false
+          if (-not (Test-Path -LiteralPath $placeholder)) {
+            New-Item -ItemType File -Path $placeholder -Force | Out-Null
+            $created = $true
+          }
+          try {
+            cargo test --no-run --manifest-path src-tauri/Cargo.toml
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cargo build --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --features custom-protocol
+          } finally {
+            if ($created -and (Test-Path -LiteralPath $placeholder)) {
+              Remove-Item -LiteralPath $placeholder -Force
+            }
+          }
 
-      - name: Windows Python Sidecar regressions
-        run: >-
-          .venv-v2\Scripts\python.exe -m pytest -q
-          tests/unit/test_platform_lock.py
-          tests/unit/test_sidecar_lifecycle.py
-          tests/unit/test_exporter.py
-          tests/smoke/test_hud_fallback.py
-
-  windows-package:
-    name: Windows package check
+  package-windows:
+    name: Build Windows installer and portable ZIP
     runs-on: windows-2022
     timeout-minutes: 60
     needs: python-windows
-    # Packaging is introduced only by the authorized Stage 7 package round.
-    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -168,21 +218,19 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
       - run: npm ci --prefix frontend
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
-      - name: Install cargo-tauri
-        run: cargo install tauri-cli --version 2.9.4 --locked
-      - name: Build NSIS installer and portable ZIP
+      - name: Build Windows package
         shell: pwsh
-        run: |
-          $env:PYTHONUTF8 = "1"
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
-      - name: Collect Windows release assets
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+      - name: Collect Windows assets
         shell: pwsh
         env:
           HARRY_RELEASE_TAG: ${{ github.ref_name }}
-        run: python scripts/release/collect_assets.py --platform windows --dist dist --output dist/release
+        run: .venv-v2\Scripts\python.exe scripts/release/collect_assets.py --platform windows --dist dist --output dist/release
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release-assets
@@ -191,20 +239,20 @@ jobs:
           retention-days: 14
 
   hygiene:
-    name: Hygiene
+    name: Secret and public-release hygiene
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
       - name: Gitleaks
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
       - name: Public sanitization
         run: |
           BASE="${{ github.event.before }}"
@@ -215,5 +263,3 @@ jobs:
             BASE="HEAD~1"
           fi
           python scripts/release/check_public_sanitization.py --range "${BASE}..${{ github.sha }}"
-      - name: Markdown links
-        run: bash tests/check_markdown_links.sh

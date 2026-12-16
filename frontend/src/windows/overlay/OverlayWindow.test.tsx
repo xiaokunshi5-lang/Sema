@@ -102,6 +102,7 @@ function snapshot(settings: UserSettings) {
     maxOverlayWindows: 1,
     activeWindows: ["overlay"],
     mode: settings.hud_geometry?.mode || "expanded",
+    displayMode: settings.subtitle_display_mode,
     locked: settings.is_overlay_locked,
     clickThrough: settings.overlay_click_through,
     hoverUnlocked: false,
@@ -289,6 +290,7 @@ describe("OverlayWindow native contract", () => {
     const windowNode = surface.querySelector(".overlay-window") as HTMLElement;
     expect(surface.querySelectorAll("button")).toHaveLength(0);
     expect(surface.querySelectorAll("a")).toHaveLength(0);
+    expect(surface.querySelector(".overlay-interaction-hint")).toBeNull();
     const before = windowNode.style.background;
     expect(before).toBe("rgba(0, 0, 0, 0.35)");
     await emitSubtitle(surface);
@@ -304,8 +306,100 @@ describe("OverlayWindow native contract", () => {
     expect(windowNode.dataset.presentation).toBe("background-blend");
     expect(windowNode.style.background).toBe("transparent");
     expect(surface.querySelectorAll("[data-resize-edge]")).toHaveLength(0);
+    const hint = surface.querySelector(".overlay-interaction-hint");
+    expect(hint?.getAttribute("data-mode")).toBe("instruction");
+    expect(hint?.textContent).toMatch(/Alt|Option/);
+    expect(hint?.textContent).toContain("拖动悬浮窗");
     const line = await emitSubtitle(surface);
     expect(line.style.textShadow).toBe(IMMERSIVE_TEXT_SHADOW);
+  });
+
+  it("updates the click-through hint while the drag modifier is held", async () => {
+    const surface = await renderOverlay({
+      ...BASE_SETTINGS,
+      overlay_immersive: true,
+    });
+    const baseSnapshot = {
+      ...snapshot(BASE_SETTINGS),
+      immersive: true,
+    };
+
+    await emitTauriEvent("overlay-presentation-changed", {
+      ...baseSnapshot,
+      hoverUnlocked: true,
+    });
+    const draggingHint = surface.querySelector(".overlay-interaction-hint");
+    expect(draggingHint?.getAttribute("data-mode")).toBe("dragging");
+    expect(draggingHint?.textContent).toContain("穿透已暂停");
+
+    await emitTauriEvent("overlay-presentation-changed", {
+      ...baseSnapshot,
+      hoverUnlocked: false,
+    });
+    expect(surface.querySelector(".overlay-interaction-hint")).toBeNull();
+  });
+
+  it("keeps the native drag surface active in transparent click-through mode", async () => {
+    const surface = await renderOverlay({
+      ...BASE_SETTINGS,
+      overlay_immersive: true,
+    });
+    const dragSurface = surface.querySelector(
+      ".overlay-drag-surface",
+    ) as HTMLElement;
+
+    expect(dragSurface.hasAttribute("data-tauri-drag-region")).toBe(true);
+    expect(
+      surface.querySelector(".overlay-interaction-hint")?.textContent,
+    ).toContain("拖动悬浮窗");
+    await act(async () => {
+      dragSurface.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(
+      activeInvokeMock?.mock.calls.some(
+        ([command]) => command === "overlay_start_drag",
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the native drag surface active in locked click-through mode", async () => {
+    const surface = await renderOverlay({
+      ...BASE_SETTINGS,
+      is_overlay_locked: true,
+      overlay_click_through: true,
+    });
+    const dragSurface = surface.querySelector(
+      ".overlay-drag-surface",
+    ) as HTMLElement;
+
+    expect(dragSurface.hasAttribute("data-tauri-drag-region")).toBe(true);
+    expect(
+      surface.querySelector(".overlay-interaction-hint")?.textContent,
+    ).toContain("拖动悬浮窗");
+    await act(async () => {
+      dragSurface.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(
+      activeInvokeMock?.mock.calls.some(
+        ([command]) => command === "overlay_start_drag",
+      ),
+    ).toBe(true);
   });
 
   it("keeps only passive config sync before setup and activates automatically", async () => {
@@ -355,7 +449,7 @@ describe("OverlayWindow native contract", () => {
   });
 
   it("syncs presentation updates without reverse persistence", async () => {
-    await renderOverlay(BASE_SETTINGS);
+    const surface = await renderOverlay(BASE_SETTINGS);
     const updated = { ...BASE_SETTINGS, overlay_immersive: true };
     await emitConfigUpdate({
       type: "config_updated",
@@ -363,6 +457,9 @@ describe("OverlayWindow native contract", () => {
       needs_setup: false,
     });
 
+    const hint = surface.querySelector(".overlay-interaction-hint");
+    expect(hint?.getAttribute("data-mode")).toBe("instruction");
+    expect(hint?.textContent).toContain("拖动悬浮窗");
     const calls = activeInvokeMock?.mock.calls.filter(
       ([command]) => command === "overlay_sync_presentation",
     ) ?? [];
@@ -372,6 +469,22 @@ describe("OverlayWindow native contract", () => {
       immersive: true,
       persist: false,
     });
+  });
+
+  it("applies native subtitle display mode changes immediately", async () => {
+    const rendered = await renderOverlay(BASE_SETTINGS);
+    expect(
+      rendered.querySelector(".overlay-window")?.getAttribute("data-display-mode"),
+    ).toBe("bilingual");
+
+    await emitTauriEvent("overlay-presentation-changed", {
+      ...snapshot(BASE_SETTINGS),
+      displayMode: "translation",
+    });
+
+    expect(
+      rendered.querySelector(".overlay-window")?.getAttribute("data-display-mode"),
+    ).toBe("translation");
   });
 
   it("queries native visibility before opening main and starts hidden when false", async () => {

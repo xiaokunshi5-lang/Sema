@@ -293,7 +293,7 @@ class ReproR155FrontendContractTests(unittest.TestCase):
             source = (FRONTEND / relative).read_text(encoding="utf-8")
             with self.subTest(relative=relative):
                 self.assertIn("onImmediate", source)
-                self.assertNotIn("onUpdate", source)
+                self.assertNotRegex(source, r"\bonUpdate\s*[=:(]")
 
     def test_overlay_config_updates_do_not_persist_back_to_python(self) -> None:
         overlay = (

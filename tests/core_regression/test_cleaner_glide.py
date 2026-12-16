@@ -325,14 +325,6 @@ class R13StaticContractTests(unittest.TestCase):
         )
         self.assertIn("Copyright (c) 2026 Echo Translate contributors", notices)
 
-        adr = (
-            ROOT
-            / ".agents/decisions/ADR-010-rev02-rev03-echo-cleaner.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn("97e20b01d1af5d978b96445440b8da64e1fa32ab75ee9a123d65dab5942fd53d", adr)
-        self.assertIn("does not use a regular expression", adr)
-        self.assertIn("no abbreviation set", adr)
-
     def test_single_window_and_zero_metering_contract_remain_fixed(self) -> None:
         manager_source = (ROOT / "app/session_manager.py").read_text(encoding="utf-8")
         self.assertIn("MAX_OVERLAY_WINDOWS = 1", manager_source)

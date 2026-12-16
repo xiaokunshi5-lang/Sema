@@ -51,6 +51,74 @@ pub fn appkit_visible_to_top_left_rect(
     }
 }
 
+pub fn physical_work_area_to_logical(
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    scale_factor: f64,
+) -> ScreenRect {
+    let scale = scale_factor.max(0.01);
+    ScreenRect {
+        x: f64::from(left) / scale,
+        y: f64::from(top) / scale,
+        width: f64::from((right - left).max(1)) / scale,
+        height: f64::from((bottom - top).max(1)) / scale,
+    }
+}
+
+pub fn work_area_for_window(window: &tauri::WebviewWindow) -> ScreenRect {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(work_area) = windows_work_area(window) {
+            return work_area;
+        }
+    }
+    let _ = window;
+    primary_work_area()
+}
+
+#[cfg(target_os = "windows")]
+fn windows_work_area(window: &tauri::WebviewWindow) -> Option<ScreenRect> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+
+    let hwnd = window.hwnd().ok()?;
+    let monitor = unsafe { MonitorFromWindow(hwnd.0, MONITOR_DEFAULTTONEAREST) };
+    if monitor.is_null() {
+        return None;
+    }
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        rcMonitor: RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        rcWork: RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        dwFlags: 0,
+    };
+    if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+        return None;
+    }
+    let scale_factor = window.scale_factor().ok()?.max(0.01);
+    Some(physical_work_area_to_logical(
+        info.rcWork.left,
+        info.rcWork.top,
+        info.rcWork.right,
+        info.rcWork.bottom,
+        scale_factor,
+    ))
+}
+
 #[cfg(target_os = "macos")]
 pub fn primary_work_area() -> ScreenRect {
     use objc2::MainThreadMarker;
@@ -112,5 +180,14 @@ mod tests {
         assert_eq!(rect.y, 25.0);
         assert_eq!(rect.width, 1512.0);
         assert_eq!(rect.height, 889.0);
+    }
+
+    #[test]
+    fn physical_work_area_converts_to_window_logical_coordinates() {
+        let rect = physical_work_area_to_logical(0, 0, 1920, 1040, 1.25);
+        assert_eq!(rect.x, 0.0);
+        assert_eq!(rect.y, 0.0);
+        assert_eq!(rect.width, 1536.0);
+        assert_eq!(rect.height, 832.0);
     }
 }

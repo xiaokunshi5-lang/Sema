@@ -28,9 +28,6 @@ class SmokeBootstrapTests(unittest.TestCase):
 
     def test_required_phase_zero_structure_exists(self) -> None:
         required = [
-            ".agents/PROJECT_CONTRACT.md",
-            ".agents/decisions/ADR-001-scope-and-cleanup.md",
-            ".agents/decisions/ADR-006-mimi-14-parity-and-no-token.md",
             ".env.example",
             "app",
             "config",
@@ -39,7 +36,6 @@ class SmokeBootstrapTests(unittest.TestCase):
             "scripts/smoke_e2e.py",
             "scripts/bench_latency.py",
             "src-tauri",
-            "tests/core_regression/test_baseline_sanity.py",
         ]
         for relative in required:
             with self.subTest(path=relative):

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import {
-  Download,
   Gauge,
   LockKeyhole,
   Server,
@@ -58,17 +57,6 @@ export function GeneralDiagnosticsPanel({
               <dd>{health?.key_mask || "未配置"}</dd>
             </div>
           </dl>
-        </div>
-      </SettingsSection>
-
-      <SettingsSection title="会话与导出">
-        <div className="settings-feature-card">
-          <Download size={21} />
-          <span>
-            <strong>MD / SRT / JSON 导出</strong>
-            <small>按窗口与时间顺序原子写盘，尚未开放。</small>
-          </span>
-          <em>后续</em>
         </div>
       </SettingsSection>
     </div>

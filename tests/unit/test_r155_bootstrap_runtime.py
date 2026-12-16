@@ -8,6 +8,7 @@ import select
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -21,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLACEHOLDER = "sk-your-dashscope-api-key-here"
 
 
+@unittest.skipUnless(sys.platform == "darwin", "macOS bootstrap script")
 class BootstrapRuntimeTests(unittest.TestCase):
     def test_prepare_only_never_acquires_or_removes_the_launch_lock(self) -> None:
         bootstrap_source = ROOT / "scripts" / "bootstrap_macos.sh"

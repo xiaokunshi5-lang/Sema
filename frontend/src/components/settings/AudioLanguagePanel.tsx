@@ -1,20 +1,30 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Mic2, Radio } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getAudioDevices, selectAudioInput } from "../../shared/apiClient";
 import type {
   AudioInputMode,
   AudioInputProbe,
+  AudioInputSelectionResponse,
   HealthResponse,
   LanguageCode,
   ProviderCatalog,
   UserSettings,
 } from "../../shared/types";
 import {
+  captureRestartFailureMessage,
+  parseCaptureRestartResult,
+  useSettingsStore,
+} from "../../store/settingsStore";
+import {
   Select,
   SettingsField,
   SettingsSection,
 } from "./Controls";
+
+type AudioSelectionWithRestart = AudioInputSelectionResponse & {
+  capture_restart?: unknown;
+};
 
 const LANGUAGE_NAMES: Record<LanguageCode, string> = {
   auto: "自动识别",
@@ -60,8 +70,9 @@ export function AudioLanguagePanel({
   ];
   const targets = provider?.target_languages || sources.filter((item) => item !== "auto");
   const isBidirectional = draft.translation_mode === "bidirectional";
-  const devices = health?.audio_devices || [];
   const [audioProbe, setAudioProbe] = useState<AudioInputProbe | null>(null);
+  const inputDevices = audioProbe?.input_devices || [];
+  const [audioProbeBusy, setAudioProbeBusy] = useState(false);
   const [audioSwitchState, setAudioSwitchState] = useState<
     "idle" | "switching"
   >("idle");
@@ -69,43 +80,81 @@ export function AudioLanguagePanel({
     status: string;
     hint: string;
   } | null>(null);
+  const settingsStore = useSettingsStore();
+  const storedCaptureRestartFailure =
+    settingsStore.captureRestartFailure ?? null;
 
-  useEffect(() => {
-    let active = true;
-    getAudioDevices()
-      .then((result) => {
-        if (active) setAudioProbe(result);
-      })
-      .catch(() => {
-        if (active) setAudioProbe(null);
-      });
-    return () => {
-      active = false;
-    };
+  const refreshAudioProbe = useCallback(async () => {
+    setAudioProbeBusy(true);
+    setAudioFeedback(null);
+    try {
+      setAudioProbe(await getAudioDevices());
+    } catch {
+      setAudioProbe(null);
+    } finally {
+      setAudioProbeBusy(false);
+    }
   }, []);
 
+  useEffect(() => {
+    void refreshAudioProbe();
+  }, [refreshAudioProbe]);
+
+  const activeCaptureRestartFailure = storedCaptureRestartFailure;
   const audioStatus = audioFeedback?.status || audioProbe?.status || "unavailable";
+  const windowsAudioBackend = (audioProbe?.backend || "").includes("soundcard");
   const loopbackMissing = audioStatus === "loopback_missing";
+  const probeNeedsAttention =
+    !audioProbeBusy &&
+    (audioStatus === "probe_timeout" || audioStatus === "unavailable");
   const systemStatus = audioSwitchState === "switching"
     ? { tone: "pending", label: "正在切换" }
-    : audioStatus === "available"
-      ? { tone: "ready", label: "可用" }
-      : loopbackMissing
-        ? { tone: "warning", label: "缺少回环设备" }
-        : audioStatus === "request_failed"
-          ? { tone: "error", label: "切换失败" }
-          : { tone: "pending", label: "等待探测" };
+    : audioProbeBusy
+      ? { tone: "pending", label: "正在探测" }
+    : activeCaptureRestartFailure
+      ? { tone: "error", label: "采集重启失败" }
+      : audioStatus === "available"
+        ? { tone: "ready", label: "可用" }
+        : loopbackMissing
+          ? { tone: "warning", label: "缺少回环设备" }
+          : audioStatus === "probe_timeout"
+            ? { tone: "warning", label: "探测超时" }
+            : audioStatus === "unavailable"
+              ? { tone: "error", label: "探测失败" }
+          : audioStatus === "request_failed"
+            ? { tone: "error", label: "切换失败" }
+            : { tone: "pending", label: "等待探测" };
   const loopbackHint =
     audioFeedback?.hint ||
     audioProbe?.hint ||
-    "未检测到 BlackHole 2ch。安装后请在音频 MIDI 设置中创建多输出设备。";
+    (windowsAudioBackend
+      ? "未检测到立体声混音或可用的系统回环输出。"
+      : "未检测到 BlackHole 2ch。安装后请在音频 MIDI 设置中创建多输出设备。");
+  const microphoneStatus = activeCaptureRestartFailure
+    ? { tone: "error", label: "采集重启失败" }
+    : health?.audio_error
+      ? { tone: "warning", label: "需要检查权限" }
+      : health
+        ? { tone: "ready", label: "可用" }
+        : { tone: "pending", label: "等待探测" };
+  const captureRestartDetail = activeCaptureRestartFailure
+    ? captureRestartFailureMessage(activeCaptureRestartFailure).replace(
+        /^采集重启失败：/,
+        "",
+      )
+    : "";
 
   const changeAudioInput = async (mode: AudioInputMode) => {
     setAudioSwitchState("switching");
     setAudioFeedback(null);
     try {
-      const result = await selectAudioInput(mode);
+      const result =
+        (await selectAudioInput(mode)) as AudioSelectionWithRestart;
+      const captureRestart = parseCaptureRestartResult(result.capture_restart);
       if (result.settings) onExternalSettings(result.settings);
+      if (captureRestart) {
+        settingsStore.reportCaptureRestart?.(captureRestart);
+      }
       setAudioFeedback({
         status: result.status,
         hint: result.hint || "",
@@ -133,7 +182,7 @@ export function AudioLanguagePanel({
       <SettingsSection
         headerAction={headerAction}
         title="声音输入"
-        description="选择麦克风或系统声音，缺少回环设备时自动回退麦克风。"
+        description="选择麦克风、系统声音或双音源；设备不可用时会说明原因并保留你的选择。"
       >
         <SettingsField label="麦克风设备" help="留空时使用系统默认输入设备">
           <Select
@@ -147,7 +196,7 @@ export function AudioLanguagePanel({
             }
           >
             <option value="">系统默认设备</option>
-            {devices.map((device, index) => (
+            {inputDevices.map((device, index) => (
               <option key={`${device.name}-${device.index ?? index}`} value={device.name}>
                 {device.name}
                 {device.channels ? ` · ${device.channels} ch` : ""}
@@ -155,7 +204,10 @@ export function AudioLanguagePanel({
             ))}
           </Select>
         </SettingsField>
-        <SettingsField label="音频输入模式" help="系统声音需要可用的回环设备">
+        <SettingsField
+          label="音频输入模式"
+          help="系统声音优先使用 WASAPI 回环；Windows 上可回退到已启用的立体声混音。"
+        >
           <Select
             ariaLabel="音频输入模式"
             value={draft.audio_input}
@@ -168,10 +220,10 @@ export function AudioLanguagePanel({
           </Select>
         </SettingsField>
         <ul className="settings-audio-status" aria-label="音源状态" aria-live="polite">
-          <li data-status={health?.audio_error ? "warning" : health ? "ready" : "pending"}>
+          <li data-status={microphoneStatus.tone}>
             <Mic2 size={16} aria-hidden="true" />
             <strong>麦克风</strong>
-            <span>{health?.audio_error ? "需要检查权限" : health ? "可用" : "等待探测"}</span>
+            <span>{microphoneStatus.label}</span>
           </li>
           <li data-status={systemStatus.tone}>
             <Radio size={16} aria-hidden="true" />
@@ -179,6 +231,29 @@ export function AudioLanguagePanel({
             <span>{systemStatus.label}</span>
           </li>
         </ul>
+        <div>
+          <button
+            type="button"
+            className="settings-button settings-button--quiet"
+            disabled={audioProbeBusy || audioSwitchState === "switching"}
+            onClick={() => void refreshAudioProbe()}
+          >
+            {audioProbeBusy ? "正在重新探测…" : "重新探测设备"}
+          </button>
+        </div>
+        {activeCaptureRestartFailure ? (
+          <div
+            className="settings-notice is-warning"
+            role="alert"
+            data-capture-restart-failure="true"
+          >
+            <AlertTriangle size={18} />
+            <span>
+              <strong>采集重启失败</strong>
+              <small>{captureRestartDetail}</small>
+            </span>
+          </div>
+        ) : null}
         {health?.audio_error ? (
           <div className="settings-notice is-warning">
             <AlertTriangle size={18} />
@@ -192,15 +267,36 @@ export function AudioLanguagePanel({
           <div className="settings-notice is-warning">
             <AlertTriangle size={18} />
             <span>
-              <strong>loopback_missing</strong>
+              <strong>缺少系统回环输入</strong>
               <small>{loopbackHint}</small>
-              <ol className="settings-notice-steps">
-                <li>安装 BlackHole 2ch（终端可执行：brew install blackhole-2ch）。</li>
-                <li>打开 macOS「音频 MIDI 设置」。</li>
-                <li>左下角点「+」创建「多输出设备」，勾选 BlackHole 2ch。</li>
-                <li>在系统声音输出中切换到该多输出设备。</li>
-                <li>返回本页重新探测。</li>
-              </ol>
+              {windowsAudioBackend ? (
+                <ol className="settings-notice-steps">
+                  <li>打开 Windows「声音设置 → 更多声音设置 → 录制」。</li>
+                  <li>在空白处右键勾选「显示禁用的设备」，启用「立体声混音」。</li>
+                  <li>确认默认播放设备是当前使用的扬声器或耳机。</li>
+                  <li>返回本页点击「重新探测设备」后重新选择。</li>
+                </ol>
+              ) : (
+                <ol className="settings-notice-steps">
+                  <li>安装 BlackHole 2ch（终端可执行：brew install blackhole-2ch）。</li>
+                  <li>打开 macOS「音频 MIDI 设置」。</li>
+                  <li>左下角点「+」创建「多输出设备」，勾选 BlackHole 2ch。</li>
+                  <li>在系统声音输出中切换到该多输出设备。</li>
+                  <li>返回本页点击「重新探测设备」。</li>
+                </ol>
+              )}
+            </span>
+          </div>
+        ) : null}
+        {probeNeedsAttention ? (
+          <div className="settings-notice is-warning">
+            <AlertTriangle size={18} />
+            <span>
+              <strong>
+                {audioStatus === "probe_timeout" ? "音频设备探测超时" : "音频设备探测失败"}
+              </strong>
+              <small>{loopbackHint}</small>
+              <small>模式选择会保留；检查设备和权限后可重新探测或重试切换。</small>
             </span>
           </div>
         ) : null}
@@ -216,7 +312,13 @@ export function AudioLanguagePanel({
         <details className="settings-diagnostic-details">
           <summary>音频后端详情</summary>
           <p>
-            音频后端：{health?.audio_backend || "尚未探测"}；系统声音通过回环设备采集，缺少 BlackHole 2ch 时回退麦克风。
+            音频后端：{health?.audio_backend || "尚未探测"}；系统声音优先走 WASAPI 回环，Windows 不可用时回退到立体声混音。当前模式为
+            {draft.audio_input === "microphone"
+              ? "仅麦克风"
+              : draft.audio_input === "system"
+                ? "仅系统声音"
+                : "麦克风 + 系统声音"}
+            。
           </p>
         </details>
       </SettingsSection>

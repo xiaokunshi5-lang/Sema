@@ -128,6 +128,7 @@ class R105PureOverlayReproTests(unittest.TestCase):
         css_path = ROOT / "frontend/src/windows/overlay/layout/overlayChrome.css"
         appearance_path = ROOT / "frontend/src/lib/subtitles/subtitleAppearance.ts"
         tray_path = ROOT / "src-tauri/src/windows/tray.rs"
+        controls_path = ROOT / "src-tauri/src/windows/controls.rs"
         overlay_rust_path = ROOT / "src-tauri/src/windows/overlay.rs"
         settings_store_path = ROOT / "frontend/src/store/settingsStore.ts"
         subtitle_panel_path = ROOT / "frontend/src/components/settings/SubtitlePanel.tsx"
@@ -135,6 +136,7 @@ class R105PureOverlayReproTests(unittest.TestCase):
         for path in (
             appearance_path,
             tray_path,
+            controls_path,
             overlay_path,
             css_path,
             overlay_rust_path,
@@ -164,7 +166,13 @@ class R105PureOverlayReproTests(unittest.TestCase):
         tray = tray_path.read_text(encoding="utf-8")
         for required in (
             '"harry-tray"',
-            "打开设置窗口",
+            "开始实时翻译",
+            "停止实时翻译",
+            "字幕显示",
+            "仅译文",
+            "原文与译文",
+            "仅原文",
+            "设置…",
             "沉浸模式（透明穿透）",
             "锁定穿透（保留底色）",
             "重置悬浮窗位置与尺寸",
@@ -172,6 +180,27 @@ class R105PureOverlayReproTests(unittest.TestCase):
         ):
             with self.subTest(required=required):
                 self.assertIn(required, tray)
+        for required in (
+            "sync_tray_session",
+            "DISPLAY_TRANSLATION_ID",
+            "DISPLAY_BILINGUAL_ID",
+            "DISPLAY_ORIGINAL_ID",
+            "sidecar_overlay_action",
+        ):
+            with self.subTest(tray_behavior=required):
+                self.assertIn(required, tray)
+
+        controls = controls_path.read_text(encoding="utf-8")
+        for required in (
+            '"subtitle_display_mode": display_mode',
+            "resize_for_only_mode",
+            "set_display_mode_from_tray",
+            "sidecar_overlay_action",
+            "/api/overlay/launch",
+            "/api/overlay/hide",
+        ):
+            with self.subTest(controls_alignment=required):
+                self.assertIn(required, controls)
 
         overlay_rust = overlay_rust_path.read_text(encoding="utf-8")
         self.assertIn("effective_click_through", overlay_rust)

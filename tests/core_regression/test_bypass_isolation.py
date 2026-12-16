@@ -670,15 +670,6 @@ class R14StaticContractTests(unittest.TestCase):
         self.assertEqual(DEFAULT_SETTINGS["correction_model"], "qwen-turbo")
         self.assertEqual(DEFAULT_SETTINGS["correction_gap_ms"], 1500)
 
-        adr = (
-            ROOT / ".agents/decisions/ADR-011-rev04-echo-guardrails.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn("fc8d9a2195903cef780c8a295183b21a3561db12", adr)
-        self.assertIn("616ae6dd6cac79a910da1ab2ef1290c8b66c8c4940641ed41be50119be104404", adr)
-        self.assertIn("new_words <= max(3, round(len(corrected_tokens) * 0.3))", adr)
-        self.assertIn("httpx", adr)
-        self.assertIn("standard", adr)
-
         session_source = (ROOT / "app/session_manager.py").read_text(
             encoding="utf-8"
         )

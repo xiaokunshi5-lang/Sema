@@ -89,8 +89,18 @@ export interface ConfigResponse {
   key_mask: string;
   api_key_masked: string;
   needs_setup: boolean;
+  aidge_credentials?: AidgeCredentialStatus;
   provider_catalog?: ProviderCatalog;
   engine_states?: Record<string, EngineEvent>;
+}
+
+export interface AidgeCredentialStatus {
+  access_key_id_configured: boolean;
+  access_key_secret_configured: boolean;
+  access_key_id_mask: string;
+  access_key_secret_mask: string;
+  ready: boolean;
+  missing_fields: Array<"access_key_id" | "access_key_secret">;
 }
 
 export interface ProviderCatalogEntry {
@@ -286,6 +296,13 @@ export interface ProviderTestResult {
   routed_endpoint: string;
   latency_ms: number | null;
   error_code: string | null;
+  message?: string;
+  hint?: string;
+  checked_at?: string;
+  handshake_stage?: string | null;
+  upstream_error_code?: string | null;
+  missing_fields?: string[];
+  elapsed_ms?: number | null;
 }
 
 export interface SessionSwitchResponse {
@@ -301,6 +318,7 @@ export interface EngineEvent {
   overlay?: OverlayStatus;
   needs_setup?: boolean;
   key_mask?: string;
+  aidge_credentials?: AidgeCredentialStatus;
   state?: string;
   reason?: string;
   health_status?: string;

@@ -29,6 +29,7 @@ class DependencyLockTests(unittest.TestCase):
                 "pydantic==2.14.4",
                 "python-dotenv==1.2.4",
                 "sounddevice==0.5.6",
+                "soundcard==0.4.6; sys_platform == 'win32'",
                 "uvicorn==0.54.0",
                 "websocket-client==1.9.2",
                 "websockets==17.4",
@@ -48,6 +49,8 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn("alibabacloud-aidge20260428==6.1.1", self.requirements_lock)
         self.assertIn('name = "sounddevice"', self.uv_lock)
         self.assertIn('version = "0.5.6"', self.uv_lock)
+        self.assertIn('name = "soundcard"', self.uv_lock)
+        self.assertIn("soundcard==0.4.6 ; sys_platform == 'win32'", self.requirements_lock)
         self.assertIn("sounddevice==0.5.6", self.requirements_lock)
         self.assertIn("certifi==2026.11.20", self.requirements_lock)
 
@@ -75,6 +78,7 @@ class DependencyLockTests(unittest.TestCase):
         }
         self.assertNotIn("pyaudio", locked_names)
         self.assertIn("sounddevice", locked_names)
+        self.assertIn("soundcard", locked_names)
         self.assertIn("certifi", locked_names)
         self.assertIn("websockets", locked_names)
         self.assertIn("alibabacloud-aidge20260428", locked_names)

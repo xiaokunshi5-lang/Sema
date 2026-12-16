@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -13,14 +14,29 @@ SELF = Path(__file__).resolve()
 SANITIZER = ROOT / "scripts" / "release" / "check_public_sanitization.py"
 
 
+def clean_git_environment() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("GIT_CONFIG_")
+    }
+
+
 class PublicReleaseHygieneTests(unittest.TestCase):
     def test_no_private_workspace_host_or_personal_home_path_is_tracked(self) -> None:
-        tracked = subprocess.run(
+        result = subprocess.run(
             ["git", "ls-files", "-z"],
             cwd=ROOT,
+            env=clean_git_environment(),
             capture_output=True,
-            check=True,
-        ).stdout.split(b"\0")
+            check=False,
+        )
+        self.assertEqual(
+            result.returncode,
+            0,
+            result.stderr.decode("utf-8", errors="replace"),
+        )
+        tracked = result.stdout.split(b"\0")
         patterns = [
             re.compile(rb"llm-[a-z0-9]{8,}\.cn-beijing\.maas\.aliyuncs\.com"),
             re.compile(rb"/Users/[A-Za-z0-9._-]+/"),
@@ -44,12 +60,19 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         self.assertEqual(findings, [])
 
     def test_secret_file_is_ignored_and_example_is_safe_and_portable(self) -> None:
-        tracked = subprocess.run(
+        result = subprocess.run(
             ["git", "ls-files", "-z"],
             cwd=ROOT,
+            env=clean_git_environment(),
             capture_output=True,
-            check=True,
-        ).stdout.split(b"\0")
+            check=False,
+        )
+        self.assertEqual(
+            result.returncode,
+            0,
+            result.stderr.decode("utf-8", errors="replace"),
+        )
+        tracked = result.stdout.split(b"\0")
         self.assertNotIn(b".env", tracked)
 
         example = (ROOT / ".env.example").read_text(encoding="utf-8")
@@ -73,13 +96,16 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         self.addCleanup(sys.modules.pop, spec.name, None)
         spec.loader.exec_module(module)
 
-        head = subprocess.run(
+        head_result = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             cwd=ROOT,
+            env=clean_git_environment(),
             text=True,
             capture_output=True,
-            check=True,
-        ).stdout.strip()
+            check=False,
+        )
+        self.assertEqual(head_result.returncode, 0, head_result.stderr)
+        head = head_result.stdout.strip()
         reachable = module.reachable_commit_hashes()
         self.assertTrue(module.is_reachable_commit_token(head[:12], reachable))
         self.assertFalse(

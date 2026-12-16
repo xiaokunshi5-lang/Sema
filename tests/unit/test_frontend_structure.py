@@ -25,13 +25,24 @@ class FrontendStructureTests(unittest.TestCase):
         self.assertEqual(lock["lockfileVersion"], 3)
         self.assertEqual(lock["packages"][""]["dependencies"]["react"], "19.2.8")
 
-    def test_five_settings_sections_and_web_routes_exist(self) -> None:
+    def test_settings_sections_follow_mimi_workflow_order(self) -> None:
         settings = (FRONTEND / "src" / "screens" / "SettingsView.tsx").read_text(
             encoding="utf-8"
         )
-        for label in ["模型与服务", "声音与语言", "字幕与外观", "热词与总结", "通用与诊断"]:
+        labels = [
+            "字幕与外观",
+            "声音与语言",
+            "模型与服务",
+            "热词与总结",
+            "保存与导出",
+            "通用与诊断",
+        ]
+        positions = []
+        for label in labels:
             with self.subTest(label=label):
                 self.assertIn(label, settings)
+                positions.append(settings.index(label))
+        self.assertEqual(positions, sorted(positions))
         app = (FRONTEND / "src" / "App.tsx").read_text(encoding="utf-8")
         monitor = (FRONTEND / "src" / "screens" / "MonitorScreens.tsx").read_text(
             encoding="utf-8"

@@ -37,7 +37,6 @@ class NativeSettingsLifecycleReproductionTests(unittest.TestCase):
             "inner_size",
             "min_inner_size",
             "resizable(true)",
-            "decorations(true)",
             "transparent(false)",
             "always_on_top(false)",
             "WindowEvent::CloseRequested",
@@ -50,6 +49,12 @@ class NativeSettingsLifecycleReproductionTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assert_contains(settings, needle, f"missing settings contract: {needle}")
 
+        self.assert_contains(
+            settings,
+            '.decorations(!cfg!(target_os = "windows"))',
+            "settings window must keep native decorations on macOS and use the "
+            "custom React titlebar on Windows",
+        )
         self.assertNotIn("to_panel", settings)
         self.assertNotIn("NSPanel", settings)
         self.assertNotIn("/ws/main", settings)
@@ -130,7 +135,9 @@ class NativeSettingsLifecycleReproductionTests(unittest.TestCase):
 
         self.assertIn("pub fn shutdown_for_application_exit", sidecar_full)
         self.assertIn("fn request_overlay_hide", controls)
-        self.assertIn("打开设置窗口", tray)
+        self.assertIn("设置…", tray)
+        self.assertIn("开始实时翻译", tray)
+        self.assertIn("字幕显示", tray)
         self.assertIn("退出 HARRY Translate", tray)
         self.assertIn("request_application_exit(app.clone())", tray)
         self.assertNotIn("退出悬浮窗", tray)

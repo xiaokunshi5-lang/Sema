@@ -7,6 +7,7 @@ pub mod macos_pointer;
 pub mod macos_space;
 pub mod native;
 pub mod overlay;
+pub mod pointer_interaction;
 pub mod resize;
 pub mod settings;
 pub mod summary;

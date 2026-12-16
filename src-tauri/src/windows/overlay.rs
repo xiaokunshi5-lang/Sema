@@ -88,6 +88,12 @@ pub struct OverlaySnapshot {
     pub presentation_frame: OverlayFrame,
 }
 
+impl OverlaySnapshot {
+    pub fn effective_click_through(&self) -> bool {
+        self.immersive || (self.locked && self.click_through)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct OverlayState {
     active_windows: Vec<String>,
@@ -146,7 +152,11 @@ impl OverlayState {
         if normalized.is_empty() {
             return Err("overlay window label cannot be empty".to_string());
         }
-        if self.active_windows.iter().any(|existing| existing == normalized) {
+        if self
+            .active_windows
+            .iter()
+            .any(|existing| existing == normalized)
+        {
             return Ok(());
         }
         if self.active_windows.len() >= MAX_OVERLAY_WINDOWS {
@@ -337,6 +347,9 @@ impl OverlayState {
 
     pub fn set_immersive(&mut self, immersive: bool) -> OverlaySnapshot {
         self.immersive = immersive;
+        if !immersive {
+            self.hover_unlocked = false;
+        }
         self.snapshot()
     }
 
@@ -425,10 +438,7 @@ impl OverlayState {
                     y = geo.get("y").and_then(|v| v.as_f64()).unwrap_or(y);
                     width = geo.get("width").and_then(|v| v.as_f64()).unwrap_or(width);
                     height = geo.get("height").and_then(|v| v.as_f64()).unwrap_or(height);
-                    geometry_locked = geo
-                        .get("locked")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(false);
+                    geometry_locked = geo.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
                     // Collapsed geometry belongs to the browser mini-bar. The
                     // native overlay always opens expanded so resize handles can
                     // change the real window instead of a hidden user frame.
@@ -472,7 +482,10 @@ impl OverlayState {
     }
 }
 
-pub fn persist_hud_geometry(settings_path: &Path, snapshot: &OverlaySnapshot) -> Result<(), String> {
+pub fn persist_hud_geometry(
+    settings_path: &Path,
+    snapshot: &OverlaySnapshot,
+) -> Result<(), String> {
     if let Some(parent) = settings_path.parent() {
         fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
@@ -582,14 +595,16 @@ mod tests {
 
     #[test]
     fn persist_hud_geometry_writes_atomically_and_preserves_existing_keys() {
-        let dir = std::env::temp_dir().join(format!(
-            "harry-overlay-persist-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("harry-overlay-persist-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join("user_settings.json");
-        fs::write(&settings_path, r#"{"target_lang":"ja","summary_enabled":false}"#).unwrap();
+        fs::write(
+            &settings_path,
+            r#"{"target_lang":"ja","summary_enabled":false}"#,
+        )
+        .unwrap();
 
         let mut state = OverlayState::default();
         state.set_user_geometry(240.0, 150.0, 720.0, 280.0, work_area());
@@ -610,10 +625,8 @@ mod tests {
 
     #[test]
     fn from_settings_file_clamps_offscreen_negative_coordinates() {
-        let dir = std::env::temp_dir().join(format!(
-            "harry-overlay-load-clamp-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("harry-overlay-load-clamp-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join("user_settings.json");
@@ -680,6 +693,30 @@ mod tests {
     }
 
     #[test]
+    fn temporary_pointer_unlock_does_not_disable_the_click_through_contract() {
+        let mut state = OverlayState::default();
+        state.set_presentation(true, false, true);
+        let unlocked = state.set_hover_unlocked(true);
+        assert!(unlocked.hover_unlocked);
+        assert!(unlocked.effective_click_through());
+
+        let reset = state.set_presentation(false, true, true);
+        assert!(!reset.hover_unlocked);
+        assert!(reset.effective_click_through());
+
+        state.set_presentation(true, true, true);
+        state.set_hover_unlocked(true);
+        let unlocked_without_immersive = state.set_immersive(false);
+        assert!(!unlocked_without_immersive.hover_unlocked);
+        assert!(unlocked_without_immersive.effective_click_through());
+
+        state.set_hover_unlocked(true);
+        let standard = state.set_presentation(false, false, true);
+        assert!(!standard.hover_unlocked);
+        assert!(!standard.effective_click_through());
+    }
+
+    #[test]
     fn reset_presentation_restores_visible_unlocked_default_frame() {
         let mut state = OverlayState::default();
         state.set_presentation(true, true, true);
@@ -723,10 +760,8 @@ mod tests {
 
     #[test]
     fn from_settings_file_preserves_only_mode_without_double_shrinking() {
-        let dir = std::env::temp_dir().join(format!(
-            "harry-overlay-only-mode-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("harry-overlay-only-mode-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join("user_settings.json");

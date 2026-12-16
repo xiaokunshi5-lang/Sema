@@ -2,4 +2,3 @@
 # Exact crate versions are locked in src-tauri/Cargo.lock.
 [toolchain]
 channel = "stable"
-targets = ["aarch64-apple-darwin"]

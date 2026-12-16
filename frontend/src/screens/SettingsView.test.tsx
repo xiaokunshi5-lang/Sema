@@ -10,6 +10,7 @@ import {
 import { resetBackendEndpointCache } from "../lib/backendBridge";
 import type {
   ConfigResponse,
+  EngineEvent,
   OverlayStatus,
   UserSettings,
 } from "../shared/types";
@@ -22,6 +23,7 @@ import {
 
 const viewMocks = vi.hoisted(() => ({
   store: {} as Record<string, unknown>,
+  statusProps: [] as Array<Record<string, unknown>>,
   sockets: [] as Array<{
     channel: string;
     options: {
@@ -86,7 +88,10 @@ vi.mock("../components/settings/SubtitlePanel", () => ({
   SubtitlePanel: () => null,
 }));
 vi.mock("../components/status/LanguageStatusCapsule", () => ({
-  LanguageStatusCapsule: () => null,
+  LanguageStatusCapsule: (props: Record<string, unknown>) => {
+    viewMocks.statusProps.push(props);
+    return null;
+  },
 }));
 
 function fallbackHost(opened: Window | null) {
@@ -191,13 +196,57 @@ function deferred<T>() {
 }
 
 type RouteResult = Response | Promise<Response>;
+type RouteInput = RouteResult | RouteResult[];
+
+function engineEvent(
+  state = "idle",
+  overrides: Partial<EngineEvent> = {},
+): EngineEvent {
+  return {
+    type: "engine_state",
+    state,
+    health_status: state,
+    reason: "",
+    ...overrides,
+  };
+}
+
+function healthResponse(main: EngineEvent = engineEvent()): Response {
+  return jsonResponse({
+    status: "ok",
+    fast: true,
+    port: 8123,
+    engine_states: { main },
+  });
+}
+
+function nextRoute(
+  route: RouteInput | undefined,
+  fallback: () => RouteResult,
+): RouteResult {
+  if (Array.isArray(route)) {
+    const next = route.length > 1 ? route.shift() : route[0];
+    return next ?? fallback();
+  }
+  return route ?? fallback();
+}
 
 function installFetch(options: {
   statuses?: OverlayStatus[];
-  launch?: RouteResult;
-  hide?: RouteResult;
+  launch?: RouteInput;
+  hide?: RouteInput;
+  health?: RouteInput;
 }): ReturnType<typeof vi.fn> {
   const statuses = [...(options.statuses || [overlayStatus()])];
+  const launchRoutes = Array.isArray(options.launch)
+    ? [...options.launch]
+    : options.launch;
+  const hideRoutes = Array.isArray(options.hide)
+    ? [...options.hide]
+    : options.hide;
+  const healthRoutes = Array.isArray(options.health)
+    ? [...options.health]
+    : options.health;
   const fetchMock = vi.fn(
     (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const path = String(input);
@@ -208,9 +257,12 @@ function installFetch(options: {
       if (path.endsWith("/api/session/latest")) {
         return Promise.resolve(jsonResponse({ ok: true, session: null }));
       }
+      if (path.includes("/api/health") && path.includes("fast=true")) {
+        return Promise.resolve(nextRoute(healthRoutes, () => healthResponse()));
+      }
       if (path.endsWith("/api/overlay/launch")) {
         return Promise.resolve(
-          options.launch ||
+          nextRoute(launchRoutes, () =>
             jsonResponse({
               ok: true,
               action: "shown",
@@ -218,11 +270,12 @@ function installFetch(options: {
               visible: true,
               realtime_enabled: true,
             }),
+          ),
         );
       }
       if (path.endsWith("/api/overlay/hide")) {
         return Promise.resolve(
-          options.hide ||
+          nextRoute(hideRoutes, () =>
             jsonResponse({
               ok: true,
               action: "hidden",
@@ -230,6 +283,7 @@ function installFetch(options: {
               visible: false,
               realtime_enabled: false,
             }),
+          ),
         );
       }
       throw new Error(`unexpected_fetch:${init?.method || "GET"}:${path}`);
@@ -259,8 +313,13 @@ function installStore(needsSetup = false): void {
   };
 }
 
-function installNativeRuntime(): ReturnType<typeof vi.fn> {
+function installNativeRuntime(
+  commandHandlers: Record<string, () => unknown | Promise<unknown>> = {},
+): ReturnType<typeof vi.fn> {
   const invoke = vi.fn(async (command: string) => {
+    if (Object.hasOwn(commandHandlers, command)) {
+      return commandHandlers[command]();
+    }
     if (command === "get_backend_endpoint") {
       return {
         host: "127.0.0.1",
@@ -307,6 +366,28 @@ function realtimeSwitch(): HTMLButtonElement {
     'button[role="switch"][aria-label="实时翻译"]',
   );
   if (!element) throw new Error("realtime_switch_missing");
+  return element;
+}
+
+function latestStatusProps(): Record<string, unknown> {
+  const props = viewMocks.statusProps[viewMocks.statusProps.length - 1];
+  if (!props) throw new Error("language_status_props_missing");
+  return props;
+}
+
+function projectionMonitorSelect(): HTMLButtonElement {
+  const element = container?.querySelector<HTMLButtonElement>(
+    'button[aria-label="投屏屏幕"]',
+  );
+  if (!element) throw new Error("projection_monitor_select_missing");
+  return element;
+}
+
+function projectionStartButton(): HTMLButtonElement {
+  const element = Array.from(
+    container?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+  ).find((button) => button.textContent?.includes("开始投屏"));
+  if (!element) throw new Error("projection_start_button_missing");
   return element;
 }
 
@@ -427,6 +508,7 @@ describe("settings config and overlay fallback", () => {
 describe("SettingsView authoritative realtime switch", () => {
   beforeEach(() => {
     viewMocks.sockets.length = 0;
+    viewMocks.statusProps.length = 0;
     installStore();
   });
 
@@ -440,7 +522,9 @@ describe("SettingsView authoritative realtime switch", () => {
     container = null;
     delete window.__TAURI_INTERNALS__;
     resetBackendEndpointCache();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/");
   });
 
   it("renders exactly one realtime switch and no legacy action pair", async () => {
@@ -467,9 +551,10 @@ describe("SettingsView authoritative realtime switch", () => {
     const rendered = await renderSettings();
 
     const tabs = Array.from(rendered.querySelectorAll<HTMLElement>('[role="tab"]'));
-    expect(tabs).toHaveLength(5);
+    expect(tabs).toHaveLength(6);
     expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual([
       "true",
+      "false",
       "false",
       "false",
       "false",
@@ -491,6 +576,45 @@ describe("SettingsView authoritative realtime switch", () => {
     ).toContain("声音与语言");
     expect(rendered.querySelector('[role="tabpanel"]')?.getAttribute("aria-label"))
       .toBe("声音与语言");
+  });
+
+  it("starts on the service page when setup is required and supports hash deep links", async () => {
+    installStore(true);
+    installFetch({});
+    const needsSetupView = await renderSettings();
+    expect(
+      needsSetupView.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent,
+    ).toContain("模型与服务");
+
+    await act(async () => {
+      root?.unmount();
+      await flushPromises(2);
+    });
+    container?.remove();
+    installStore(false);
+    window.history.replaceState(null, "", "/#export");
+    installFetch({});
+    const deepLinkView = await renderSettings();
+    expect(
+      deepLinkView.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent,
+    ).toContain("保存与导出");
+    expect(
+      deepLinkView.querySelector('[role="tabpanel"]')?.getAttribute("aria-label"),
+    ).toBe("保存与导出");
+    expect(deepLinkView.textContent).toContain("MD");
+
+    const audioTab = Array.from(
+      deepLinkView.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    ).find((tab) => tab.textContent?.includes("声音与语言"));
+    expect(audioTab).toBeDefined();
+    await act(async () => {
+      audioTab?.focus();
+      audioTab?.click();
+      await flushPromises(2);
+    });
+    expect(window.location.hash).toBe("#audio");
   });
 
   it("keeps the switch unchanged while launch is pending", async () => {
@@ -655,5 +779,380 @@ describe("SettingsView authoritative realtime switch", () => {
 
     expect(invoke).toHaveBeenCalledWith("app_quit", {});
     expect(quitButton?.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it.each([
+    ["undefined", undefined],
+    ["null", null],
+  ])(
+    "shows a recoverable projection error when native monitor data is %s",
+    async (_label, monitorsPayload) => {
+      installFetch({});
+      installNativeRuntime({
+        overlay_list_projection_monitors: () => monitorsPayload,
+        overlay_get_projection_state: () => ({
+          active: false,
+          monitorId: null,
+          fontScale: 1,
+        }),
+      });
+
+      const rendered = await renderSettings();
+      await act(async () => {
+        await flushPromises(6);
+      });
+
+      expect(projectionMonitorSelect().disabled).toBe(true);
+      expect(projectionStartButton().disabled).toBe(true);
+      expect(rendered.querySelector('[role="alert"]')?.textContent).toContain(
+        "无法读取显示器信息",
+      );
+    },
+  );
+
+  it("keeps projection monitor loading and empty states distinct", async () => {
+    const monitors = deferred<unknown>();
+    const projection = deferred<unknown>();
+    installFetch({});
+    installNativeRuntime({
+      overlay_list_projection_monitors: () => monitors.promise,
+      overlay_get_projection_state: () => projection.promise,
+    });
+
+    const rendered = await renderSettings();
+    expect(projectionMonitorSelect().disabled).toBe(true);
+    expect(rendered.querySelector('[role="status"]')?.textContent).toContain(
+      "正在读取显示器",
+    );
+    expect(rendered.querySelector('[role="alert"]')).toBeNull();
+
+    await act(async () => {
+      monitors.resolve([]);
+      projection.resolve({ active: false, monitorId: null, fontScale: 1 });
+      await flushPromises(8);
+    });
+    expect(projectionMonitorSelect().disabled).toBe(true);
+    expect(projectionStartButton().disabled).toBe(true);
+    expect(rendered.querySelector('[role="status"]')).toBeNull();
+    expect(rendered.querySelector('[role="alert"]')).toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await flushPromises(8);
+    });
+    expect(projectionMonitorSelect().disabled).toBe(true);
+  });
+
+  it("enables projection controls for a valid native monitor list", async () => {
+    installFetch({});
+    installNativeRuntime({
+      overlay_list_projection_monitors: () => [
+        {
+          id: "primary",
+          name: "Built-in Display",
+          width: 1920,
+          height: 1080,
+          scaleFactor: 2,
+          primary: true,
+        },
+      ],
+      overlay_get_projection_state: () => ({
+        active: false,
+        monitorId: null,
+        fontScale: 1.25,
+      }),
+    });
+
+    const rendered = await renderSettings();
+    await act(async () => {
+      await flushPromises(6);
+    });
+
+    expect(projectionMonitorSelect().disabled).toBe(false);
+    expect(projectionStartButton().disabled).toBe(false);
+    expect(rendered.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("surfaces projection monitor rejection without crashing settings", async () => {
+    installFetch({});
+    installNativeRuntime({
+      overlay_list_projection_monitors: () =>
+        Promise.reject(new Error("monitor_enumeration_failed")),
+      overlay_get_projection_state: () => ({
+        active: false,
+        monitorId: null,
+        fontScale: 1,
+      }),
+    });
+
+    const rendered = await renderSettings();
+    await act(async () => {
+      await flushPromises(6);
+    });
+
+    expect(projectionMonitorSelect().disabled).toBe(true);
+    expect(rendered.querySelector('[role="alert"]')?.textContent).toContain(
+      "monitor_enumeration_failed",
+    );
+  });
+
+  it("updates ready connection state live from engine_state socket pushes", async () => {
+    installFetch({
+      statuses: [overlayStatus({ visible: true, realtime_enabled: true })],
+      health: healthResponse(engineEvent("connecting")),
+    });
+    const rendered = await renderSettings();
+    await act(async () => {
+      await flushPromises(6);
+    });
+
+    expect(latestStatusProps().engineState).toBe("connecting");
+    expect(rendered.textContent).toContain("正在连接");
+
+    await act(async () => {
+      viewMocks.sockets[0].options.onEvent({
+        type: "engine_state",
+        channel: "main",
+        state: "ready",
+        health_status: "connected",
+        reason: "connected",
+      });
+      await flushPromises(2);
+    });
+
+    expect(latestStatusProps().engineState).toBe("ready");
+    expect(latestStatusProps().healthStatus).toBe("connected");
+    expect(rendered.textContent).toContain("实时翻译已开启 · 已连接");
+    expect(realtimeSwitch().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows reconnecting and error details with recovery from engine pushes", async () => {
+    installFetch({
+      statuses: [overlayStatus({ visible: true, realtime_enabled: true })],
+      health: healthResponse(engineEvent("connecting")),
+    });
+    const rendered = await renderSettings();
+    await act(async () => {
+      await flushPromises(6);
+    });
+
+    await act(async () => {
+      viewMocks.sockets[0].options.onEvent({
+        type: "engine_state",
+        channel: "main",
+        engine_state: {
+          state: "reconnecting",
+          health_status: "reconnecting(backoff)",
+          reason: "upstream_socket_closed",
+          reconnect_attempt: 2,
+          backoff_seconds: 1.5,
+        },
+      });
+      await flushPromises(2);
+    });
+
+    expect(latestStatusProps().engineState).toBe("reconnecting");
+    expect(latestStatusProps().healthStatus).toBe("reconnecting(backoff)");
+    expect(latestStatusProps().backoffSeconds).toBe(1.5);
+    expect(rendered.textContent).toContain("重连中");
+    expect(rendered.textContent).toContain("1.5s 后重试");
+
+    await act(async () => {
+      viewMocks.sockets[0].options.onEvent({
+        type: "engine_state",
+        channel: "main",
+        state: "auth_error",
+        health_status: "auth_error",
+        reason: "missing_api_key",
+      });
+      await flushPromises(2);
+    });
+
+    expect(latestStatusProps().engineState).toBe("auth_error");
+    expect(rendered.textContent).toContain("实时翻译出错");
+    expect(rendered.textContent).toContain("missing_api_key");
+    expect(rendered.querySelector("#realtime-engine-error")?.textContent).toContain(
+      "missing_api_key",
+    );
+    expect(realtimeSwitch().disabled).toBe(false);
+    expect(realtimeSwitch().getAttribute("aria-checked")).toBe("true");
+    expect(realtimeSwitch().getAttribute("aria-describedby")).toContain(
+      "realtime-engine-error",
+    );
+
+    await act(async () => {
+      viewMocks.sockets[0].options.onEvent({
+        type: "engine_state",
+        channel: "main",
+        state: "ready",
+        health_status: "connected",
+        reason: "connected",
+      });
+      await flushPromises(2);
+    });
+
+    expect(latestStatusProps().engineState).toBe("ready");
+    expect(rendered.querySelector("#realtime-engine-error")).toBeNull();
+    expect(rendered.textContent).toContain("实时翻译已开启 · 已连接");
+  });
+
+  it("polls fast health after the config socket closes and cleans up timers", async () => {
+    vi.useFakeTimers();
+    const fetchMock = installFetch({
+      statuses: [overlayStatus({ visible: true, realtime_enabled: true })],
+      health: [
+        healthResponse(engineEvent("connecting")),
+        healthResponse(engineEvent("ready", { health_status: "connected" })),
+        healthResponse(engineEvent("ready", { health_status: "connected" })),
+      ],
+    });
+    const rendered = await renderSettings();
+    await act(async () => {
+      await flushPromises(6);
+    });
+
+    const healthCalls = () =>
+      fetchMock.mock.calls.filter((call) =>
+        String(call[0]).includes("/api/health?fast=true"),
+      ).length;
+    const initialHealthCalls = healthCalls();
+    expect(initialHealthCalls).toBe(1);
+    expect(latestStatusProps().engineState).toBe("connecting");
+
+    await act(async () => {
+      viewMocks.sockets[0].options.onPhase("closed");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flushPromises(8);
+    });
+
+    expect(healthCalls()).toBeGreaterThan(initialHealthCalls);
+    expect(latestStatusProps().engineState).toBe("ready");
+    expect(rendered.textContent).toContain("实时翻译已开启 · 已连接");
+
+    const callsAfterReady = healthCalls();
+    await act(async () => {
+      root?.unmount();
+      root = null;
+      await flushPromises(2);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+      await flushPromises(4);
+    });
+    expect(healthCalls()).toBe(callsAfterReady);
+  });
+
+  it("locks rapid toggle clicks, surfaces the failure code, and allows retry", async () => {
+    const firstLaunch = deferred<Response>();
+    const fetchMock = installFetch({
+      statuses: [
+        overlayStatus(),
+        overlayStatus(),
+        overlayStatus({ visible: true, realtime_enabled: true }),
+      ],
+      launch: [
+        firstLaunch.promise,
+        jsonResponse({
+          ok: true,
+          action: "shown",
+          running: true,
+          visible: true,
+          realtime_enabled: true,
+        }),
+      ],
+      health: healthResponse(engineEvent("idle")),
+    });
+    const rendered = await renderSettings();
+    await act(async () => {
+      await flushPromises(4);
+    });
+    const launchCalls = () =>
+      fetchMock.mock.calls.filter((call) =>
+        String(call[0]).endsWith("/api/overlay/launch"),
+      ).length;
+
+    await act(async () => {
+      const button = realtimeSwitch();
+      button.click();
+      button.click();
+      await flushPromises(2);
+    });
+
+    expect(launchCalls()).toBe(1);
+    expect(realtimeSwitch().disabled).toBe(true);
+    expect(realtimeSwitch().getAttribute("aria-busy")).toBe("true");
+    expect(realtimeSwitch().getAttribute("aria-checked")).toBe("false");
+    expect(rendered.textContent).toContain("正在连接实时翻译");
+
+    await act(async () => {
+      firstLaunch.resolve(
+        jsonResponse(
+          { error: "control_failed", message: "原生控制失败" },
+          502,
+        ),
+      );
+      await flushPromises(8);
+    });
+
+    expect(realtimeSwitch().disabled).toBe(false);
+    expect(realtimeSwitch().getAttribute("aria-busy")).toBeNull();
+    expect(realtimeSwitch().getAttribute("aria-checked")).toBe("false");
+    const alert = rendered.querySelector("#realtime-switch-error");
+    expect(alert?.textContent).toContain("原生控制失败");
+    expect(alert?.textContent).toContain("control_failed");
+
+    await act(async () => {
+      realtimeSwitch().click();
+      await flushPromises(10);
+    });
+
+    expect(launchCalls()).toBe(2);
+    expect(realtimeSwitch().disabled).toBe(false);
+    expect(realtimeSwitch().getAttribute("aria-busy")).toBeNull();
+    expect(realtimeSwitch().getAttribute("aria-checked")).toBe("true");
+    expect(rendered.querySelector("#realtime-switch-error")).toBeNull();
+  });
+
+  it("keeps starting locked until overlay status confirms, then unlocks", async () => {
+    vi.useFakeTimers();
+    installFetch({
+      statuses: [
+        overlayStatus(),
+        overlayStatus(),
+        overlayStatus({ visible: true, realtime_enabled: true }),
+      ],
+      launch: jsonResponse({
+        ok: true,
+        action: "starting",
+        running: true,
+        visible: false,
+        realtime_enabled: false,
+      }),
+      health: healthResponse(engineEvent("idle")),
+    });
+    const rendered = await renderSettings();
+    await act(async () => {
+      await flushPromises(4);
+    });
+
+    await act(async () => {
+      realtimeSwitch().click();
+      await flushPromises(6);
+    });
+
+    expect(realtimeSwitch().disabled).toBe(true);
+    expect(realtimeSwitch().getAttribute("aria-busy")).toBe("true");
+    expect(realtimeSwitch().getAttribute("aria-checked")).toBe("false");
+    expect(rendered.textContent).toContain("正在连接实时翻译");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+      await flushPromises(10);
+    });
+
+    expect(realtimeSwitch().disabled).toBe(false);
+    expect(realtimeSwitch().getAttribute("aria-busy")).toBeNull();
+    expect(realtimeSwitch().getAttribute("aria-checked")).toBe("true");
+    expect(rendered.textContent).toContain("实时翻译已开启 · 正在连接");
   });
 });

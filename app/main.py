@@ -7,7 +7,9 @@ import asyncio
 import atexit
 import hashlib
 import json
+import multiprocessing
 import os
+import re
 import signal
 import socket
 import ssl
@@ -21,7 +23,7 @@ import shutil
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 import urllib.request
 
@@ -32,9 +34,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.audio import AudioDeviceError, AudioPipeline, create_audio_backend
+from app.audio import (
+    AudioDeviceError,
+    AudioPipeline,
+    create_audio_backend,
+    create_system_loopback_backend,
+)
 from app.audio.device_probe import probe_system_audio
-from app.bypass.patch_worker import PatchWorker
+from app.audio.dual_source import DEFAULT_CLOSE_TIMEOUT_SECONDS, DualSourceAudioBackend
+from app.audio.pipeline import AudioFlowDiagnostics
+from app.bypass.patch_worker import (
+    CORRECTION_MODES,
+    SUPPORTED_CORRECTION_MODELS,
+    PatchWorker,
+)
 from app.bypass.summary_worker import SummaryWorker
 from app.config_store import ConfigStore
 from app.engines.aidge_bidirectional import AidgeBidirectionalAdapter
@@ -49,6 +62,7 @@ from app.engines import (
 from app.glossary import GlossaryPersistError, GlossaryStore, QUERY_CATEGORIES
 from app.platform_lock import exclusive_file_lock
 from app.session_manager import (
+    DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS,
     SUPPORTED_CHANNELS,
     SessionController,
     SessionManager,
@@ -60,8 +74,13 @@ PROJECT_ROOT = SOURCE_ROOT
 BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT))
 DEFAULT_RUNTIME_PORT_FILE = PROJECT_ROOT / ".agents" / "runtime_port"
 SERVICE_ID = "harry-translate-v2"
+AUDIO_INPUT_MODES = frozenset({"microphone", "system", "both"})
+AUDIO_DEVICE_PROBE_TIMEOUT_SECONDS = 7.0
+RUNTIME_READINESS_REFRESH_SECONDS = 2.0
+AUDIO_RUNTIME_STOP_TIMEOUT_SECONDS = DEFAULT_CLOSE_TIMEOUT_SECONDS + 0.5
+ENGINE_CLOSE_TIMEOUT_SECONDS = DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS
 OVERLAY_CONTROL_HOST = "127.0.0.1"
-SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud")
+SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud", "/diagnostics")
 OVERLAY_BINARY_CANDIDATES = (
     "src-tauri/target/debug/harry-translate-mac",
     "src-tauri/target/release/harry-translate-mac",
@@ -70,54 +89,614 @@ OVERLAY_BINARY_CANDIDATES = (
 )
 
 
+async def _probe_system_audio_bounded() -> tuple[Any | None, BaseException | None]:
+    """Run the blocking hardware probe without poisoning loop shutdown.
+
+    Windows loopback discovery runs in its own bounded worker, but packaging
+    and driver startup can still take a few seconds.  The probe therefore runs
+    on a daemon thread and returns a structured timeout instead of leaving an
+    executor thread behind after an HTTP timeout.
+    """
+
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[tuple[Any | None, BaseException | None]] = (
+        loop.create_future()
+    )
+
+    def deliver(outcome: tuple[Any | None, BaseException | None]) -> None:
+        if future.done():
+            return
+        value, error = outcome
+        if error is not None:
+            future.set_exception(error)
+        else:
+            future.set_result((value, None))
+
+    def worker() -> None:
+        try:
+            outcome: tuple[Any | None, BaseException | None] = (
+                probe_system_audio(),
+                None,
+            )
+        except BaseException as error:
+            outcome = (None, error)
+        try:
+            loop.call_soon_threadsafe(deliver, outcome)
+        except RuntimeError:
+            pass
+
+    threading.Thread(
+        target=worker,
+        name="audio-device-probe",
+        daemon=True,
+    ).start()
+    try:
+        return await asyncio.wait_for(
+            future,
+            timeout=AUDIO_DEVICE_PROBE_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        return None, None
+
+
 class PortBindingError(RuntimeError):
     """Raised when the configured port scan cannot reserve a socket."""
+
+
+async def _stop_audio_runtime(runtime: Any | None) -> str | None:
+    """Stop the blocking audio runtime off-loop within the shutdown budget."""
+
+    if runtime is None:
+        return None
+    try:
+        await asyncio.wait_for(
+            asyncio.to_thread(runtime.stop),
+            timeout=AUDIO_RUNTIME_STOP_TIMEOUT_SECONDS,
+        )
+    except Exception as error:
+        return f"audio:{type(error).__name__}"
+    return None
+
+
+def _configured_microphone_device_index(
+    devices: Any,
+    configured_input: str,
+) -> int | None:
+    if not configured_input:
+        return None
+    for item in devices:
+        if not item.is_loopback and item.name == configured_input:
+            return int(item.index)
+    raise AudioDeviceError(
+        "configured_input_device_missing",
+        f"所选麦克风不可用：{configured_input}",
+        "在声音设置中选择当前连接的麦克风后重试。",
+    )
 
 
 class AudioRuntime:
     """Open the microphone only while at least one subtitle client is active."""
 
-    def __init__(self, manager: SessionManager) -> None:
+    def __init__(
+        self,
+        manager: SessionManager,
+        settings_provider: Callable[[], dict[str, Any]] | None = None,
+    ) -> None:
         self.manager = manager
-        self.pipeline = AudioPipeline()
+        self._settings_provider = settings_provider
+        self.diagnostics = AudioFlowDiagnostics()
+        self.pipeline = AudioPipeline(diagnostics=self.diagnostics)
         self.backend: Any | None = None
         self._lock = threading.RLock()
+        self._lifecycle_lock = threading.Lock()
+        self._generation = 0
         self._running = False
+        self._start_failed = False
+        self._session_phase = "idle"
+        self._backend_reports_callbacks = False
+        self._backend_name = ""
+        self._backend_failure_details: dict[str, Any] | None = None
+        self._started_monotonic: float | None = None
 
     @property
     def is_running(self) -> bool:
         with self._lock:
             return self._running
 
+    def set_settings_provider(
+        self,
+        settings_provider: Callable[[], dict[str, Any]] | None,
+    ) -> None:
+        self._settings_provider = settings_provider
+
     def _on_audio(self, raw_pcm: bytes) -> None:
-        for frame in self.pipeline.slice_pcm_frames(raw_pcm):
-            frame = self.pipeline.process_frame(
-                frame,
-                enable_agc=self.manager.audio_source != "system",
+        generation = self._generation
+        self._process_audio(raw_pcm, generation)
+
+    def _process_audio(self, raw_pcm: bytes, generation: int) -> None:
+        if generation != self._generation:
+            return
+        if not self._backend_reports_callbacks:
+            self.diagnostics.record_callback(len(raw_pcm))
+        try:
+            frames = self.pipeline.slice_pcm_frames(raw_pcm)
+        except Exception as error:
+            self.diagnostics.record_capture_error(
+                error,
+                error_code="frame_slicing_error",
             )
+            return
+
+        for frame in frames:
+            if generation != self._generation:
+                return
+            try:
+                processed = self.pipeline.process_frame(
+                    frame,
+                    enable_agc=self.manager.audio_source != "system",
+                )
+            except Exception as error:
+                self.diagnostics.record_capture_error(
+                    error,
+                    error_code="frame_processing_error",
+                )
+                continue
+            accepted_by_any_channel = False
             for channel in SUPPORTED_CHANNELS:
-                self.manager.route_audio_frame(channel, frame)
+                if generation != self._generation:
+                    return
+                try:
+                    if bool(
+                        self.manager.route_audio_frame(channel, processed)
+                    ):
+                        accepted_by_any_channel = True
+                except Exception as error:
+                    self.diagnostics.record_capture_error(
+                        error,
+                        error_code="route_dispatch_error",
+                    )
+            self.diagnostics.record_routed_frame(accepted=accepted_by_any_channel)
+
+    def _reset_diagnostics_locked(self) -> None:
+        self.diagnostics = AudioFlowDiagnostics()
+        self.pipeline.diagnostics = self.diagnostics
 
     def start(self) -> bool:
-        with self._lock:
-            if self._running:
-                return True
-            backend = create_audio_backend("auto")
+        with self._lifecycle_lock:
+            with self._lock:
+                if self._running:
+                    return True
+                self._generation += 1
+                generation = self._generation
+                self._start_failed = False
+                self._session_phase = "starting"
+                self._backend_name = ""
+                self._backend_failure_details = None
+                self._reset_diagnostics_locked()
+            backend: Any | None = None
             try:
-                backend.open_stream(callback=self._on_audio)
-            except Exception:
-                backend.close()
+                audio_source = self.manager.audio_source
+                use_system_audio = audio_source in {"system", "both"}
+                settings = self._settings_provider() if self._settings_provider else {}
+                configured_input = str(
+                    settings.get("input_device") or settings.get("audio_device") or ""
+                ).strip()
+                requested_backend = (
+                    "system-loopback"
+                    if use_system_audio and sys.platform == "win32"
+                    else "auto"
+                )
+                use_dual_source = audio_source == "both"
+                if use_dual_source:
+                    if sys.platform == "win32":
+                        backend = DualSourceAudioBackend(mode="both")
+                    else:
+                        backend = DualSourceAudioBackend(
+                            mode="both",
+                            microphone_backend_factory=lambda: create_audio_backend("auto"),
+                            system_backend_factory=lambda: create_audio_backend("auto"),
+                        )
+                else:
+                    backend = (
+                        create_system_loopback_backend()
+                        if requested_backend == "system-loopback"
+                        else create_audio_backend(requested_backend)
+                    )
+                self._backend_name = _safe_audio_backend_name(backend)
+                attach = getattr(backend, "attach_diagnostics", None)
+                self._backend_reports_callbacks = callable(attach)
+                if callable(attach):
+                    attach(self.diagnostics)
+                self._started_monotonic = time.monotonic()
+                device = None
+
+                def callback(raw_pcm: bytes) -> None:
+                    self._process_audio(raw_pcm, generation)
+
+                if use_dual_source:
+                    try:
+                        microphone_devices = backend.list_microphone_devices()
+                    except AudioDeviceError:
+                        if configured_input:
+                            raise
+                        microphone_devices = []
+                    except Exception:
+                        microphone_devices = []
+                    microphone_device = _configured_microphone_device_index(
+                        microphone_devices,
+                        configured_input,
+                    )
+                    backend.open_stream(
+                        callback=callback,
+                        microphone_device=microphone_device,
+                        # Loopback discovery runs inside the bounded per-source
+                        # opener so a Windows audio driver cannot block startup.
+                        system_device=None,
+                    )
+                elif use_system_audio:
+                    devices = backend.list_input_devices()
+                    loopbacks = [item for item in devices if item.is_loopback]
+                    if not loopbacks:
+                        raise AudioDeviceError(
+                            "loopback_missing",
+                            "未找到系统回环音频输入设备",
+                            "检查系统声音输入设备后重试。",
+                        )
+                    device = loopbacks[0].index
+                elif configured_input:
+                    devices = backend.list_input_devices()
+                    device = _configured_microphone_device_index(
+                        devices,
+                        configured_input,
+                    )
+                if not use_dual_source:
+                    backend.open_stream(device=device, callback=callback)
+            except Exception as error:
+                if backend is not None:
+                    snapshot_method = getattr(backend, "diagnostics_snapshot", None)
+                    if callable(snapshot_method):
+                        try:
+                            candidate = snapshot_method()
+                            if isinstance(candidate, dict):
+                                self._backend_failure_details = candidate
+                        except Exception:
+                            self._backend_failure_details = {"state": "unavailable"}
+                if backend is not None:
+                    try:
+                        backend.close()
+                    except Exception:
+                        pass
+                self.diagnostics.record_capture_error(error)
+                self._running = False
+                self._backend_reports_callbacks = False
+                self._started_monotonic = None
+                self._start_failed = True
+                self._session_phase = "error"
                 raise
-            self.backend = backend
-            self._running = True
+            with self._lock:
+                self.backend = backend
+                self._running = True
+                self._session_phase = "running"
             return True
 
     def stop(self) -> None:
+        with self._lifecycle_lock:
+            with self._lock:
+                backend = self.backend
+                if (
+                    backend is None
+                    and not self._running
+                    and self._session_phase == "idle"
+                ):
+                    self._start_failed = False
+                    return
+                self._generation += 1
+                self.backend = None
+                self._running = False
+                self._start_failed = False
+                self._started_monotonic = None
+                self._session_phase = "stopping"
+            try:
+                if backend is not None:
+                    backend.close()
+            except Exception as error:
+                with self._lock:
+                    self._session_phase = "error"
+                    self._start_failed = True
+                    self._reset_diagnostics_locked()
+                self.diagnostics.record_capture_error(error)
+                raise
+            finally:
+                with self._lock:
+                    if self.backend is None:
+                        self._backend_reports_callbacks = False
+                        if self._session_phase != "error":
+                            self._session_phase = "idle"
+                            self._start_failed = False
+                            self._backend_failure_details = None
+                            self._reset_diagnostics_locked()
+
+    def diagnostics_snapshot(self) -> dict[str, Any]:
+        """Return a privacy-safe snapshot of microphone and routing health."""
+
         with self._lock:
-            backend, self.backend = self.backend, None
-            self._running = False
+            running = self._running
+            backend = self.backend
+            backend_name = self._backend_name
+            start_failed = self._start_failed
+            started_at = self._started_monotonic
+            session_generation = self._generation
+            session_phase = self._session_phase
+            diagnostics = self.diagnostics
+
+        stream_active = False
+        if running:
+            if backend is None:
+                stream_active = False
+            else:
+                active_check = getattr(backend, "is_active", None)
+                if callable(active_check):
+                    try:
+                        stream_active = bool(active_check())
+                    except Exception:
+                        stream_active = False
+                else:
+                    stream_active = True
+
+        snapshot = diagnostics.snapshot()
+        backend_snapshot: dict[str, Any] | None = self._backend_failure_details
         if backend is not None:
-            backend.close()
+            backend_snapshot_method = getattr(backend, "diagnostics_snapshot", None)
+            if callable(backend_snapshot_method):
+                try:
+                    candidate = backend_snapshot_method()
+                    if isinstance(candidate, dict):
+                        backend_snapshot = candidate
+                except Exception:
+                    backend_snapshot = {"state": "unavailable"}
+        if not running:
+            status = "error" if start_failed else "idle"
+        elif backend is None:
+            status = "error"
+        elif not stream_active:
+            status = "stream_inactive"
+        else:
+
+            def _recent(timestamp_key: str) -> bool:
+                timestamp = snapshot.get(timestamp_key)
+                if timestamp is None:
+                    return False
+                return started_at is None or float(timestamp) >= started_at
+
+            degraded = _recent("last_status_monotonic") or _recent(
+                "last_capture_error_monotonic"
+            )
+            status = "degraded" if degraded else "running"
+
+        snapshot.update(
+            {
+                "available": True,
+                "status": status,
+                "running": running,
+                "session_generation": session_generation,
+                "session_phase": session_phase,
+                "backend": backend_name,
+                "stream_active": stream_active,
+                "audio_source": str(self.manager.audio_source),
+            }
+        )
+        if backend_snapshot is not None:
+            snapshot["backend_details"] = backend_snapshot
+        return snapshot
+
+
+def _safe_audio_backend_name(backend: Any | None) -> str:
+    if backend is None:
+        return ""
+    try:
+        raw_name = getattr(backend, "name", "")
+    except Exception:
+        raw_name = ""
+    if isinstance(raw_name, str):
+        normalized = raw_name.strip().casefold()
+        if normalized in {
+            "sounddevice",
+            "pyaudio",
+            "soundcard",
+            "system-loopback",
+            "dual-source",
+        }:
+            return normalized
+    return "custom"
+
+
+_SAFE_ENGINE_STATES = frozenset(
+    {
+        "idle",
+        "connecting",
+        "ready",
+        "stopping",
+        "reconnecting",
+        "auth_error",
+        "quota_error",
+        "closed",
+        "error",
+    }
+)
+_SAFE_ENGINE_PHASES = frozenset(
+    {"idle", "connecting", "ready", "stopping", "error", "reconnecting"}
+)
+_SAFE_ENGINE_HEALTH = _SAFE_ENGINE_STATES | frozenset(
+    {
+        "connected",
+        "degraded_minimal_corpus",
+        "reconnecting(backoff)",
+    }
+)
+_SAFE_ENGINE_REASONS = frozenset(
+    {
+        "",
+        "needs_setup",
+        "waiting_for_client",
+        "realtime_disabled",
+        "session_starting",
+        "session_stopping",
+        "session_stopped",
+        "session_ready",
+        "session_reloading",
+        "session_error",
+        "session_start_failed",
+        "engine_close_timeout",
+        "engine_close_failed",
+        "engine_connect_failed",
+        "engine_create_failed",
+        "replacing_session",
+        "upstream_error",
+        "upstream_closed",
+        "authentication_failed",
+        "quota_exceeded",
+        "state_changed",
+        "missing_api_key",
+        "missing_aidge_access_key",
+        "api_key_updated",
+        "upstream_disconnected",
+        "health_probe_timeout",
+        "reconnect_disabled",
+        "aidge_connection_failed",
+        "experimental_bidirectional",
+    }
+)
+
+
+def _safe_engine_state_payload(
+    channel: str,
+    raw: dict[str, Any],
+) -> dict[str, Any]:
+    state = str(raw.get("state") or "idle").strip().casefold()
+    if state not in _SAFE_ENGINE_STATES:
+        state = "error"
+    reason = str(raw.get("reason") or "").strip().casefold()
+    if reason not in _SAFE_ENGINE_REASONS:
+        reason = {
+            "auth_error": "authentication_failed",
+            "quota_error": "quota_exceeded",
+            "reconnecting": "upstream_error",
+            "closed": "upstream_closed",
+            "connecting": "session_starting",
+            "ready": "session_ready",
+            "stopping": "session_stopping",
+            "error": "session_error",
+        }.get(state, "state_changed")
+    health_status = str(raw.get("health_status") or state).strip().casefold()
+    if health_status not in _SAFE_ENGINE_HEALTH:
+        health_status = state
+    payload: dict[str, Any] = {
+        "type": "engine_state",
+        "channel": channel,
+        "state": state,
+        "health_status": health_status,
+        "reason": reason,
+    }
+    phase = str(raw.get("phase") or "").strip().casefold()
+    if phase in _SAFE_ENGINE_PHASES:
+        payload["phase"] = phase
+    for boolean_key in ("close_pending", "corpus_suspended"):
+        value = raw.get(boolean_key)
+        if isinstance(value, bool):
+            payload[boolean_key] = value
+    reconnect_attempt = raw.get("reconnect_attempt")
+    if isinstance(reconnect_attempt, int) and not isinstance(
+        reconnect_attempt,
+        bool,
+    ):
+        payload["reconnect_attempt"] = min(max(reconnect_attempt, 0), 100_000)
+    backoff_seconds = raw.get("backoff_seconds")
+    if isinstance(backoff_seconds, (int, float)) and not isinstance(
+        backoff_seconds,
+        bool,
+    ):
+        payload["backoff_seconds"] = round(
+            min(max(float(backoff_seconds), 0.0), 3_600.0),
+            3,
+        )
+    session_generation = raw.get("session_generation")
+    if isinstance(session_generation, int) and not isinstance(
+        session_generation,
+        bool,
+    ):
+        payload["session_generation"] = max(0, session_generation)
+    return payload
+
+
+def _correction_diagnostics_snapshot(worker: Any | None) -> dict[str, Any]:
+    settings = getattr(worker, "settings", None)
+    mode = str(getattr(settings, "mode", "llm")).strip().casefold()
+    if mode not in CORRECTION_MODES:
+        mode = "unknown"
+    model = str(getattr(settings, "model", "")).strip()
+    if model not in SUPPORTED_CORRECTION_MODELS:
+        model = "unknown"
+
+    def count(name: str) -> int:
+        try:
+            value = int(getattr(worker, name, 0) or 0)
+        except (TypeError, ValueError):
+            value = 0
+        return max(0, value)
+
+    return {
+        "enabled": getattr(settings, "enabled", False) is True,
+        "mode": mode,
+        "model": model,
+        "llm_call_count": count("llm_call_count"),
+        "network_request_count": count("network_request_count"),
+        "patches_emitted": count("patches_emitted"),
+    }
+
+
+def _audio_diagnostics_snapshot(runtime: Any | None) -> dict[str, Any]:
+    if runtime is not None:
+        snapshot_method = getattr(runtime, "diagnostics_snapshot", None)
+        if callable(snapshot_method):
+            try:
+                snapshot = snapshot_method()
+            except Exception:
+                snapshot = None
+            if isinstance(snapshot, dict):
+                return snapshot
+
+    snapshot = AudioFlowDiagnostics().snapshot()
+    if runtime is None:
+        snapshot.update(
+            {
+                "available": False,
+                "status": "disabled",
+                "running": False,
+                "session_generation": 0,
+                "session_phase": "disabled",
+                "backend": "",
+                "audio_source": "microphone",
+                "stream_active": False,
+            }
+        )
+        return snapshot
+
+    try:
+        running = bool(getattr(runtime, "is_running", False))
+    except Exception:
+        running = False
+    snapshot.update(
+        {
+            "available": True,
+            "status": "running" if running else "idle",
+            "running": running,
+            "session_generation": int(getattr(runtime, "_generation", 0)),
+            "session_phase": "running" if running else "idle",
+            "backend": "",
+            "stream_active": running,
+        }
+    )
+    return snapshot
 
 
 def bind_server_socket(
@@ -560,6 +1139,279 @@ def _safe_endpoint_label(url: str) -> str:
     return f"{parsed.scheme}://{safe_host}{parsed.path}{query}"
 
 
+def _provider_test_checked_at() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _provider_test_snapshot(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    snapshot: dict[str, Any] = {}
+    for key in (
+        "ok",
+        "provider",
+        "routed_endpoint",
+        "latency_ms",
+        "error_code",
+        "message",
+        "hint",
+        "checked_at",
+        "handshake_stage",
+        "upstream_error_code",
+        "elapsed_ms",
+    ):
+        value = raw.get(key)
+        if value is None:
+            snapshot[key] = None
+        elif isinstance(value, bool):
+            snapshot[key] = value
+        elif isinstance(value, (int, float)):
+            if isinstance(value, float) and not (value == value and abs(value) != float("inf")):
+                continue
+            snapshot[key] = value
+        elif isinstance(value, str):
+            snapshot[key] = value[:240]
+    missing_fields = raw.get("missing_fields")
+    if isinstance(missing_fields, list):
+        allowed_missing = {"access_key_id", "access_key_secret", "api_key"}
+        snapshot["missing_fields"] = [
+            item
+            for item in missing_fields
+            if isinstance(item, str) and item in allowed_missing
+        ]
+    return snapshot
+
+
+def _provider_test_payload(
+    provider: str,
+    *,
+    ok: bool,
+    routed_endpoint: str = "",
+    latency_ms: float | None = None,
+    error_code: str | None = None,
+    message: str = "",
+    hint: str = "",
+    checked_at: str | None = None,
+    handshake_stage: str | None = None,
+    upstream_error_code: str | None = None,
+    missing_fields: list[str] | None = None,
+    elapsed_ms: float | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "ok": ok,
+        "provider": provider,
+        "routed_endpoint": routed_endpoint,
+        "latency_ms": latency_ms,
+        "error_code": error_code,
+    }
+    if message:
+        payload["message"] = message
+    if hint:
+        payload["hint"] = hint
+    if checked_at:
+        payload["checked_at"] = checked_at
+    if handshake_stage is not None:
+        payload["handshake_stage"] = handshake_stage
+    if upstream_error_code is not None:
+        payload["upstream_error_code"] = upstream_error_code
+    if missing_fields is not None:
+        payload["missing_fields"] = list(missing_fields)
+    if elapsed_ms is not None:
+        payload["elapsed_ms"] = elapsed_ms
+    return payload
+
+
+_SAFE_PROBE_TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+
+
+def _safe_probe_token(value: Any) -> str:
+    token = str(value or "").strip()
+    return token if _SAFE_PROBE_TOKEN.fullmatch(token) else ""
+
+
+def _aidge_missing_credentials_result(
+    missing_fields: list[str],
+    *,
+    checked_at: str | None = None,
+) -> dict[str, Any]:
+    labels: list[str] = []
+    if "access_key_id" in missing_fields:
+        labels.append("AccessKey ID")
+    if "access_key_secret" in missing_fields:
+        labels.append("AccessKey Secret")
+    missing_label = " 和 ".join(labels) if labels else "阿里云 AccessKey"
+    return _provider_test_payload(
+        "aidge_bidirectional",
+        ok=False,
+        error_code="missing_api_key",
+        message=f"还缺少 {missing_label}",
+        hint="请填写并保存缺失项，然后重新点击“测试连接”。",
+        checked_at=checked_at or _provider_test_checked_at(),
+        handshake_stage="not_started",
+        missing_fields=missing_fields,
+        elapsed_ms=0.0,
+    )
+
+
+def probe_aidge_bidirectional_connection(
+    *,
+    access_key_id: str,
+    access_key_secret: str,
+    timeout: float = 18.0,
+) -> dict[str, Any]:
+    """Perform a bounded real Aidge session handshake without sending audio."""
+
+    started = time.perf_counter()
+    checked_at = _provider_test_checked_at()
+    missing_fields: list[str] = []
+    if not (access_key_id or "").strip():
+        missing_fields.append("access_key_id")
+    if not (access_key_secret or "").strip():
+        missing_fields.append("access_key_secret")
+    if missing_fields:
+        return _aidge_missing_credentials_result(
+            missing_fields,
+            checked_at=checked_at,
+        )
+
+    engine: AidgeBidirectionalAdapter | None = None
+    last_state = "idle"
+    try:
+        engine = AidgeBidirectionalAdapter(
+            access_key_id=access_key_id.strip(),
+            access_key_secret=access_key_secret.strip(),
+            event_callback=lambda _event: None,
+        )
+        if not engine.connect():
+            return _aidge_missing_credentials_result(
+                ["access_key_id", "access_key_secret"],
+                checked_at=checked_at,
+            )
+
+        deadline = time.monotonic() + max(0.1, float(timeout))
+        while time.monotonic() < deadline:
+            raw_state = getattr(engine, "current_state", "idle")
+            last_state = str(getattr(raw_state, "value", raw_state) or "idle")
+            if last_state == "ready":
+                latency_ms = round((time.perf_counter() - started) * 1_000, 2)
+                return _provider_test_payload(
+                    "aidge_bidirectional",
+                    ok=True,
+                    routed_endpoint="Aidge 实时语音同传（会话握手成功）",
+                    latency_ms=latency_ms,
+                    message="连接成功，鉴权与实时会话握手已通过",
+                    hint="测试未发送音频；开始实时翻译时会沿用这组已保存的凭据。",
+                    checked_at=checked_at,
+                    handshake_stage="ready",
+                    elapsed_ms=latency_ms,
+                )
+            if last_state in {
+                "auth_error",
+                "quota_error",
+                "reconnecting",
+                "closed",
+                "error",
+            }:
+                break
+            time.sleep(0.05)
+
+        diagnostics: dict[str, Any] = {}
+        snapshot = getattr(engine, "diagnostics_snapshot", None)
+        if callable(snapshot):
+            try:
+                candidate = snapshot()
+                if isinstance(candidate, dict):
+                    diagnostics = candidate
+            except Exception:
+                diagnostics = {}
+        handshake_stage = _safe_probe_token(diagnostics.get("handshake_state"))
+        if not handshake_stage:
+            handshake_stage = _safe_probe_token(last_state)
+        errors = diagnostics.get("errors")
+        upstream_error_code = ""
+        if isinstance(errors, dict):
+            upstream_error_code = _safe_probe_token(errors.get("last_code"))
+        elapsed_ms = round((time.perf_counter() - started) * 1_000, 2)
+
+        if last_state == "auth_error" or handshake_stage == "auth_error":
+            return _provider_test_payload(
+                "aidge_bidirectional",
+                ok=False,
+                error_code="aidge_auth_failed",
+                message="AccessKey 鉴权未通过",
+                hint="请确认 AccessKey ID 与 Secret 相互匹配、未使用占位符，且账号已开通语音同传权限。",
+                checked_at=checked_at,
+                handshake_stage=handshake_stage or "auth_error",
+                upstream_error_code=upstream_error_code,
+                elapsed_ms=elapsed_ms,
+            )
+        if last_state == "quota_error" or handshake_stage == "quota_error":
+            return _provider_test_payload(
+                "aidge_bidirectional",
+                ok=False,
+                error_code="aidge_quota_exceeded",
+                message="服务已限流或额度不足",
+                hint="请检查阿里云账号余额、服务额度或稍后重试。",
+                checked_at=checked_at,
+                handshake_stage=handshake_stage or "quota_error",
+                upstream_error_code=upstream_error_code,
+                elapsed_ms=elapsed_ms,
+            )
+        if last_state in {"reconnecting", "error"}:
+            return _provider_test_payload(
+                "aidge_bidirectional",
+                ok=False,
+                error_code="aidge_connection_failed",
+                message="无法连接阿里云实时同传服务",
+                hint="请检查本机网络、代理/防火墙、DNS 与系统时间后重试。",
+                checked_at=checked_at,
+                handshake_stage=handshake_stage or last_state,
+                upstream_error_code=upstream_error_code,
+                elapsed_ms=elapsed_ms,
+            )
+        if last_state == "closed":
+            return _provider_test_payload(
+                "aidge_bidirectional",
+                ok=False,
+                error_code="aidge_connection_closed",
+                message="连接在握手完成前被关闭",
+                hint="请稍后重试；若持续出现，请检查账号权限与阿里云服务状态。",
+                checked_at=checked_at,
+                handshake_stage=handshake_stage or "closed",
+                upstream_error_code=upstream_error_code,
+                elapsed_ms=elapsed_ms,
+            )
+        return _provider_test_payload(
+            "aidge_bidirectional",
+            ok=False,
+            error_code="aidge_handshake_timeout",
+            message="连接握手超时",
+            hint="请检查网络是否可达阿里云，或关闭代理后重试。",
+            checked_at=checked_at,
+            handshake_stage=handshake_stage or last_state or "connecting",
+            upstream_error_code=upstream_error_code,
+            elapsed_ms=elapsed_ms,
+        )
+    except Exception:
+        elapsed_ms = round((time.perf_counter() - started) * 1_000, 2)
+        return _provider_test_payload(
+            "aidge_bidirectional",
+            ok=False,
+            error_code="aidge_probe_failed",
+            message="本地连接测试未能完成",
+            hint="请确认阿里云 SDK 依赖完整且版本正确，然后重试。",
+            checked_at=checked_at,
+            handshake_stage="probe_failed",
+            elapsed_ms=elapsed_ms,
+        )
+    finally:
+        if engine is not None:
+            try:
+                engine.close()
+            except Exception:
+                pass
+
+
 def probe_provider_endpoint(
     *,
     provider: str,
@@ -574,13 +1426,14 @@ def probe_provider_endpoint(
     """Perform a bounded TLS reachability check without starting a translation."""
 
     if provider != "qwen":
-        return {
-            "ok": False,
-            "provider": provider,
-            "routed_endpoint": "",
-            "latency_ms": None,
-            "error_code": "provider_probe_not_implemented",
-        }
+        return _provider_test_payload(
+            provider,
+            ok=False,
+            error_code="provider_probe_not_implemented",
+            message="该服务暂不支持连接测试",
+            hint="请切换到 Qwen 或双向实验服务后再试。",
+            checked_at=_provider_test_checked_at(),
+        )
     try:
         url = resolve_ws_url(
             configured_url,
@@ -597,23 +1450,28 @@ def probe_provider_endpoint(
             with context.wrap_socket(raw, server_hostname=host) as tls:
                 tls.getpeercert()
         latency_ms = round((time.perf_counter() - started) * 1_000, 2)
-        return {
-            "ok": True,
-            "provider": provider,
-            "routed_endpoint": _safe_endpoint_label(url),
-            "latency_ms": latency_ms,
-            "error_code": None,
-            "source_lang": source_lang,
-            "target_lang": target_lang,
-        }
+        result = _provider_test_payload(
+            provider,
+            ok=True,
+            routed_endpoint=_safe_endpoint_label(url),
+            latency_ms=latency_ms,
+            message="TLS 路由可用",
+            hint="仅验证 DNS 与 TLS 可达性，不发送音频或翻译内容。",
+            checked_at=_provider_test_checked_at(),
+            elapsed_ms=latency_ms,
+        )
+        result["source_lang"] = source_lang
+        result["target_lang"] = target_lang
+        return result
     except Exception as error:
-        return {
-            "ok": False,
-            "provider": provider,
-            "routed_endpoint": "",
-            "latency_ms": None,
-            "error_code": getattr(error, "code", None) or "tls_probe_failed",
-        }
+        return _provider_test_payload(
+            provider,
+            ok=False,
+            error_code=_safe_probe_token(getattr(error, "code", None)) or "tls_probe_failed",
+            message="TLS 路由不可用",
+            hint="请检查网络、代理、系统时间或自定义服务地址后重试。",
+            checked_at=_provider_test_checked_at(),
+        )
 
 
 def _health_audio() -> tuple[str, list[dict[str, Any]], dict[str, str] | None]:
@@ -684,6 +1542,26 @@ def create_app(
             application.state.config_store = ConfigStore(root)
         return application.state.config_store
 
+    def runtime_needs_setup() -> bool:
+        """Read the audio-thread setup gate without lazy init, disk I/O, or locks."""
+
+        current_store = application.state.config_store
+        return True if current_store is None else current_store.runtime_needs_setup
+
+    async def _refresh_runtime_readiness_loop() -> None:
+        """Refresh externally edited config off the audio and event-loop threads."""
+
+        while True:
+            await asyncio.sleep(RUNTIME_READINESS_REFRESH_SECONDS)
+            try:
+                current_store = application.state.config_store
+                if current_store is not None:
+                    await asyncio.to_thread(current_store.refresh_runtime_readiness)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                continue
+
     config_bootstrap = ConfigStore(root)
     initial_settings = config_bootstrap.load_settings(create_if_missing=True)
     glossary_store = GlossaryStore(
@@ -707,7 +1585,7 @@ def create_app(
         api_key_provider=lambda: store().get_api_key(),
     )
     manager = SessionManager(
-        needs_setup=lambda: store().needs_setup,
+        needs_setup=runtime_needs_setup,
         glossary_engine=glossary_store.engine,
         patch_worker=patch_worker,
         summary_worker=summary_worker,
@@ -715,6 +1593,10 @@ def create_app(
     )
     session_persistence = SessionPersistenceManager(root)
     runtime = AudioRuntime(manager) if enable_audio_capture else None
+    if runtime is not None:
+        configure_settings_provider = getattr(runtime, "set_settings_provider", None)
+        if callable(configure_settings_provider):
+            configure_settings_provider(lambda: store().load_settings())
     catalog_path = root / "config" / "provider_catalog.json"
     if not catalog_path.is_file():
         catalog_path = BUNDLE_ROOT / "config" / "provider_catalog.json"
@@ -755,14 +1637,22 @@ def create_app(
             summary_worker,
             store().load_settings(),
         )
+        readiness_refresh_task = asyncio.create_task(
+            _refresh_runtime_readiness_loop()
+        )
         try:
             yield
         finally:
+            readiness_refresh_task.cancel()
+            await asyncio.gather(
+                readiness_refresh_task,
+                return_exceptions=True,
+            )
             await shutdown_active_sockets()
             await summary_worker.stop()
             await patch_worker.stop()
             if runtime is not None:
-                await asyncio.to_thread(runtime.stop)
+                application.state.audio_stop_error = await _stop_audio_runtime(runtime)
             await asyncio.to_thread(_stop_overlay_process, application)
             glossary().stop_background_load()
             await manager.stop_all()
@@ -801,9 +1691,12 @@ def create_app(
     application.state.overlay_gate_active = False
     application.state.realtime_enabled = False
     application.state.overlay_stop_error = None
+    application.state.audio_stop_error = None
     application.state.overlay_process = None
     application.state.overlay_process_lock = threading.RLock()
     application.state.overlay_launch_lock = asyncio.Lock()
+    application.state.provider_test_lock = asyncio.Lock()
+    application.state.last_connection_test = None
     application.state.runtime_state_path = None
     application.state.runtime_state_lock = threading.RLock()
     application.state.instance_token = None
@@ -813,6 +1706,137 @@ def create_app(
     lifecycle_lock = asyncio.Lock()
     patch_worker.bind_publisher(manager.publish_patch_event)
     summary_worker.bind_publisher(manager.publish_summary_event)
+    last_config_engine_states: dict[str, str] = {}
+
+    async def _broadcast_passive_config_event(event: dict[str, Any]) -> None:
+        async with config_socket_lock:
+            for config_socket in tuple(passive_config_sockets):
+                try:
+                    await asyncio.wait_for(
+                        config_socket.send_json(event),
+                        timeout=0.25,
+                    )
+                except Exception:
+                    passive_config_sockets.discard(config_socket)
+                    try:
+                        await asyncio.wait_for(config_socket.close(), timeout=0.1)
+                    except Exception:
+                        pass
+
+    def _engine_generation(channel: str) -> int:
+        controller = manager.controller(channel)
+        generation = getattr(controller, "generation", None)
+        if isinstance(generation, int) and not isinstance(generation, bool):
+            return max(0, generation)
+        return manager.channel_generation(channel)
+
+    def _safe_engine_states_snapshot() -> dict[str, dict[str, Any]]:
+        states: dict[str, dict[str, Any]] = {}
+        for channel in SUPPORTED_CHANNELS:
+            raw = dict(manager.current_state_event(channel))
+            if "session_generation" not in raw:
+                raw["session_generation"] = _engine_generation(channel)
+            states[channel] = _safe_engine_state_payload(channel, raw)
+        return states
+
+    async def _broadcast_config_engine_state(
+        channel: str,
+        event: dict[str, Any],
+    ) -> None:
+        if event.get("type") != "engine_state":
+            return
+        snapshot = dict(event)
+        if "session_generation" not in snapshot:
+            snapshot["session_generation"] = _engine_generation(channel)
+        safe_event = _safe_engine_state_payload(channel, snapshot)
+        signature = json.dumps(
+            safe_event,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        if last_config_engine_states.get(channel) == signature:
+            return
+        last_config_engine_states[channel] = signature
+        await _broadcast_passive_config_event(safe_event)
+
+    async def _emit_main_engine_state(
+        state: str,
+        reason: str,
+        *,
+        close_pending: bool = False,
+    ) -> None:
+        event: dict[str, Any] = {
+            "type": "engine_state",
+            "state": state,
+            "health_status": state,
+            "reason": reason,
+            "channel": "main",
+            "session_generation": _engine_generation("main"),
+            "phase": state,
+        }
+        if close_pending:
+            event["close_pending"] = True
+        try:
+            await manager.publish_event("main", event)
+        except Exception:
+            return
+
+    manager.add_event_listener(_broadcast_config_engine_state)
+
+    async def _restart_audio_capture_for_active_session() -> dict[str, Any]:
+        if (
+            runtime is None
+            or manager.total_active_clients() == 0
+        ):
+            return {"ok": True, "status": "unchanged"}
+
+        try:
+            if runtime.is_running:
+                stop_error = await _stop_audio_runtime(runtime)
+                application.state.audio_stop_error = stop_error
+                if stop_error is not None:
+                    return {
+                        "ok": False,
+                        "status": "audio_restart_failed",
+                        "error": stop_error,
+                        "hint": "检查音频设备和权限后重试。",
+                    }
+            await asyncio.to_thread(runtime.start)
+            application.state.audio_stop_error = None
+            snapshot = runtime.diagnostics_snapshot()
+            details = snapshot.get("backend_details")
+            if isinstance(details, dict) and details.get("state") == "degraded":
+                failed_sources = details.get("failed_sources")
+                sources = details.get("sources")
+                status = "audio_source_degraded"
+                if isinstance(failed_sources, list) and isinstance(sources, dict):
+                    for source in failed_sources:
+                        source_details = sources.get(source)
+                        if not isinstance(source_details, dict):
+                            continue
+                        candidate = source_details.get("error_code")
+                        if isinstance(candidate, str) and candidate:
+                            status = candidate
+                            break
+                return {
+                    "ok": False,
+                    "status": status,
+                    "hint": "部分音频源未启动；请检查对应设备后重试。",
+                }
+        except AudioDeviceError as error:
+            return {
+                "ok": False,
+                "status": error.code,
+                "hint": error.hint,
+            }
+        except Exception:
+            return {
+                "ok": False,
+                "status": "audio_restart_failed",
+                "hint": "检查音频设备和权限后重试。",
+            }
+        return {"ok": True, "status": "restarted"}
 
     def _overlay_status_snapshot() -> dict[str, Any]:
         control_url = application.state.overlay_control_url
@@ -839,37 +1863,17 @@ def create_app(
 
     async def _broadcast_overlay_status() -> None:
         event = _overlay_status_event()
-        async with config_socket_lock:
-            for config_socket in tuple(passive_config_sockets):
-                try:
-                    await asyncio.wait_for(
-                        config_socket.send_json(event),
-                        timeout=0.25,
-                    )
-                except Exception:
-                    passive_config_sockets.discard(config_socket)
-                    try:
-                        await asyncio.wait_for(config_socket.close(), timeout=0.1)
-                    except Exception:
-                        pass
+        await _broadcast_passive_config_event(event)
 
     async def _close_main_clients(reason: str) -> None:
         clients = tuple(manager.connected_clients.get("main", ()))
         if not clients:
             return
-        idle_event = {
-            "type": "engine_state",
-            "state": "idle",
-            "reason": reason,
-        }
+        del reason
 
         async def close_client(client: Any) -> None:
             manager.disconnect_client("main", client)
             active_sockets.discard(client)
-            try:
-                await asyncio.wait_for(client.send_json(idle_event), timeout=0.25)
-            except Exception:
-                pass
             try:
                 await asyncio.wait_for(client.close(code=1000), timeout=0.25)
             except Exception:
@@ -881,30 +1885,50 @@ def create_app(
         )
 
     async def _stop_main_realtime(reason: str) -> bool:
-        application.state.realtime_enabled = False
-        application.state.overlay_stop_error = None
-        manager.paused = True
-        await _close_main_clients(reason)
         errors: list[str] = []
         async with lifecycle_lock:
+            application.state.realtime_enabled = False
+            application.state.overlay_stop_error = None
+            manager.paused = True
             controller = manager.controller("main")
+            prepare_stop = getattr(controller, "prepare_stop", None)
+            if callable(prepare_stop):
+                prepare_stop(reason)
+            await _emit_main_engine_state("stopping", reason)
+            await _close_main_clients(reason)
             if controller is not None:
                 try:
-                    await asyncio.wait_for(controller.stop(), timeout=1.0)
-                except Exception as error:
-                    errors.append(f"controller:{type(error).__name__}")
-            if runtime is not None:
-                try:
                     await asyncio.wait_for(
-                        asyncio.to_thread(runtime.stop),
-                        timeout=1.0,
+                        controller.stop(),
+                        timeout=ENGINE_CLOSE_TIMEOUT_SECONDS + 0.25,
+                    )
+                except asyncio.TimeoutError:
+                    errors.append("controller:TimeoutError")
+                    mark_timeout = getattr(controller, "mark_close_timeout", None)
+                    if callable(mark_timeout):
+                        mark_timeout()
+                    await _emit_main_engine_state(
+                        "error",
+                        "engine_close_timeout",
+                        close_pending=True,
                     )
                 except Exception as error:
-                    errors.append(f"audio:{type(error).__name__}")
+                    errors.append(f"controller:{type(error).__name__}")
+                    await _emit_main_engine_state(
+                        "error",
+                        "engine_close_failed",
+                    )
+            if runtime is not None:
+                stop_error = await _stop_audio_runtime(runtime)
+                application.state.audio_stop_error = stop_error
+                if stop_error is not None:
+                    errors.append(stop_error)
             try:
                 await manager.deactivate_channel_if_idle("main")
             except Exception as error:
                 errors.append(f"manager:{type(error).__name__}")
+            if not errors:
+                await _emit_main_engine_state("idle", "session_stopped")
         if errors:
             application.state.overlay_stop_error = ",".join(errors)
         return not errors
@@ -1013,6 +2037,7 @@ def create_app(
             channel=channel,
             manager=manager,
             engine_factory=lambda channel_name=channel: engine_factory(channel_name),
+            close_timeout_seconds=ENGINE_CLOSE_TIMEOUT_SECONDS,
         )
         manager.register_controller(channel, controller)
     manager.set_channel_languages(
@@ -1046,8 +2071,14 @@ def create_app(
             audio_backend, devices, audio_error = "skipped", [], None
         else:
             audio_backend, devices, audio_error = _health_audio()
+        audio_diagnostics = _audio_diagnostics_snapshot(runtime)
+        correction_diagnostics = _correction_diagnostics_snapshot(patch_worker)
         engine_states = {
             channel: manager.current_state_event(channel) for channel in SUPPORTED_CHANNELS
+        }
+        engine_diagnostics = {
+            channel: manager.engine_diagnostics_snapshot(channel)
+            for channel in SUPPORTED_CHANNELS
         }
         return {
             "status": "ok",
@@ -1062,6 +2093,10 @@ def create_app(
             "audio_backend": audio_backend,
             "audio_devices": devices,
             "audio_error": audio_error,
+            "audio_diagnostics": audio_diagnostics,
+            "correction_diagnostics": correction_diagnostics,
+            "engine_diagnostics": engine_diagnostics,
+            "audio_stop_error": application.state.audio_stop_error,
             "env_exists": config.env_path.is_file(),
             "needs_setup": config.needs_setup,
             "key_mask": config.key_mask,
@@ -1389,8 +2424,26 @@ def create_app(
             )
 
     @application.get("/api/audio/devices")
-    def audio_devices() -> dict[str, Any]:
-        probe = probe_system_audio()
+    async def audio_devices() -> dict[str, Any]:
+        probe, probe_error = await _probe_system_audio_bounded()
+        if probe is None:
+            timed_out = probe_error is None
+            return {
+                "backend": (
+                    "soundcard+sounddevice"
+                    if sys.platform == "win32"
+                    else "sounddevice"
+                ),
+                "status": "probe_timeout" if timed_out else "unavailable",
+                "loopback_available": False,
+                "loopback_devices": [],
+                "input_devices": [],
+                "hint": (
+                    "音频设备探测超时，请检查音频驱动后重试。"
+                    if timed_out
+                    else "音频设备探测失败，请检查设备与权限后重试。"
+                ),
+            }
         return {
             "backend": probe.backend,
             "status": probe.status,
@@ -1407,31 +2460,58 @@ def create_app(
         except Exception:
             return {"ok": False, "status": "invalid_json"}
         mode = payload.get("mode") if isinstance(payload, dict) else None
-        if mode not in {"microphone", "system", "both"}:
+        if not isinstance(mode, str) or mode not in AUDIO_INPUT_MODES:
             return {"ok": False, "status": "invalid_mode"}
-        probe = await asyncio.to_thread(probe_system_audio)
-        if mode in {"system", "both"} and probe.status != "available":
-            settings = store().update_settings({"audio_input": "microphone"})
-            manager.set_audio_source("microphone")
+        probe, probe_error = await _probe_system_audio_bounded()
+        async with lifecycle_lock:
+            settings = store().update_settings({"audio_input": mode})
+            manager.set_audio_source(mode)
+            capture_restart = await _restart_audio_capture_for_active_session()
             await _broadcast_config_update(settings)
-            return {
-                "ok": False,
-                "status": "loopback_missing",
-                "channel_b_status": "loopback_missing",
-                "system_audio_idle": True,
-                "hint": probe.hint,
-                "settings": settings,
-            }
-        settings = store().update_settings({"audio_input": mode})
-        manager.set_audio_source(mode)
-        await _broadcast_config_update(settings)
+
+        capture_ok = isinstance(capture_restart, dict) and capture_restart.get("ok") is True
+        capture_status = (
+            str(capture_restart.get("status") or "")
+            if isinstance(capture_restart, dict)
+            else ""
+        )
+        capture_hint = (
+            str(capture_restart.get("hint") or "")
+            if isinstance(capture_restart, dict)
+            else ""
+        )
+        capture_started = capture_ok and capture_status == "restarted"
+
+        if not capture_ok:
+            status = capture_status or "audio_restart_failed"
+            hint = capture_hint or "音频采集启动失败，请检查设备后重试。"
+            ok = False
+        elif mode != "microphone" and capture_started:
+            status = "available"
+            hint = ""
+            ok = True
+        elif probe is None:
+            timed_out = probe_error is None
+            status = "probe_timeout" if timed_out else "unavailable"
+            hint = (
+                "音频设备探测超时，模式已保存；请检查音频驱动后重试。"
+                if timed_out
+                else "音频设备探测失败，模式已保存；请检查设备与权限后重试。"
+            )
+            ok = mode == "microphone"
+        else:
+            status = probe.status
+            hint = probe.hint
+            ok = mode == "microphone" or probe.status == "available"
+
         return {
-            "ok": True,
-            "status": probe.status,
-            "channel_b_status": "available",
-            "system_audio_idle": False,
-            "hint": probe.hint,
+            "ok": ok,
+            "status": status,
+            "channel_b_status": "available" if status == "available" else status,
+            "system_audio_idle": mode != "microphone" and not capture_started,
+            "hint": hint,
             "settings": settings,
+            "capture_restart": capture_restart,
         }
 
     @application.get("/api/config")
@@ -1533,23 +2613,13 @@ def create_app(
             "settings": settings,
             "needs_setup": store().needs_setup,
             "key_mask": store().key_mask,
+            "aidge_credentials": store().alibaba_credentials_status(),
+            "engine_states": _safe_engine_states_snapshot(),
         }
 
     async def _broadcast_config_update(settings: dict[str, Any]) -> None:
         event = _config_event(settings)
-        async with config_socket_lock:
-            for config_socket in tuple(passive_config_sockets):
-                try:
-                    await asyncio.wait_for(
-                        config_socket.send_json(event),
-                        timeout=0.25,
-                    )
-                except Exception:
-                    passive_config_sockets.discard(config_socket)
-                    try:
-                        await asyncio.wait_for(config_socket.close(), timeout=0.1)
-                    except Exception:
-                        pass
+        await _broadcast_passive_config_event(event)
         for channel in SUPPORTED_CHANNELS:
             await manager.broadcast_to_channel(channel, event)
 
@@ -1746,66 +2816,100 @@ def create_app(
         patch = payload.get("settings", payload) if isinstance(payload, dict) else None
         if not isinstance(patch, dict):
             return JSONResponse(status_code=400, content={"error": "settings_required"})
-        before = store().load_settings()
-        provider = str(
-            patch.get("active_provider")
-            or patch.get("provider")
-            or before.get("active_provider")
-            or "qwen"
-        )
-        source_lang = str(patch.get("source_lang") or before.get("source_lang") or "auto")
-        target_lang = str(patch.get("target_lang") or before.get("target_lang") or "zh")
-        try:
-            engine_registry.validate_language_pair(provider, source_lang, target_lang)
-        except UnsupportedLanguagePairError as error:
-            return JSONResponse(status_code=400, content=error.as_dict())
-        try:
-            settings = store().update_settings(patch)
-        except ValueError as error:
-            return JSONResponse(status_code=400, content={"error": str(error)})
-        glossary_store.set_corpus_policy(
-            enabled=bool(settings.get("glossary_enabled", True)),
-            wire_budget_bytes=int(settings.get("glossary_wire_budget_bytes", 4096)),
-        )
-        manager.set_audio_source(str(settings.get("audio_input") or "microphone"))
-        manager.set_channel_languages(
-            "main",
-            str(settings.get("source_lang") or "auto"),
-            str(settings.get("target_lang") or "zh"),
-        )
-        await patch_worker.apply_settings(settings)
-        await manager.apply_summary_settings(summary_worker, settings)
-        runtime_keys = {
-            "active_provider",
-            "active_model",
-            "provider",
-            "model",
-            "source_lang",
-            "target_lang",
-            "workspace_id",
-        }
-        runtime_changed = any(
-            before.get(key) != settings.get(key) for key in runtime_keys
-        ) or before.get("translation_mode") != settings.get("translation_mode")
-        glossary_policy_changed = (
-            before.get("glossary_enabled") != settings.get("glossary_enabled")
-            or before.get("glossary_wire_budget_bytes")
-            != settings.get("glossary_wire_budget_bytes")
-        )
-        await _broadcast_config_update(settings)
-        if runtime_changed and manager.total_active_clients() > 0:
-            async with lifecycle_lock:
+        if "audio_input" in patch:
+            audio_input = patch["audio_input"]
+            if not isinstance(audio_input, str) or audio_input not in AUDIO_INPUT_MODES:
+                return JSONResponse(
+                    status_code=400,
+                    content={"error": "invalid_audio_input"},
+                )
+        async with lifecycle_lock:
+            before = store().load_settings()
+            provider = str(
+                patch.get("active_provider")
+                or patch.get("provider")
+                or before.get("active_provider")
+                or "qwen"
+            )
+            source_lang = str(
+                patch.get("source_lang") or before.get("source_lang") or "auto"
+            )
+            target_lang = str(
+                patch.get("target_lang") or before.get("target_lang") or "zh"
+            )
+            try:
+                engine_registry.validate_language_pair(
+                    provider,
+                    source_lang,
+                    target_lang,
+                )
+            except UnsupportedLanguagePairError as error:
+                return JSONResponse(status_code=400, content=error.as_dict())
+            try:
+                settings = store().update_settings(patch)
+            except ValueError as error:
+                return JSONResponse(status_code=400, content={"error": str(error)})
+            glossary_store.set_corpus_policy(
+                enabled=bool(settings.get("glossary_enabled", True)),
+                wire_budget_bytes=int(
+                    settings.get("glossary_wire_budget_bytes", 4096)
+                ),
+            )
+            manager.set_audio_source(
+                str(settings.get("audio_input") or "microphone")
+            )
+            manager.set_channel_languages(
+                "main",
+                str(settings.get("source_lang") or "auto"),
+                str(settings.get("target_lang") or "zh"),
+            )
+            await patch_worker.apply_settings(settings)
+            await manager.apply_summary_settings(summary_worker, settings)
+            runtime_keys = {
+                "active_provider",
+                "active_model",
+                "provider",
+                "model",
+                "source_lang",
+                "target_lang",
+                "workspace_id",
+            }
+            runtime_changed = any(
+                before.get(key) != settings.get(key) for key in runtime_keys
+            ) or before.get("translation_mode") != settings.get("translation_mode")
+            audio_capture_changed = any(
+                before.get(key) != settings.get(key)
+                for key in ("audio_input", "input_device", "audio_device")
+            )
+            glossary_policy_changed = (
+                before.get("glossary_enabled") != settings.get("glossary_enabled")
+                or before.get("glossary_wire_budget_bytes")
+                != settings.get("glossary_wire_budget_bytes")
+            )
+            capture_restart = {"ok": True, "status": "unchanged"}
+            if (
+                (runtime_changed or audio_capture_changed)
+                and manager.total_active_clients() > 0
+            ):
+                if audio_capture_changed:
+                    capture_restart = await _restart_audio_capture_for_active_session()
                 channel = manager.active_channel
                 controller = manager.controller(channel) if channel else None
-                if controller is not None and manager.active_client_count(channel) > 0:
+                if (
+                    runtime_changed
+                    and controller is not None
+                    and manager.active_client_count(channel) > 0
+                ):
                     await controller.reload_session()
-        elif glossary_policy_changed and manager.total_active_clients() > 0:
-            await asyncio.to_thread(manager.push_glossary_update, glossary_store)
-        public = store().public_config()
+            elif glossary_policy_changed and manager.total_active_clients() > 0:
+                await asyncio.to_thread(manager.push_glossary_update, glossary_store)
+            await _broadcast_config_update(settings)
+            public = store().public_config()
         return JSONResponse(
             content={
                 **public,
                 "provider_catalog": engine_registry.get_catalog(),
+                "audio_capture_restart": capture_restart,
             }
         )
 
@@ -1817,65 +2921,80 @@ def create_app(
             return JSONResponse(status_code=400, content={"error": "invalid_json"})
         if not isinstance(payload, dict):
             return JSONResponse(status_code=400, content={"error": "invalid_json"})
-        before = store().load_settings()
-        provider = str(
-            before.get("active_provider") or before.get("provider") or "qwen"
-        )
-        source_lang = str(payload.get("source_lang") or before.get("source_lang") or "auto")
-        target_lang = str(payload.get("target_lang") or before.get("target_lang") or "zh")
-        try:
-            engine_registry.validate_language_pair(provider, source_lang, target_lang)
-        except UnsupportedLanguagePairError as error:
-            return JSONResponse(status_code=400, content=error.as_dict())
-
         requested_audio = payload.get("audio_input", payload.get("audio_source"))
-        settings_patch: dict[str, Any] = {
-            "source_lang": source_lang,
-            "target_lang": target_lang,
-        }
-        channel_b_status = "idle"
-        system_audio_idle = True
-        audio_hint = ""
+        audio_mode: str | None = None
         if requested_audio is not None:
             audio_mode = str(requested_audio).strip()
-            if audio_mode not in {"microphone", "system", "both"}:
+            if audio_mode not in AUDIO_INPUT_MODES:
                 return JSONResponse(
                     status_code=400,
                     content={"error": "invalid_audio_input"},
                 )
+        async with lifecycle_lock:
+            before = store().load_settings()
+            provider = str(
+                before.get("active_provider") or before.get("provider") or "qwen"
+            )
+            source_lang = str(
+                payload.get("source_lang") or before.get("source_lang") or "auto"
+            )
+            target_lang = str(
+                payload.get("target_lang") or before.get("target_lang") or "zh"
+            )
+            try:
+                engine_registry.validate_language_pair(
+                    provider,
+                    source_lang,
+                    target_lang,
+                )
+            except UnsupportedLanguagePairError as error:
+                return JSONResponse(status_code=400, content=error.as_dict())
+
+            settings_patch: dict[str, Any] = {
+                "source_lang": source_lang,
+                "target_lang": target_lang,
+            }
+            if audio_mode is not None:
+                settings_patch["audio_input"] = audio_mode
+
+            settings = store().update_settings(settings_patch)
+            manager.set_audio_source(
+                str(settings.get("audio_input") or "microphone")
+            )
+            manager.set_channel_languages("main", source_lang, target_lang)
+            capture_restart = {"ok": True, "status": "unchanged"}
+            if before.get("audio_input") != settings.get("audio_input"):
+                capture_restart = await _restart_audio_capture_for_active_session()
+            channel_b_status = "idle"
+            system_audio_idle = True
+            audio_hint = ""
             if audio_mode in {"system", "both"}:
-                probe = probe_system_audio()
-                audio_hint = probe.hint
-                if probe.status != "available":
-                    settings_patch["audio_input"] = "microphone"
-                    channel_b_status = "loopback_missing"
+                if capture_restart.get("ok") is not True:
+                    channel_b_status = str(
+                        capture_restart.get("status") or "audio_restart_failed"
+                    )
                     system_audio_idle = True
-                else:
-                    settings_patch["audio_input"] = audio_mode
+                    audio_hint = str(capture_restart.get("hint") or "")
+                elif capture_restart.get("status") == "restarted" or (
+                    runtime is not None and runtime.is_running
+                ):
                     channel_b_status = "available"
                     system_audio_idle = False
-            else:
-                settings_patch["audio_input"] = "microphone"
-                channel_b_status = "idle"
-                system_audio_idle = True
-
-        settings = store().update_settings(settings_patch)
-        manager.set_audio_source(
-            str(settings.get("audio_input") or "microphone")
-        )
-        manager.set_channel_languages("main", source_lang, target_lang)
-        controller = manager.controller("main")
-        if controller is not None and manager.active_client_count("main") > 0:
-            async with lifecycle_lock:
+                else:
+                    channel_b_status = "configured"
+                    system_audio_idle = True
+            controller = manager.controller("main")
+            if controller is not None and manager.active_client_count("main") > 0:
                 await manager.activate_channel("main")
                 await controller.reload_session()
-        else:
-            await manager.reset_channel_session_async("main")
-            await manager.broadcast_to_channel(
-                "main",
-                {"type": "session_reset", "channel": "main"},
-            )
-        await _broadcast_config_update(settings)
+            else:
+                await manager.reset_channel_session_async("main")
+                await manager.broadcast_to_channel(
+                    "main",
+                    {"type": "session_reset", "channel": "main"},
+                )
+            await _broadcast_config_update(settings)
+            engine_state = manager.current_state_event("main")
         return JSONResponse(
             content={
                 "ok": True,
@@ -1884,7 +3003,8 @@ def create_app(
                 "channel_b_status": channel_b_status,
                 "system_audio_idle": system_audio_idle,
                 "hint": audio_hint,
-                "engine_state": manager.current_state_event("main"),
+                "engine_state": engine_state,
+                "capture_restart": capture_restart,
             }
         )
 
@@ -1904,7 +3024,7 @@ def create_app(
                 )
             except ValueError as error:
                 return JSONResponse(status_code=400, content={"error": str(error)})
-            key_mask = "已配置（不回传）"
+            key_mask = "已配置（不回传）" if store().alibaba_credentials_status()["ready"] else ""
         else:
             api_key = payload.get("api_key", "")
             try:
@@ -1931,6 +3051,7 @@ def create_app(
                 "key_mask": key_mask,
                 "api_key_masked": key_mask,
                 "needs_setup": store().needs_setup,
+                "aidge_credentials": store().alibaba_credentials_status(),
             }
         )
 
@@ -1965,56 +3086,152 @@ def create_app(
             engine_registry.validate_language_pair(provider, source_lang, target_lang)
         except UnsupportedLanguagePairError as error:
             return JSONResponse(status_code=400, content=error.as_dict())
-        credentials_ready = (
-            bool(store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID").strip())
-            and bool(store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET").strip())
-            if provider == "aidge_bidirectional" else not store().needs_setup
-        )
-        if not credentials_ready:
-            return JSONResponse(status_code=400, content={"ok": False, "provider": provider,
-                "routed_endpoint": "", "latency_ms": None, "error_code": "missing_api_key"})
-        if provider == "aidge_bidirectional":
-            started = time.monotonic()
-            engine = AidgeBidirectionalAdapter(
-                access_key_id=store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID"),
-                access_key_secret=store().get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET"),
-                event_callback=lambda _event: None,
+        async with application.state.provider_test_lock:
+            if provider == "aidge_bidirectional":
+                credentials = store().alibaba_credentials_status()
+                if not credentials["ready"]:
+                    result = _aidge_missing_credentials_result(
+                        list(credentials["missing_fields"])
+                    )
+                    status_code = 400
+                else:
+                    result = await asyncio.to_thread(
+                        probe_aidge_bidirectional_connection,
+                        access_key_id=store().get_env_value(
+                            "ALIBABA_CLOUD_ACCESS_KEY_ID"
+                        ),
+                        access_key_secret=store().get_env_value(
+                            "ALIBABA_CLOUD_ACCESS_KEY_SECRET"
+                        ),
+                    )
+                    status_code = 200
+            elif not store().key_mask:
+                result = _provider_test_payload(
+                    provider,
+                    ok=False,
+                    error_code="missing_api_key",
+                    message="尚未填写有效的 API Key",
+                    hint="请先保存有效的 API Key，再点击连接测试。",
+                    checked_at=_provider_test_checked_at(),
+                    handshake_stage="not_started",
+                    missing_fields=["api_key"],
+                    elapsed_ms=0.0,
+                )
+                status_code = 400
+            else:
+                result = await asyncio.to_thread(
+                    probe_provider_endpoint,
+                    provider=provider,
+                    source_lang=source_lang,
+                    target_lang=target_lang,
+                    api_key=store().get_api_key(),
+                    workspace_id=str(
+                        payload.get("workspace_id")
+                        or settings.get("workspace_id")
+                        or ""
+                    ),
+                    configured_url=store().get_env_value("QWEN_REALTIME_WS_URL"),
+                    model=str(settings.get("active_model") or settings.get("model")),
+                )
+                status_code = 200
+            application.state.last_connection_test = _provider_test_snapshot(result)
+            content = dict(result)
+            if status_code >= 400 and not content.get("error"):
+                content["error"] = content.get("error_code") or "provider_test_failed"
+            return JSONResponse(status_code=status_code, content=content)
+
+    @application.get("/api/debug/aidge-bidirectional", include_in_schema=False)
+    def debug_aidge_bidirectional() -> JSONResponse:
+        """Hidden, read-only, secret-free diagnostics for the experimental engine."""
+
+        current_store = store()
+        settings = current_store.load_settings()
+        credentials = current_store.alibaba_credentials_status()
+        active_provider = str(settings.get("active_provider") or "qwen")
+        source_lang = str(settings.get("source_lang") or "auto")
+        target_lang = str(settings.get("target_lang") or "zh")
+        try:
+            engine_registry.validate_language_pair(
+                "aidge_bidirectional",
+                source_lang,
+                target_lang,
             )
-            await asyncio.to_thread(engine.connect)
-            deadline = time.monotonic() + 18
-            try:
-                while time.monotonic() < deadline:
-                    if engine.current_state.value == "ready":
-                        return JSONResponse(content={"ok": True, "provider": provider,
-                            "routed_endpoint": "Aidge 实时语音同传（握手成功）",
-                            "latency_ms": round((time.monotonic() - started) * 1000), "error_code": None})
-                    if engine.current_state.value in {"auth_error", "closed"}:
-                        break
-                    await asyncio.sleep(0.1)
-                return JSONResponse(content={"ok": False, "provider": provider,
-                    "routed_endpoint": "", "latency_ms": None, "error_code": "aidge_handshake_failed"})
-            finally:
-                await asyncio.to_thread(engine.close)
-        result = await asyncio.to_thread(
-            probe_provider_endpoint,
-            provider=provider,
-            source_lang=source_lang,
-            target_lang=target_lang,
-            api_key=store().get_api_key(),
-            workspace_id=str(payload.get("workspace_id") or settings.get("workspace_id") or ""),
-            configured_url=store().get_env_value("QWEN_REALTIME_WS_URL"),
-            model=str(settings.get("active_model") or settings.get("model")),
+            language_pair_valid = True
+        except UnsupportedLanguagePairError:
+            language_pair_valid = False
+
+        raw_engine = dict(manager.current_state_event("main"))
+        engine_snapshot = _safe_engine_state_payload("main", raw_engine)
+        raw_diagnostics = raw_engine.get("diagnostics")
+        if isinstance(raw_diagnostics, dict):
+            diagnostics: dict[str, Any] = {}
+            for key in (
+                "handshake_state",
+                "event_count",
+                "last_event_type",
+                "last_event_age_ms",
+                "pending_segments",
+                "finish_timed_out",
+            ):
+                value = raw_diagnostics.get(key)
+                if isinstance(value, bool):
+                    diagnostics[key] = value
+                elif isinstance(value, (int, float)):
+                    diagnostics[key] = value
+                elif isinstance(value, str):
+                    diagnostics[key] = _safe_probe_token(value)
+            engine_snapshot["diagnostics"] = diagnostics
+
+        return JSONResponse(
+            content={
+                "schema": "harry-debug-aidge-v1",
+                "captured_at": _provider_test_checked_at(),
+                "provider": "aidge_bidirectional",
+                "config": {
+                    "active_provider": active_provider,
+                    "translation_mode": str(
+                        settings.get("translation_mode") or "single"
+                    ),
+                    "mode_active": active_provider == "aidge_bidirectional",
+                    "source_lang": source_lang,
+                    "target_lang": target_lang,
+                    "language_pair_valid": language_pair_valid,
+                    "workspace_id_configured": bool(
+                        str(settings.get("workspace_id") or "").strip()
+                    ),
+                    "credentials": credentials,
+                    "missing_fields": list(credentials["missing_fields"]),
+                    "needs_setup": current_store.needs_setup,
+                    "ready_for_realtime": bool(
+                        active_provider == "aidge_bidirectional"
+                        and credentials["ready"]
+                        and language_pair_valid
+                        and not current_store.needs_setup
+                    ),
+                },
+                "engine": engine_snapshot,
+                "last_connection_test": _provider_test_snapshot(
+                    getattr(application.state, "last_connection_test", None)
+                ),
+                "routes": {
+                    "config": "/api/config",
+                    "save_credentials": "POST /api/config/secrets",
+                    "test_connection": "POST /api/providers/test",
+                    "debug_state": "GET /api/debug/aidge-bidirectional",
+                },
+            },
+            headers={"Cache-Control": "no-store"},
         )
-        return JSONResponse(content=result)
 
     @application.websocket("/ws/config")
     async def websocket_config(websocket: WebSocket) -> None:
         await websocket.accept()
         active_sockets.add(websocket)
-        passive_config_sockets.add(websocket)
         try:
-            await websocket.send_json(_config_event(store().load_settings()))
-            await websocket.send_json(_overlay_status_event())
+            async with config_socket_lock:
+                passive_config_sockets.add(websocket)
+                await websocket.send_json(_config_event(store().load_settings()))
+                await websocket.send_json(_overlay_status_event())
             while True:
                 message = await websocket.receive_text()
                 try:
@@ -2061,8 +3278,23 @@ def create_app(
         await websocket.accept()
         active_sockets.add(websocket)
         controller = manager.controller(resolved_channel)
+        skip_idle_stop = False
         try:
             async with lifecycle_lock:
+                if (
+                    resolved_channel == "main"
+                    and application.state.overlay_gate_active
+                    and not application.state.realtime_enabled
+                ):
+                    await websocket.send_json(
+                        {
+                            "type": "engine_state",
+                            "state": "idle",
+                            "reason": "realtime_disabled",
+                        }
+                    )
+                    await websocket.close(code=1000)
+                    return
                 await manager.activate_channel(resolved_channel)
                 manager.add_client(resolved_channel, websocket)
                 await websocket.send_json(manager.current_state_event(resolved_channel))
@@ -2079,7 +3311,41 @@ def create_app(
                                     "hint": error.hint,
                                 }
                             )
-                    started = await controller.start()
+                    try:
+                        started = await controller.start()
+                    except TimeoutError:
+                        mark_timeout = getattr(
+                            controller,
+                            "mark_close_timeout",
+                            None,
+                        )
+                        if callable(mark_timeout):
+                            mark_timeout()
+                        if not callable(
+                            getattr(controller, "current_state_event", None)
+                        ):
+                            await _emit_main_engine_state(
+                                "error",
+                                "engine_close_timeout",
+                                close_pending=True,
+                            )
+                        if getattr(controller, "close_pending", False):
+                            skip_idle_stop = True
+                        try:
+                            await websocket.close(code=1011)
+                        except Exception:
+                            pass
+                        return
+                    except Exception:
+                        await _emit_main_engine_state(
+                            "error",
+                            "session_start_failed",
+                        )
+                        try:
+                            await websocket.close(code=1011)
+                        except Exception:
+                            pass
+                        return
                     if not started:
                         await websocket.send_json(manager.current_state_event(resolved_channel))
 
@@ -2096,14 +3362,40 @@ def create_app(
         except Exception:
             pass
         finally:
-            async with lifecycle_lock:
-                manager.disconnect_client(resolved_channel, websocket)
-                if controller is not None:
-                    await controller.stop_if_idle()
-                await manager.deactivate_channel_if_idle(resolved_channel)
-                if manager.total_active_clients() == 0 and runtime is not None:
-                    await asyncio.to_thread(runtime.stop)
-            active_sockets.discard(websocket)
+            try:
+                async with lifecycle_lock:
+                    manager.disconnect_client(resolved_channel, websocket)
+                    if controller is not None and not skip_idle_stop:
+                        try:
+                            await asyncio.wait_for(
+                                controller.stop_if_idle(),
+                                timeout=ENGINE_CLOSE_TIMEOUT_SECONDS + 0.25,
+                            )
+                        except asyncio.TimeoutError:
+                            mark_timeout = getattr(
+                                controller,
+                                "mark_close_timeout",
+                                None,
+                            )
+                            if callable(mark_timeout):
+                                mark_timeout()
+                            await _emit_main_engine_state(
+                                "error",
+                                "engine_close_timeout",
+                                close_pending=True,
+                            )
+                        except Exception:
+                            await _emit_main_engine_state(
+                                "error",
+                                "engine_close_failed",
+                            )
+                    await manager.deactivate_channel_if_idle(resolved_channel)
+                    if manager.total_active_clients() == 0 and runtime is not None:
+                        application.state.audio_stop_error = await _stop_audio_runtime(
+                            runtime
+                        )
+            finally:
+                active_sockets.discard(websocket)
 
     def page_handler(page_path: Path) -> Any:
         async def page() -> Any:
@@ -2346,4 +3638,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     raise SystemExit(main())

@@ -97,8 +97,8 @@ def write_metadata(output: Path, *, platform: str, tag: str, version: str, asset
     else:
         signature_mode = "developer_id" if os.environ.get("APPLE_SIGNING_IDENTITY") else "adhoc_local"
         boundary = (
-            "macOS DMG is the accepted R18.1 artifact; Developer ID signing and "
-            "notarization are not configured in this release."
+            "macOS DMG is built on a native Apple Silicon runner. Real-device "
+            "audio and clean-Mac launch acceptance remain a separate release gate."
         )
     payload = {
         "tag": tag,

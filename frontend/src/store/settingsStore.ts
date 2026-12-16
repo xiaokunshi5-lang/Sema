@@ -7,9 +7,13 @@ import {
   saveApiKey,
   saveAlibabaKeys,
   saveSettings,
+  selectAudioInput,
   testProvider,
 } from "../shared/apiClient";
 import type {
+  AidgeCredentialStatus,
+  AudioInputMode,
+  AudioInputSelectionResponse,
   ConfigResponse,
   HealthResponse,
   ProviderCatalog,
@@ -20,10 +24,21 @@ import type {
 type LoadState = "idle" | "loading" | "ready" | "error";
 type SaveState = "idle" | "saving" | "saved" | "error";
 
+export interface CaptureRestartResult {
+  ok: boolean;
+  status: string;
+  hint: string;
+}
+
+type AudioSelectionWithRestart = AudioInputSelectionResponse & {
+  capture_restart?: unknown;
+};
+
 interface SettingsState {
   status: LoadState;
   saveState: SaveState;
   error: string;
+  captureRestartFailure: CaptureRestartResult | null;
   config: ConfigResponse | null;
   draft: UserSettings | null;
   catalog: ProviderCatalog | null;
@@ -36,10 +51,18 @@ interface SettingsState {
   flush: () => void;
   syncExternalSettings: (
     settings: UserSettings,
-    options?: { needsSetup?: boolean; keyMask?: string },
+    options?: {
+      needsSetup?: boolean;
+      keyMask?: string;
+      aidgeCredentials?: AidgeCredentialStatus;
+    },
   ) => void;
+  reportCaptureRestart: (rawResult: unknown) => void;
   saveSecret: (apiKey: string) => Promise<boolean>;
-  saveAlibabaSecret: (id: string, secret: string) => Promise<boolean>;
+  saveAlibabaSecret: (
+    id: string,
+    secret: string,
+  ) => Promise<AidgeCredentialStatus | null>;
   runConnectionTest: () => Promise<void>;
 }
 
@@ -47,6 +70,54 @@ function messageFor(error: unknown): string {
   if (error instanceof ApiError) return error.code;
   if (error instanceof Error) return error.message;
   return "request_failed";
+}
+
+function boundedText(value: unknown, maxLength: number): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim().slice(0, maxLength);
+}
+
+export function parseCaptureRestartResult(
+  rawResult: unknown,
+): CaptureRestartResult | null {
+  if (
+    typeof rawResult !== "object" ||
+    rawResult === null ||
+    Array.isArray(rawResult)
+  ) {
+    return null;
+  }
+  const candidate = rawResult as Record<string, unknown>;
+  if (typeof candidate.ok !== "boolean") return null;
+  const status =
+    boundedText(candidate.status, 80) ||
+    boundedText(candidate.error, 80) ||
+    "audio_restart_failed";
+  const hint =
+    boundedText(candidate.hint, 240) ||
+    boundedText(candidate.message, 240);
+  return {
+    ok: candidate.ok,
+    status,
+    hint,
+  };
+}
+
+export function captureRestartFailureMessage(
+  result: CaptureRestartResult,
+): string {
+  return `采集重启失败：${result.status || "audio_restart_failed"}${
+    result.hint ? ` · ${result.hint}` : ""
+  }`;
+}
+
+function patchTouchesAudioCapture(patch: Partial<UserSettings>): boolean {
+  return fieldKeys(patch).some(
+    (key) =>
+      key === "audio_input" ||
+      key === "input_device" ||
+      key === "audio_device",
+  );
 }
 
 function mergePatches(
@@ -87,6 +158,7 @@ function hasPatch(patch: Partial<UserSettings>): boolean {
 
 let flushTimer: number | null = null;
 let saveInFlight = false;
+let captureRestartRetryInFlight = false;
 let localRevision = 0;
 let inFlightPatch: Partial<UserSettings> = {};
 let readyPatch: Partial<UserSettings> = {};
@@ -97,6 +169,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   status: "idle",
   saveState: "idle",
   error: "",
+  captureRestartFailure: null,
   config: null,
   draft: null,
   catalog: null,
@@ -106,7 +179,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   pendingPatch: {},
 
   init: async () => {
-    if (!saveInFlight && !hasPatch(readyPatch) && pendingDeadlines.size === 0) {
+    if (
+      !saveInFlight &&
+      !captureRestartRetryInFlight &&
+      !hasPatch(readyPatch) &&
+      pendingDeadlines.size === 0
+    ) {
       resetCoordinator();
     }
     set({ status: "loading", error: "" });
@@ -123,6 +201,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         catalog,
         health,
         pendingPatch: {},
+        captureRestartFailure: null,
       });
     } catch (error) {
       set({ status: "error", error: messageFor(error) });
@@ -140,12 +219,22 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       pendingPatchValues = mergePatches(pendingPatchValues, pickField(patch, key));
       pendingDeadlines.set(key, Date.now() + Math.max(0, debounceMs));
     }
+    const providerChanged =
+      (Object.hasOwn(patch, "active_provider") &&
+        patch.active_provider !== current.active_provider) ||
+      (Object.hasOwn(patch, "provider") &&
+        patch.provider !== current.provider) ||
+      (Object.hasOwn(patch, "translation_mode") &&
+        patch.translation_mode !== current.translation_mode);
 
     set({
       draft: mergeDraft(current, patch),
       pendingPatch: { ...pendingPatchValues },
       saveState: "saving",
       error: "",
+      ...(providerChanged
+        ? { testState: "idle" as const, testResult: null }
+        : {}),
     });
     scheduleNextFlush();
   },
@@ -154,6 +243,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     clearFlushTimer();
     promotePending(Array.from(pendingDeadlines.keys()));
     flushReadyPatch();
+    if (
+      !saveInFlight &&
+      !captureRestartRetryInFlight &&
+      get().captureRestartFailure
+    ) {
+      void retryCaptureRestartForCurrentInput();
+    }
   },
 
   syncExternalSettings: (settings, options) => {
@@ -164,6 +260,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         ? preserveDirtyFields(settings, current, dirtyKeys)
         : settings;
     const config = get().config;
+    const aidgeCredentials =
+      options?.aidgeCredentials ?? config?.aidge_credentials;
     localRevision += 1;
     const keyMask = options?.keyMask ?? config?.key_mask;
     set({
@@ -176,8 +274,29 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
             needs_setup: options?.needsSetup ?? config.needs_setup,
             key_mask: keyMask ?? config.key_mask,
             api_key_masked: keyMask ?? config.api_key_masked,
+            ...(aidgeCredentials ? { aidge_credentials: aidgeCredentials } : {}),
           }
         : config,
+    });
+  },
+
+  reportCaptureRestart: (rawResult) => {
+    const result = parseCaptureRestartResult(rawResult);
+    if (!result) return;
+    if (!result.ok) {
+      set({
+        captureRestartFailure: result,
+        saveState: "error",
+        error: captureRestartFailureMessage(result),
+      });
+      return;
+    }
+    if (!get().captureRestartFailure) return;
+    const hasQueuedWork = hasQueuedSettingsWork();
+    set({
+      captureRestartFailure: null,
+      saveState: hasQueuedWork ? get().saveState : "saved",
+      error: hasQueuedWork ? get().error : "",
     });
   },
 
@@ -195,6 +314,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
             needs_setup: secret.needs_setup,
           },
           saveState: "saved",
+          testState: "idle",
+          testResult: null,
         });
       }
       return true;
@@ -209,17 +330,29 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     try {
       const result = await saveAlibabaKeys(id, secretValue);
       const config = get().config;
-      if (config) set({ config: { ...config, needs_setup: result.needs_setup }, saveState: "saved" });
-      return true;
+      set({
+        config: config
+          ? {
+              ...config,
+              needs_setup: result.needs_setup,
+              aidge_credentials: result.aidge_credentials,
+            }
+          : config,
+        saveState: "saved",
+        testState: "idle",
+        testResult: null,
+      });
+      return result.aidge_credentials;
     } catch (error) {
       set({ saveState: "error", error: messageFor(error) });
-      return false;
+      return null;
     }
   },
 
   runConnectionTest: async () => {
     const draft = get().draft;
     if (!draft) return;
+    get().flush();
     set({ testState: "testing", testResult: null, error: "" });
     try {
       const result = await testProvider({
@@ -233,7 +366,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         testResult: result,
       });
     } catch (error) {
-      set({ testState: "error", error: messageFor(error) });
+      const code = error instanceof ApiError ? error.code : messageFor(error);
+      const detail =
+        error instanceof ApiError &&
+        error.message &&
+        error.message !== error.code
+          ? error.message
+          : "";
+      set({
+        testState: "error",
+        error: "",
+        testResult: {
+          ok: false,
+          provider: draft.active_provider,
+          routed_endpoint: "",
+          latency_ms: null,
+          error_code: code,
+          message: detail,
+        },
+      });
     }
   },
 }));
@@ -241,11 +392,55 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 function resetCoordinator(): void {
   clearFlushTimer();
   saveInFlight = false;
+  captureRestartRetryInFlight = false;
   localRevision = 0;
   inFlightPatch = {};
   readyPatch = {};
   pendingPatchValues = {};
   pendingDeadlines.clear();
+}
+
+function currentAudioInputMode(): AudioInputMode | null {
+  const state = useSettingsStore.getState();
+  const mode =
+    state.draft?.audio_input ??
+    state.config?.user_settings?.audio_input ??
+    state.config?.settings?.audio_input;
+  return mode === "microphone" || mode === "system" || mode === "both"
+    ? mode
+    : null;
+}
+
+async function retryCaptureRestartForCurrentInput(): Promise<void> {
+  const mode = currentAudioInputMode();
+  if (!mode || captureRestartRetryInFlight) return;
+  captureRestartRetryInFlight = true;
+  useSettingsStore.setState({ saveState: "saving", error: "" });
+  try {
+    const response =
+      (await selectAudioInput(mode)) as AudioSelectionWithRestart;
+    if (response.settings) {
+      useSettingsStore.getState().syncExternalSettings(response.settings);
+    }
+    const captureRestart = parseCaptureRestartResult(response.capture_restart);
+    useSettingsStore.getState().reportCaptureRestart(
+      captureRestart ?? {
+        ok: response.ok === true,
+        status:
+          boundedText(response.status, 80) ||
+          (response.ok === true ? "restarted" : "audio_restart_failed"),
+        hint: boundedText(response.hint, 240),
+      },
+    );
+  } catch (error) {
+    useSettingsStore.getState().reportCaptureRestart({
+      ok: false,
+      status: messageFor(error),
+      hint: "",
+    });
+  } finally {
+    captureRestartRetryInFlight = false;
+  }
 }
 
 function clearFlushTimer(): void {
@@ -295,13 +490,14 @@ function flushReadyPatch(): void {
   useSettingsStore.setState({ saveState: "saving", error: "" });
 
   void saveSettings(patch)
-    .then((config) => applySaveResponse(config, requestRevision))
+    .then((config) => applySaveResponse(config, requestRevision, patch))
     .catch((error: unknown) => applySaveError(error));
 }
 
 function applySaveResponse(
   config: ConfigResponse,
   requestRevision: number,
+  appliedPatch: Partial<UserSettings>,
 ): void {
   saveInFlight = false;
   inFlightPatch = {};
@@ -316,11 +512,28 @@ function applySaveResponse(
     nextSettings = preserveDirtyFields(serverSettings, currentDraft, dirtyKeys);
   }
 
-  const hasQueuedWork =
-    hasPatch(readyPatch) ||
-    hasPatch(pendingPatchValues) ||
-    pendingDeadlines.size > 0 ||
-    saveInFlight;
+  const captureRestart = parseCaptureRestartResult(
+    (config as ConfigResponse & { audio_capture_restart?: unknown })
+      .audio_capture_restart,
+  );
+  let captureRestartFailure = useSettingsStore.getState().captureRestartFailure;
+  if (patchTouchesAudioCapture(appliedPatch)) {
+    captureRestartFailure =
+      captureRestart && !captureRestart.ok ? captureRestart : null;
+  } else if (captureRestart && !captureRestart.ok) {
+    captureRestartFailure = captureRestart;
+  }
+
+  const hasQueuedWork = hasQueuedSettingsWork();
+  const saveState: SaveState = hasQueuedWork
+    ? "saving"
+    : captureRestartFailure
+      ? "error"
+      : "saved";
+  const saveError =
+    !hasQueuedWork && captureRestartFailure
+      ? captureRestartFailureMessage(captureRestartFailure)
+      : "";
   useSettingsStore.setState({
     config: {
       ...config,
@@ -328,10 +541,20 @@ function applySaveResponse(
       user_settings: nextSettings,
     },
     draft: nextSettings,
-    saveState: hasQueuedWork ? "saving" : "saved",
-    error: "",
+    saveState,
+    error: saveError,
+    captureRestartFailure,
   });
   if (hasPatch(readyPatch)) flushReadyPatch();
+}
+
+function hasQueuedSettingsWork(): boolean {
+  return (
+    hasPatch(readyPatch) ||
+    hasPatch(pendingPatchValues) ||
+    pendingDeadlines.size > 0 ||
+    saveInFlight
+  );
 }
 
 function applySaveError(error: unknown): void {

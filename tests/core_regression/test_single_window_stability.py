@@ -14,7 +14,6 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from app.audio.device_probe import SystemAudioProbe
 from app.config_store import ConfigStore
 from app.engines.base import EngineState
 from app.engines.qwen_realtime import (
@@ -388,35 +387,24 @@ class SingleWindowStabilityTests(unittest.TestCase):
                     quota = json.loads(add_resp.body)["quota"]
                     self.assertLessEqual(quota["wire_bytes"], 6144)
 
-                    # Switch target language zh->en to zh->fr and audio_input=system (missing loopback)
+                    # Switch target language zh->en to zh->fr and keep system mode selected
                     started = time.perf_counter()
-                    with patch(
-                        "app.main.probe_system_audio",
-                        return_value=SystemAudioProbe(
-                            backend="sounddevice",
-                            loopback_available=False,
-                            loopback_devices=[],
-                            input_devices=[],
-                            status="loopback_missing",
-                            hint="Install BlackHole 2ch",
-                        ),
-                    ):
-                        switch_resp = await asgi_request(
-                            app,
-                            "/api/session/switch",
-                            method="POST",
-                            payload={
-                                "source_lang": "zh",
-                                "target_lang": "fr",
-                                "audio_input": "system",
-                            },
-                        )
+                    switch_resp = await asgi_request(
+                        app,
+                        "/api/session/switch",
+                        method="POST",
+                        payload={
+                            "source_lang": "zh",
+                            "target_lang": "fr",
+                            "audio_input": "system",
+                        },
+                    )
                     elapsed_ms = (time.perf_counter() - started) * 1_000
                     self.assertEqual(switch_resp.status, 200)
                     switch_payload = json.loads(switch_resp.body)
-                    self.assertEqual(switch_payload["channel_b_status"], "loopback_missing")
+                    self.assertEqual(switch_payload["channel_b_status"], "configured")
                     self.assertTrue(switch_payload["system_audio_idle"])
-                    self.assertEqual(switch_payload["user_settings"]["audio_input"], "microphone")
+                    self.assertEqual(switch_payload["user_settings"]["audio_input"], "system")
                     self.assertTrue(first_engine.finish_sent)
                     self.assertTrue(first_engine.closed)
                     self.assertLess(elapsed_ms, 250.0)

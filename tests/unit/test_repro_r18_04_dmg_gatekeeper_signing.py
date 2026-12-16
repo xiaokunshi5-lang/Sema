@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -50,6 +51,7 @@ class DmgGatekeeperSigningReproductionTests(unittest.TestCase):
             source,
         )
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS release preparation")
     def test_release_preparation_reports_adhoc_mode_without_blocking(self) -> None:
         environment = os.environ.copy()
         for key in (
@@ -79,7 +81,7 @@ class DmgGatekeeperSigningReproductionTests(unittest.TestCase):
     def test_verifier_reports_secret_free_signature_truth(self) -> None:
         result = subprocess.run(
             [
-                str(ROOT / ".venv-v2" / "bin" / "python"),
+                sys.executable,
                 str(ROOT / "scripts" / "verify_package_smoke.py"),
                 "--check",
             ],
@@ -139,6 +141,11 @@ class DmgGatekeeperSigningReproductionTests(unittest.TestCase):
         tracked = subprocess.run(
             ["git", "ls-files", "-z"],
             cwd=ROOT,
+            env={
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("GIT_CONFIG_")
+            },
             capture_output=True,
             check=True,
         ).stdout.split(b"\0")

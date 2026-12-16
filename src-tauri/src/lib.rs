@@ -39,10 +39,17 @@ fn resolve_project_root() -> PathBuf {
             return root.to_path_buf();
         }
     }
-    let home = std::env::var_os("HOME")
+    #[cfg(target_os = "windows")]
+    let app_data = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("APPDATA"))
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let app_data = home
+        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("HARRY Translate");
+    #[cfg(not(target_os = "windows"))]
+    let app_data = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
         .join("Library")
         .join("Application Support")
         .join("HARRY Translate");
@@ -61,7 +68,7 @@ fn build_app_menu(app: &AppHandle<Wry>) -> tauri::Result<Menu<Wry>> {
     let open_settings = MenuItem::with_id(
         app,
         MENU_OPEN_SETTINGS_ID,
-        "打开设置窗口",
+        "设置…",
         true,
         Some("CmdOrCtrl+,"),
     )?;
@@ -129,6 +136,7 @@ pub fn run() {
     let space_coordinator = Arc::new(SpaceFollowCoordinator::new());
     let space_coordinator_for_events = Arc::clone(&space_coordinator);
     let geometry_revision = Arc::new(AtomicU64::new(0));
+    let geometry_move_guard_until = Arc::new(Mutex::new(None));
 
     let shared_state = SharedAppState {
         project_root: project_root.clone(),
@@ -138,6 +146,7 @@ pub fn run() {
         summary: Arc::clone(&summary),
         projection: Arc::clone(&projection),
         geometry_revision: Arc::clone(&geometry_revision),
+        geometry_move_guard_until: Arc::clone(&geometry_move_guard_until),
         quitting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
 
@@ -212,7 +221,7 @@ pub fn run() {
 
             if let Some(overlay_window) = app.get_webview_window(PRIMARY_OVERLAY_LABEL) {
                 let state = app.state::<SharedAppState>();
-                let work_area = windows::work_area::primary_work_area();
+                let work_area = windows::work_area::work_area_for_window(&overlay_window);
                 let settings_path = state.project_root.join("config").join("user_settings.json");
                 let loaded = OverlayState::from_settings_file(&settings_path, work_area);
                 let snapshot = {
@@ -230,17 +239,26 @@ pub fn run() {
                 );
                 windows::controls::apply_presentation_frame(app.handle(), &snapshot);
                 controls::apply_native_presentation(app.handle(), &state, &snapshot, false);
+                controls::spawn_overlay_pointer_unlock_monitor(app.handle().clone());
 
                 let overlay_for_events = Arc::clone(&state.overlay);
                 let projection_for_events = Arc::clone(&state.projection);
                 let project_root_for_events = state.project_root.clone();
                 let revision_for_events = Arc::clone(&state.geometry_revision);
+                let move_guard_for_events = Arc::clone(&state.geometry_move_guard_until);
                 let scale_factor = overlay_window.scale_factor().unwrap_or(1.0);
                 let overlay_window_for_events = overlay_window.clone();
                 overlay_window.on_window_event(move |event| {
                     let WindowEvent::Moved(position) = event else {
                         return;
                     };
+                    let programmatic_resize_move = move_guard_for_events
+                        .lock()
+                        .as_ref()
+                        .is_some_and(|until| std::time::Instant::now() < *until);
+                    if programmatic_resize_move {
+                        return;
+                    }
                     let projection_state = projection_for_events.lock();
                     let suppress_move = projection_state.active
                         || projection_state

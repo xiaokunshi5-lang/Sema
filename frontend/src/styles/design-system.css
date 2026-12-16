@@ -1612,3 +1612,177 @@ body:has(:is(.settings-shell, .monitor-shell)[data-appearance="dark"]) .workspac
   background: var(--blue-surface);
 }
 .settings-overlay-launch:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* Experimental bidirectional credentials: redacted status, guided setup, and a real handshake. */
+.settings-credential-guide {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(20, 22, 26, 0.035);
+}
+.settings-credential-guide.is-ready {
+  border-color: rgba(31, 126, 78, 0.28);
+  background: #f5fbf7;
+}
+.settings-credential-guide.is-incomplete {
+  border-color: rgba(176, 118, 26, 0.32);
+  background: #fffaf0;
+}
+.settings-credential-guide__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.settings-credential-guide__head > svg {
+  flex: none;
+  margin-top: 1px;
+  color: #a66b12;
+}
+.settings-credential-guide.is-ready .settings-credential-guide__head > svg {
+  color: #21784d;
+}
+.settings-credential-guide__head > span {
+  display: grid;
+  gap: 4px;
+}
+.settings-credential-guide__head strong {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.settings-credential-guide__head small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.settings-credential-checklist {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.settings-credential-checklist > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.78);
+}
+.settings-credential-checklist dt,
+.settings-credential-checklist dd {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+}
+.settings-credential-checklist dt {
+  font-weight: 600;
+}
+.settings-credential-checklist dd {
+  justify-content: flex-end;
+  text-align: end;
+}
+.settings-credential-checklist .is-done dt svg,
+.settings-credential-checklist .is-done dd strong {
+  color: #21784d;
+}
+.settings-credential-checklist .is-missing dt svg,
+.settings-credential-checklist .is-missing dd strong {
+  color: #966014;
+}
+.settings-credential-checklist dd span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.settings-credential-checklist code {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--ink);
+  background: var(--control-bg);
+  font: 600 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.settings-credential-guide__steps {
+  display: grid;
+  gap: 5px;
+  padding-top: 2px;
+}
+.settings-credential-guide__steps > strong {
+  color: #7b4d0f;
+  font-size: 12px;
+}
+.settings-credential-guide__steps ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.settings-aidge-fields {
+  padding-top: 4px;
+}
+.settings-aidge-fields__heading {
+  display: grid;
+  gap: 3px;
+  padding: 2px 0 8px;
+}
+.settings-aidge-fields__heading strong {
+  font-size: 13px;
+}
+.settings-aidge-fields__heading small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.settings-aidge-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 4px 0 10px;
+}
+.settings-aidge-save-row small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.settings-aidge-fields > .settings-inline-message {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.settings-test-result.is-success strong {
+  color: #21784d;
+}
+.settings-test-result.is-error strong {
+  color: var(--danger);
+}
+.settings-test-result small + small {
+  margin-top: 2px;
+}
+@media (max-width: 720px) {
+  .settings-credential-checklist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-credential-checklist > div {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .settings-credential-checklist dd {
+    justify-content: flex-start;
+    text-align: start;
+  }
+}

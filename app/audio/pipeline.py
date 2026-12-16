@@ -7,7 +7,7 @@ import math
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -187,6 +187,178 @@ class CaptureFailure:
     backoff_seconds: float
 
 
+def _safe_diagnostic_code(value: object) -> str:
+    """Normalize an error identifier without retaining raw error text."""
+
+    if not isinstance(value, str):
+        return "capture_error"
+    normalized = "".join(
+        character
+        for character in value.strip().casefold()
+        if ("a" <= character <= "z")
+        or ("0" <= character <= "9")
+        or character == "_"
+    )
+    return normalized[:64] or "capture_error"
+
+
+class AudioFlowDiagnostics:
+    """Thread-safe, bounded counters for the local microphone-to-engine flow.
+
+    The snapshot intentionally contains only numeric counters, fixed state
+    labels and monotonic timestamps. Raw PCM, device names, device serials,
+    transcripts, exception messages and credentials never enter this state.
+    ``capture_errors`` covers the full capture path while ``callback_errors``
+    is the handler-exception subset. A generated frame is counted as routed
+    once and accepted when at least one destination channel accepts it.
+    """
+
+    def __init__(self, *, clock: Callable[[], float] | None = None) -> None:
+        self._clock = clock or time.monotonic
+        self._lock = threading.Lock()
+        self._capture_callbacks = 0
+        self._capture_bytes = 0
+        self._silent_frames = 0
+        self._callback_status_events = 0
+        self._callback_overflows = 0
+        self._callback_errors = 0
+        self._capture_errors = 0
+        self._frames_generated = 0
+        self._frames_routed = 0
+        self._frames_accepted = 0
+        self._frames_dropped = 0
+        self._last_callback_monotonic: float | None = None
+        self._last_status_monotonic: float | None = None
+        self._last_overflow_monotonic: float | None = None
+        self._last_capture_error_monotonic: float | None = None
+        self._last_frame_generated_monotonic: float | None = None
+        self._last_frame_routed_monotonic: float | None = None
+        self._last_error_code: str | None = None
+
+    def record_callback(
+        self,
+        byte_count: int,
+        *,
+        status_event: bool = False,
+        overflow: bool = False,
+        callback_failed: bool = False,
+        error_code: str | None = None,
+    ) -> None:
+        """Record one capture callback and any bounded status/error outcome."""
+
+        with self._lock:
+            now = float(self._clock())
+            self._capture_callbacks += 1
+            self._capture_bytes += max(0, int(byte_count))
+            self._last_callback_monotonic = now
+            if status_event or overflow:
+                self._callback_status_events += 1
+                self._last_status_monotonic = now
+            if overflow:
+                self._callback_overflows += 1
+                self._last_overflow_monotonic = now
+            if callback_failed:
+                self._callback_errors += 1
+                self._capture_errors += 1
+                self._last_capture_error_monotonic = now
+                self._last_error_code = _safe_diagnostic_code(
+                    error_code or "callback_error"
+                )
+
+    def record_callback_batch(self, callback_count: int, byte_count: int) -> None:
+        """Record callback totals from an off-thread audio adapter batch."""
+
+        count = max(0, int(callback_count))
+        if count == 0:
+            return
+        with self._lock:
+            now = float(self._clock())
+            self._capture_callbacks += count
+            self._capture_bytes += max(0, int(byte_count))
+            self._last_callback_monotonic = now
+
+    def record_generated_frames(self, frames: Sequence[bytes]) -> None:
+        """Count complete 50 ms frames and those whose PCM samples are all zero."""
+
+        if not frames:
+            return
+        silent = sum(1 for frame in frames if not any(frame))
+        with self._lock:
+            now = float(self._clock())
+            self._frames_generated += len(frames)
+            self._silent_frames += silent
+            self._last_frame_generated_monotonic = now
+
+    def record_routed_frame(self, *, accepted: bool) -> None:
+        """Record one produced frame as accepted if any channel accepts it."""
+
+        with self._lock:
+            now = float(self._clock())
+            self._frames_routed += 1
+            if accepted:
+                self._frames_accepted += 1
+            else:
+                self._frames_dropped += 1
+            self._last_frame_routed_monotonic = now
+
+    def record_capture_error(
+        self,
+        error: BaseException | None = None,
+        *,
+        error_code: str | None = None,
+    ) -> None:
+        """Record a capture-path error using only a normalized status code."""
+
+        if error_code is None and error is not None:
+            error_code = getattr(error, "code", None)
+        with self._lock:
+            now = float(self._clock())
+            self._capture_errors += 1
+            self._last_capture_error_monotonic = now
+            self._last_error_code = _safe_diagnostic_code(
+                error_code or "capture_error"
+            )
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return a JSON-serializable privacy-safe copy of all counters."""
+
+        with self._lock:
+            timestamps = (
+                self._last_callback_monotonic,
+                self._last_status_monotonic,
+                self._last_overflow_monotonic,
+                self._last_capture_error_monotonic,
+                self._last_frame_generated_monotonic,
+                self._last_frame_routed_monotonic,
+            )
+            available_timestamps = [
+                timestamp for timestamp in timestamps if timestamp is not None
+            ]
+            return {
+                "capture_callbacks": self._capture_callbacks,
+                "capture_bytes": self._capture_bytes,
+                "silent_frames": self._silent_frames,
+                "callback_status_events": self._callback_status_events,
+                "callback_overflows": self._callback_overflows,
+                "callback_errors": self._callback_errors,
+                "capture_errors": self._capture_errors,
+                "frames_generated": self._frames_generated,
+                "frames_routed": self._frames_routed,
+                "frames_accepted": self._frames_accepted,
+                "frames_dropped": self._frames_dropped,
+                "last_callback_monotonic": self._last_callback_monotonic,
+                "last_status_monotonic": self._last_status_monotonic,
+                "last_overflow_monotonic": self._last_overflow_monotonic,
+                "last_capture_error_monotonic": self._last_capture_error_monotonic,
+                "last_frame_generated_monotonic": self._last_frame_generated_monotonic,
+                "last_frame_routed_monotonic": self._last_frame_routed_monotonic,
+                "last_event_monotonic": (
+                    max(available_timestamps) if available_timestamps else None
+                ),
+                "last_error_code": self._last_error_code,
+            }
+
+
 class AudioPipeline:
     """Slice arbitrary PCM buffers and enqueue complete frames without blocking."""
 
@@ -199,6 +371,7 @@ class AudioPipeline:
         error_threshold: int = 3,
         enable_agc: bool = False,
         agc: AdaptiveFarFieldAGC | None = None,
+        diagnostics: AudioFlowDiagnostics | None = None,
     ) -> None:
         if tx_queue_maxsize <= 0:
             raise ValueError("tx_queue_maxsize must be positive")
@@ -207,6 +380,7 @@ class AudioPipeline:
 
         self.tx_queue: queue.Queue[bytes] = queue.Queue(maxsize=tx_queue_maxsize)
         self.dropped_frames = 0
+        self.diagnostics = diagnostics or AudioFlowDiagnostics()
         self.error_threshold = error_threshold
         self._streaming_allowed = streaming_allowed
         self._capture_error_hook = capture_error_hook
@@ -280,6 +454,7 @@ class AudioPipeline:
                 frames.append(data)
                 if flush:
                     self._buffer.clear()
+                self.diagnostics.record_generated_frames(frames)
                 return frames
             if data:
                 self._buffer.extend(data)
@@ -290,6 +465,7 @@ class AudioPipeline:
                 del self._buffer[:CHUNK_BYTES]
             if flush:
                 del self._buffer[:]
+        self.diagnostics.record_generated_frames(frames)
         return frames
 
     def push_tx_frame(self, frame: bytes | bytearray | memoryview) -> bool:
@@ -339,9 +515,15 @@ class AudioPipeline:
                 return frames
             frames.append(frame)
 
-    def record_capture_error(self, error: BaseException) -> CaptureFailure | None:
+    def record_capture_error(
+        self,
+        error: BaseException,
+        *,
+        error_code: str | None = None,
+    ) -> CaptureFailure | None:
         """Track capture failures and report a structured backoff state."""
 
+        self.diagnostics.record_capture_error(error, error_code=error_code)
         self._consecutive_capture_errors += 1
         if self._consecutive_capture_errors < self.error_threshold:
             return None

@@ -7,7 +7,10 @@ from app.audio.backend import (
     AudioDeviceInfo,
     PyAudioBackend,
     SoundDeviceBackend,
+    SoundCardLoopbackBackend,
+    SystemLoopbackBackend,
     create_audio_backend,
+    create_system_loopback_backend,
     is_loopback_device_name,
 )
 from app.audio.pipeline import (
@@ -23,6 +26,7 @@ from app.audio.pipeline import (
     calc_rms,
     downmix_to_mono,
 )
+from app.audio.dual_source import AudioSourceMode, DualSourceAudioBackend
 
 __all__ = [
     "AUDIOOP_BACKEND",
@@ -37,11 +41,16 @@ __all__ = [
     "AudioDeviceError",
     "AudioDeviceInfo",
     "AudioPipeline",
+    "AudioSourceMode",
     "CaptureFailure",
     "PyAudioBackend",
     "SoundDeviceBackend",
+    "SoundCardLoopbackBackend",
+    "SystemLoopbackBackend",
+    "DualSourceAudioBackend",
     "calc_rms",
     "create_audio_backend",
+    "create_system_loopback_backend",
     "downmix_to_mono",
     "is_loopback_device_name",
 ]

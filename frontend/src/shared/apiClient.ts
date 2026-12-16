@@ -1,5 +1,6 @@
 import { resolveApiUrl } from "../lib/backendBridge";
 import type {
+  AidgeCredentialStatus,
   ConfigResponse,
   HealthResponse,
   ProviderCatalog,
@@ -209,6 +210,7 @@ export function switchSession(payload: {
 export function saveAlibabaKeys(accessKeyId: string, accessKeySecret: string): Promise<{
   key_mask: string;
   needs_setup: boolean;
+  aidge_credentials: AidgeCredentialStatus;
 }> {
   return request("/api/config/secrets", {
     method: "POST",

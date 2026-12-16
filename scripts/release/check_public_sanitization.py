@@ -9,6 +9,7 @@ of a diff range instead of the whole tree.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -38,10 +39,21 @@ DETECTION_PATTERN_FILES = {
 }
 
 
+def clean_git_environment() -> dict[str, str]:
+    """Drop ephemeral command-line Git config inherited from tool runners."""
+
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("GIT_CONFIG_")
+    }
+
+
 def git_diff(range_spec: str) -> str:
     result = subprocess.run(
         ["git", "diff", "--unified=0", "--no-color", range_spec],
         cwd=ROOT,
+        env=clean_git_environment(),
         encoding="utf-8",
         capture_output=True,
         check=False,
@@ -63,6 +75,7 @@ def known_hex_tokens(base: str) -> set[str]:
     result = subprocess.run(
         ["git", "grep", "-hoE", HEX_TOKEN.pattern, base, "--", "."],
         cwd=ROOT,
+        env=clean_git_environment(),
         text=True,
         capture_output=True,
         check=False,
@@ -76,6 +89,7 @@ def reachable_commit_hashes() -> set[str]:
     result = subprocess.run(
         ["git", "rev-list", "HEAD"],
         cwd=ROOT,
+        env=clean_git_environment(),
         text=True,
         capture_output=True,
         check=False,

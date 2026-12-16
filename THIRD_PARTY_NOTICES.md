@@ -11,6 +11,7 @@ or included alongside the packaged assets.
 | :--- | :--- | :--- | :--- |
 | `alibabacloud-aidge20260428` | 6.1.1 | Apache-2.0 | Optional experimental Chinese-English bidirectional realtime translation SDK |
 | `sounddevice` | 0.5.6 | MIT | Lazy PortAudio-backed capture |
+| `SoundCard` | 0.4.6 | BSD-3-Clause | Windows WASAPI loopback capture (Windows builds only) |
 | `PortAudio` bundled by `sounddevice` wheel | 0.5.6 wheel payload | MIT-style | Native audio I/O library |
 | `certifi` | 2026.11.20 | MPL-2.0 | CA certificate bundle |
 | `FastAPI` | 0.165.0 | MIT | Local HTTP/WebSocket sidecar |

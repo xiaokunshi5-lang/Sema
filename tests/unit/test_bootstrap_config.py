@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.request
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ async def asgi_request(
     *,
     method: str = "GET",
     payload: dict[str, Any] | None = None,
+    query_string: bytes = b"",
 ) -> AsgiResponse:
     body = json.dumps(payload).encode("utf-8") if payload is not None else b""
     headers = [(b"host", b"testserver")]
@@ -53,7 +55,7 @@ async def asgi_request(
         "scheme": "http",
         "path": path,
         "raw_path": path.encode("ascii"),
-        "query_string": b"",
+        "query_string": query_string,
         "root_path": "",
         "headers": headers,
         "server": ("testserver", 80),
@@ -104,7 +106,8 @@ class ConfigStoreTests(unittest.TestCase):
     def test_missing_env_is_created_with_owner_only_permissions(self) -> None:
         store = ConfigStore(self.root)
         self.assertTrue(store.env_path.is_file())
-        self.assertEqual(stat.S_IMODE(store.env_path.stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(store.env_path.stat().st_mode), 0o600)
         self.assertTrue(store.needs_setup)
         self.assertEqual(store.key_mask, "")
 
@@ -114,7 +117,8 @@ class ConfigStoreTests(unittest.TestCase):
         env_path.write_text(original, encoding="utf-8")
         ConfigStore(self.root)
         self.assertEqual(env_path.read_text(encoding="utf-8"), original)
-        self.assertEqual(stat.S_IMODE(env_path.stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(env_path.stat().st_mode), 0o600)
 
     def test_known_placeholders_and_control_characters_are_rejected(self) -> None:
         for value in [
@@ -170,7 +174,11 @@ class ConfigStoreTests(unittest.TestCase):
         self.assertEqual(accepted.status, 200)
         self.assertEqual(json.loads(accepted.body)["key_mask"], "sk-****abcd")
         self.assertNotIn(VALID_KEY.encode("utf-8"), accepted.body)
-        self.assertEqual(stat.S_IMODE((self.root / ".env").stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(
+                stat.S_IMODE((self.root / ".env").stat().st_mode),
+                0o600,
+            )
 
     def test_settings_persist_and_reject_secret_fields(self) -> None:
         store = ConfigStore(self.root)
@@ -239,6 +247,99 @@ class ConfigStoreTests(unittest.TestCase):
         self.assertTrue(payload["needs_setup"])
         self.assertEqual(payload["key_mask"], "")
         self.assertNotIn(PLACEHOLDER.encode("utf-8"), response.body)
+
+    def test_diagnostics_page_is_served_by_production_fastapi_allowlist(self) -> None:
+        dist = self.root / "frontend" / "dist"
+        dist.mkdir(parents=True)
+        (dist / "index.html").write_text(
+            '<!doctype html><div id="root">diagnostics</div>',
+            encoding="utf-8",
+        )
+        application = create_app(self.root, enable_audio_capture=False)
+        paths = {getattr(route, "path", "") for route in application.routes}
+
+        response = asyncio.run(asgi_request(application, "/diagnostics"))
+
+        self.assertIn("/diagnostics", paths)
+        self.assertEqual(response.status, 200)
+
+    def test_fast_health_query_skips_audio_device_enumeration(self) -> None:
+        application = create_app(self.root, enable_audio_capture=False)
+
+        with patch(
+            "app.main._health_audio",
+            side_effect=AssertionError("fast health must skip device enumeration"),
+        ):
+            fast_response = asyncio.run(
+                asgi_request(
+                    application,
+                    "/api/health",
+                    query_string=b"fast=1",
+                )
+            )
+        fast_payload = json.loads(fast_response.body)
+        self.assertEqual(fast_response.status, 200)
+        self.assertTrue(fast_payload["fast"])
+        self.assertEqual(fast_payload["audio_backend"], "skipped")
+        self.assertEqual(fast_payload["audio_devices"], [])
+        self.assertIsNone(fast_payload["audio_error"])
+
+        with patch(
+            "app.main._health_audio",
+            return_value=("fake-backend", [], None),
+        ) as health_audio:
+            slow_response = asyncio.run(
+                asgi_request(
+                    application,
+                    "/api/health",
+                    query_string=b"fast=0",
+                )
+            )
+        self.assertEqual(health_audio.call_count, 1)
+        slow_payload = json.loads(slow_response.body)
+        self.assertEqual(slow_response.status, 200)
+        self.assertFalse(slow_payload["fast"])
+        self.assertEqual(slow_payload["audio_backend"], "fake-backend")
+
+    def test_external_env_edit_refreshes_snapshot_off_event_loop_thread(self) -> None:
+        application = create_app(self.root, enable_audio_capture=False)
+        config = application.state.config_store
+        self.assertTrue(config.runtime_needs_setup)
+        original_refresh = config.refresh_runtime_readiness
+        refresh_thread_ids: list[int] = []
+
+        def tracked_refresh() -> bool:
+            refresh_thread_ids.append(threading.get_ident())
+            return original_refresh()
+
+        async def scenario() -> int:
+            loop_thread_id = threading.get_ident()
+            async with application.router.lifespan_context(application):
+                config.env_path.write_text(
+                    f"DASHSCOPE_API_KEY={VALID_KEY}\nWORKSPACE_ID=\n",
+                    encoding="utf-8",
+                )
+                deadline = asyncio.get_running_loop().time() + 2.0
+                while (
+                    config.runtime_needs_setup
+                    and asyncio.get_running_loop().time() < deadline
+                ):
+                    await asyncio.sleep(0.01)
+            return loop_thread_id
+
+        with (
+            patch("app.main.RUNTIME_READINESS_REFRESH_SECONDS", 0.01),
+            patch.object(
+                config,
+                "refresh_runtime_readiness",
+                side_effect=tracked_refresh,
+            ),
+        ):
+            loop_thread_id = asyncio.run(scenario())
+
+        self.assertFalse(config.runtime_needs_setup)
+        self.assertTrue(refresh_thread_ids)
+        self.assertNotIn(loop_thread_id, refresh_thread_ids)
 
 
 class DynamicPortTests(unittest.TestCase):
@@ -353,6 +454,7 @@ class SidecarProcessTests(unittest.TestCase):
             self.assertFalse(runtime_file.exists())
 
 
+@unittest.skipUnless(sys.platform == "darwin", "macOS bootstrap scripts")
 class BootstrapScriptTests(unittest.TestCase):
     def test_mac_only_bootstrap_sources_are_safe_and_parse(self) -> None:
         launcher = ROOT / "启动同传系统.command"

@@ -7,6 +7,7 @@ import queue
 import ssl
 import statistics
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from app.config_store import _atomic_write_text as atomic_write_text
 from app.engines.qwen_realtime import (
     EngineState,
     QwenRealtimeEngine,
@@ -212,6 +214,179 @@ class SessionGatingTests(unittest.TestCase):
             await manager.stop_all()
 
         asyncio.run(scenario())
+
+
+class RuntimeReadinessHotPathTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        (self.root / "config").mkdir()
+        (self.root / ".env.example").write_text(
+            "DASHSCOPE_API_KEY=sk-your-dashscope-api-key-here\n"
+            "WORKSPACE_ID=\n"
+            "ALIBABA_CLOUD_ACCESS_KEY_ID=\n"
+            "ALIBABA_CLOUD_ACCESS_KEY_SECRET=\n",
+            encoding="utf-8",
+        )
+        self.environment = patch.dict(
+            os.environ,
+            {
+                "DASHSCOPE_API_KEY": "",
+                "ALIBABA_CLOUD_ACCESS_KEY_ID": "",
+                "ALIBABA_CLOUD_ACCESS_KEY_SECRET": "",
+            },
+        )
+        self.environment.start()
+        self.application = create_app(self.root, enable_audio_capture=False)
+        self.manager = self.application.state.session_manager
+        self.store = self.application.state.config_store
+        self.engine = FakeEngine()
+        self.manager.register_engine("en", self.engine)
+        self.manager.add_client("en", object())
+        self.frame = b"\x00" * 1_600
+
+    def tearDown(self) -> None:
+        self.environment.stop()
+        self.temporary.cleanup()
+
+    def _assert_routes_without_config_reads(
+        self,
+        count: int,
+        *,
+        expected: bool,
+    ) -> None:
+        with (
+            patch.object(
+                self.store,
+                "load_settings",
+                wraps=self.store.load_settings,
+            ) as settings_reads,
+            patch.object(
+                self.store,
+                "read_env",
+                wraps=self.store.read_env,
+            ) as env_reads,
+            patch.object(
+                self.store,
+                "get_env_value",
+                wraps=self.store.get_env_value,
+            ) as env_value_reads,
+        ):
+            routed = [
+                self.manager.route_audio_frame("en", self.frame)
+                for _ in range(count)
+            ]
+            self.assertEqual(routed, [expected] * count)
+            self.assertEqual(settings_reads.call_count, 0)
+            self.assertEqual(env_reads.call_count, 0)
+            self.assertEqual(env_value_reads.call_count, 0)
+
+    def test_frame_routing_reads_no_config_files_and_tracks_readiness_changes(self) -> None:
+        self.assertTrue(self.store.runtime_needs_setup)
+        self._assert_routes_without_config_reads(120, expected=False)
+        self.assertEqual(self.engine.sent_frames, [])
+
+        self.store.set_api_key("sk-valid-test-key-1234abcd")
+        self.assertFalse(self.store.runtime_needs_setup)
+        self._assert_routes_without_config_reads(80, expected=True)
+        self.assertEqual(len(self.engine.sent_frames), 80)
+
+        self.store.update_settings(
+            {
+                "active_provider": "aidge_bidirectional",
+                "translation_mode": "bidirectional",
+            }
+        )
+        self.assertTrue(self.store.runtime_needs_setup)
+        self._assert_routes_without_config_reads(40, expected=False)
+        self.assertEqual(len(self.engine.sent_frames), 80)
+
+        self.store.set_alibaba_access_keys(
+            "test-access-key-id",
+            "test-access-key-secret",
+        )
+        self.assertFalse(self.store.runtime_needs_setup)
+        self._assert_routes_without_config_reads(40, expected=True)
+        self.assertEqual(len(self.engine.sent_frames), 120)
+
+        self.store.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "")
+        self.assertTrue(self.store.runtime_needs_setup)
+        self._assert_routes_without_config_reads(40, expected=False)
+        self.assertEqual(len(self.engine.sent_frames), 120)
+
+    def test_frame_routing_does_not_wait_for_config_persistence_lock(self) -> None:
+        self.store.set_api_key("sk-valid-test-key-1234abcd")
+        entered_write = threading.Event()
+        release_write = threading.Event()
+
+        def blocked_write(path: Path, content: str, mode: int = 0o600) -> None:
+            entered_write.set()
+            if not release_write.wait(timeout=3.0):
+                raise TimeoutError("test did not release blocked settings write")
+            atomic_write_text(path, content, mode)
+
+        writer_errors: list[Exception] = []
+
+        def switch_to_unconfigured_provider() -> None:
+            try:
+                self.store.update_settings(
+                    {
+                        "active_provider": "aidge_bidirectional",
+                        "translation_mode": "bidirectional",
+                    }
+                )
+            except Exception as error:
+                writer_errors.append(error)
+
+        with patch(
+            "app.config_store._atomic_write_text",
+            side_effect=blocked_write,
+        ):
+            writer = threading.Thread(target=switch_to_unconfigured_provider)
+            writer.start()
+            reader: threading.Thread | None = None
+            try:
+                self.assertTrue(entered_write.wait(timeout=2.0))
+                routed: list[bool] = []
+                reader = threading.Thread(
+                    target=lambda: routed.append(
+                        self.manager.route_audio_frame("en", self.frame)
+                    )
+                )
+                reader.start()
+                reader.join(timeout=1.0)
+                self.assertFalse(
+                    reader.is_alive(),
+                    "audio routing blocked on the config persistence lock",
+                )
+                self.assertEqual(routed, [True])
+                self.assertFalse(self.store.runtime_needs_setup)
+            finally:
+                release_write.set()
+                writer.join(timeout=3.0)
+                if reader is not None:
+                    reader.join(timeout=1.0)
+
+        self.assertFalse(writer.is_alive())
+        self.assertEqual(writer_errors, [])
+        self.assertTrue(self.store.runtime_needs_setup)
+        self.assertFalse(self.manager.route_audio_frame("en", self.frame))
+
+    def test_runtime_snapshot_fails_closed_when_refresh_errors(self) -> None:
+        self.store.set_api_key("sk-valid-test-key-1234abcd")
+        self.assertFalse(self.store.runtime_needs_setup)
+        with (
+            patch.object(
+                self.store,
+                "_compute_needs_setup",
+                side_effect=OSError("settings unavailable"),
+            ),
+            patch("app.config_store.LOGGER.exception") as log_exception,
+        ):
+            self.assertTrue(self.store.refresh_runtime_readiness())
+            log_exception.assert_called_once()
+        self.assertTrue(self.store.runtime_needs_setup)
+        self.assertFalse(self.manager.route_audio_frame("en", self.frame))
 
 
 class BroadcastIsolationTests(unittest.TestCase):
@@ -520,8 +695,14 @@ class StaticSafetyTests(unittest.TestCase):
         self.assertEqual(application.state.session_manager.total_active_clients(), 0)
 
     def test_v1_key_switcher_still_imports_without_certifi(self) -> None:
-        v1_python = ROOT / ".venv" / "bin" / "python"
-        self.assertTrue(v1_python.is_file())
+        executable = "Scripts/python.exe" if sys.platform == "win32" else "bin/python"
+        candidates = [
+            ROOT / ".venv" / executable,
+            ROOT / ".venv-v2" / executable,
+            Path(sys.executable),
+        ]
+        v1_python = next((candidate for candidate in candidates if candidate.is_file()), None)
+        self.assertIsNotNone(v1_python)
         result = subprocess.run(
             [str(v1_python), "-c", "import switch_key"],
             cwd=ROOT / "legacy" / "v1",

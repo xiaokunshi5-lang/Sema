@@ -200,8 +200,11 @@ class ConfigStore:
         self.env_example_path = self.project_root / ".env.example"
         self.settings_path = self.project_root / "config" / "user_settings.json"
         self._lock = threading.RLock()
+        # Fail closed until the initial settings and credentials are loaded.
+        self._runtime_needs_setup = True
         self.ensure_env_file()
         self.load_settings(create_if_missing=True)
+        self.refresh_runtime_readiness()
 
     def ensure_env_file(self) -> bool:
         with self._lock:
@@ -264,6 +267,7 @@ class ConfigStore:
             if not replaced:
                 output.append(replacement)
             _atomic_write_text(self.env_path, "\n".join(output).rstrip() + "\n", mode=0o600)
+            self.refresh_runtime_readiness()
 
     def get_api_key(self) -> str:
         return self.get_env_value("DASHSCOPE_API_KEY").strip()
@@ -274,6 +278,9 @@ class ConfigStore:
 
     @property
     def needs_setup(self) -> bool:
+        return self._compute_needs_setup()
+
+    def _compute_needs_setup(self) -> bool:
         settings = self.load_settings()
         provider = str(settings.get("active_provider") or "qwen")
         if provider == "aidge_bidirectional":
@@ -283,6 +290,24 @@ class ConfigStore:
             )
         valid, _reason = KeyValidator.is_valid_api_key(self.get_api_key())
         return not valid
+
+    @property
+    def runtime_needs_setup(self) -> bool:
+        """Return the published setup snapshot without I/O or lock acquisition."""
+
+        return self._runtime_needs_setup
+
+    def refresh_runtime_readiness(self) -> bool:
+        """Refresh the lock-free runtime snapshot after persisted or external changes."""
+
+        with self._lock:
+            try:
+                snapshot = self._compute_needs_setup()
+            except Exception:
+                LOGGER.exception("failed to refresh runtime readiness; failing closed")
+                snapshot = True
+            self._runtime_needs_setup = snapshot
+            return snapshot
 
     def set_api_key(self, api_key: str) -> str:
         if not (api_key or "").strip():
@@ -297,12 +322,44 @@ class ConfigStore:
     def set_alibaba_access_keys(self, access_key_id: str, access_key_secret: str) -> None:
         access_key_id = access_key_id.strip()
         access_key_secret = access_key_secret.strip()
-        if not access_key_id or not access_key_secret:
-            raise ValueError("阿里云 AccessKey ID 和 Secret 都必须填写")
+        if not access_key_id and not access_key_secret:
+            raise ValueError("请至少填写阿里云 AccessKey ID 或 Secret 中的一项")
         if any(c in access_key_id + access_key_secret for c in "\r\n\0"):
             raise ValueError("密钥包含无效字符")
-        self.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID", access_key_id)
-        self.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET", access_key_secret)
+        if access_key_id:
+            self.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID", access_key_id)
+        if access_key_secret:
+            self.update_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET", access_key_secret)
+
+    @staticmethod
+    def _mask_access_key_id(access_key_id: str) -> str:
+        candidate = access_key_id.strip()
+        if not candidate:
+            return ""
+        if len(candidate) >= 10:
+            return f"{candidate[:4]}****{candidate[-4:]}"
+        if len(candidate) >= 6:
+            return f"{candidate[:2]}****{candidate[-2:]}"
+        return "已配置（已隐藏）"
+
+    def alibaba_credentials_status(self) -> dict[str, Any]:
+        """Return redacted Alibaba Cloud credential status for UI and diagnostics."""
+
+        access_key_id = self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID").strip()
+        access_key_secret = self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET").strip()
+        missing_fields: list[str] = []
+        if not access_key_id:
+            missing_fields.append("access_key_id")
+        if not access_key_secret:
+            missing_fields.append("access_key_secret")
+        return {
+            "access_key_id_configured": bool(access_key_id),
+            "access_key_secret_configured": bool(access_key_secret),
+            "access_key_id_mask": self._mask_access_key_id(access_key_id),
+            "access_key_secret_mask": "********" if access_key_secret else "",
+            "ready": not missing_fields,
+            "missing_fields": missing_fields,
+        }
 
     def load_settings(self, *, create_if_missing: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -452,6 +509,14 @@ class ConfigStore:
             correction_model
             if correction_model in {"qwen-turbo", "qwen-flash"}
             else DEFAULT_SETTINGS["correction_model"]
+        )
+        audio_input = str(
+            normalized.get("audio_input", DEFAULT_SETTINGS["audio_input"])
+        ).strip().casefold()
+        normalized["audio_input"] = (
+            audio_input
+            if audio_input in {"microphone", "system", "both"}
+            else DEFAULT_SETTINGS["audio_input"]
         )
         normalized["correction_gap_ms"] = cls._normalize_int(
             normalized.get("correction_gap_ms"),
@@ -616,6 +681,7 @@ class ConfigStore:
         payload = json.dumps(normalized, ensure_ascii=False, indent=2) + "\n"
         with self._lock:
             _atomic_write_text(self.settings_path, payload, mode=0o600)
+            self.refresh_runtime_readiness()
         return normalized
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -643,4 +709,5 @@ class ConfigStore:
             "key_mask": self.key_mask,
             "api_key_masked": self.key_mask,
             "needs_setup": self.needs_setup,
+            "aidge_credentials": self.alibaba_credentials_status(),
         }

@@ -1,0 +1,780 @@
+.harry-diagnostics-page {
+  min-height: 100vh;
+  padding: 1px 0 28px;
+  background: var(--paper, #f2f4f7);
+}
+
+.harry-diagnostics-launcher {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid rgba(24, 37, 55, 0.16);
+  border-radius: 999px;
+  color: #263345;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 24px rgba(22, 34, 52, 0.14);
+  font-family: var(
+    --workspace-font,
+    "Noto Sans SC Variable",
+    system-ui,
+    sans-serif
+  );
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.harry-diagnostics-launcher.is-settings {
+  bottom: 84px;
+}
+
+.harry-diagnostics-launcher:hover {
+  border-color: #2b66aa;
+  background: #f4f8fe;
+}
+
+.harry-diagnostics-launcher:focus-visible {
+  outline: 2px solid #2b66aa;
+  outline-offset: 2px;
+}
+
+.harry-diagnostics-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(13, 20, 31, 0.42);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.harry-diagnostics-backdrop__inner {
+  display: flex;
+  width: 100%;
+  max-height: calc(100vh - 40px);
+  justify-content: center;
+}
+
+.harry-diagnostics {
+  --hd-bg: #ffffff;
+  --hd-surface: #f4f6f9;
+  --hd-subtle: #eef2f7;
+  --hd-text: #1c2633;
+  --hd-muted: #606c7b;
+  --hd-line: rgba(27, 40, 57, 0.12);
+  --hd-line-strong: rgba(27, 40, 57, 0.2);
+  --hd-accent: #265fa6;
+  --hd-good: #126b4e;
+  --hd-good-bg: #e8f6ef;
+  --hd-warn: #8e5a09;
+  --hd-warn-bg: #fff5db;
+  --hd-error: #a62f37;
+  --hd-error-bg: #fdecef;
+  --hd-neutral: #586575;
+  --hd-neutral-bg: #eaf0f7;
+  display: grid;
+  width: min(840px, calc(100vw - 32px));
+  max-height: calc(100vh - 44px);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  border: 1px solid var(--hd-line-strong);
+  border-radius: 16px;
+  color: var(--hd-text);
+  background: var(--hd-bg);
+  box-shadow: 0 24px 70px rgba(11, 20, 34, 0.26);
+  font-family: var(
+    --workspace-font,
+    "Noto Sans SC Variable",
+    system-ui,
+    "PingFang SC",
+    "Microsoft YaHei UI",
+    sans-serif
+  );
+  font-size: 13px;
+  line-height: 1.45;
+  color-scheme: light;
+}
+
+.harry-diagnostics:not(.is-modal) {
+  width: min(980px, calc(100vw - 40px));
+  max-height: none;
+  margin: 20px auto;
+}
+
+.harry-diagnostics:not(.is-modal) .harry-diagnostics__body {
+  overflow: visible;
+}
+
+.harry-diagnostics__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--hd-line);
+  background: var(--hd-bg);
+}
+
+.harry-diagnostics__title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+}
+
+.harry-diagnostics__title > span:last-child {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.harry-diagnostics__mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgba(38, 95, 166, 0.18);
+  border-radius: 10px;
+  color: var(--hd-accent);
+  background: var(--hd-neutral-bg);
+}
+
+.harry-diagnostics__title small {
+  color: var(--hd-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.harry-diagnostics__title h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.harry-diagnostics__status {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.harry-diagnostics__status i {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.harry-diagnostics__status.is-good {
+  color: var(--hd-good);
+  background: var(--hd-good-bg);
+}
+
+.harry-diagnostics__status.is-warn {
+  color: var(--hd-warn);
+  background: var(--hd-warn-bg);
+}
+
+.harry-diagnostics__status.is-error {
+  color: var(--hd-error);
+  background: var(--hd-error-bg);
+}
+
+.harry-diagnostics__status.is-neutral {
+  color: var(--hd-neutral);
+  background: var(--hd-neutral-bg);
+}
+
+.harry-diagnostics__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.harry-diagnostics__actions button,
+.harry-diagnostics__back {
+  display: inline-flex;
+  min-height: 31px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--hd-line-strong);
+  border-radius: 9px;
+  color: var(--hd-text);
+  background: var(--hd-bg);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.harry-diagnostics__actions button:hover:not(:disabled),
+.harry-diagnostics__back:hover {
+  border-color: var(--hd-accent);
+  background: var(--hd-neutral-bg);
+}
+
+.harry-diagnostics__actions button:focus-visible,
+.harry-diagnostics__back:focus-visible {
+  outline: 2px solid var(--hd-accent);
+  outline-offset: 2px;
+}
+
+.harry-diagnostics__actions button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.harry-diagnostics__actions .harry-diagnostics__close {
+  width: 31px;
+  padding: 0;
+}
+
+.harry-diagnostics__actions .is-spinning {
+  animation: harry-diagnostics-spin 0.9s linear infinite;
+}
+
+@keyframes harry-diagnostics-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.harry-diagnostics__advice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 15px;
+  border-bottom: 1px solid var(--hd-line);
+  color: var(--hd-neutral);
+  background: var(--hd-neutral-bg);
+  font-size: 12px;
+}
+
+.harry-diagnostics__advice.is-good {
+  color: var(--hd-good);
+  background: var(--hd-good-bg);
+}
+
+.harry-diagnostics__advice.is-warn {
+  color: var(--hd-warn);
+  background: var(--hd-warn-bg);
+}
+
+.harry-diagnostics__advice.is-error {
+  color: var(--hd-error);
+  background: var(--hd-error-bg);
+}
+
+.harry-diagnostics__advice > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.harry-diagnostics__advice > span {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.harry-diagnostics__advice strong {
+  font-weight: 700;
+}
+
+.harry-diagnostics__body {
+  display: grid;
+  min-height: 0;
+  gap: 11px;
+  padding: 13px 15px 15px;
+  overflow: auto;
+  scrollbar-color: var(--hd-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.harry-diagnostics__flow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.harry-diagnostics__flow li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--hd-line);
+  border-radius: 11px;
+  background: var(--hd-surface);
+}
+
+.harry-diagnostics__flow-index {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--hd-neutral);
+  background: var(--hd-neutral-bg);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.harry-diagnostics__flow li[data-tone="good"] .harry-diagnostics__flow-index {
+  color: var(--hd-good);
+  background: var(--hd-good-bg);
+}
+
+.harry-diagnostics__flow li[data-tone="warn"] .harry-diagnostics__flow-index {
+  color: var(--hd-warn);
+  background: var(--hd-warn-bg);
+}
+
+.harry-diagnostics__flow li[data-tone="error"] .harry-diagnostics__flow-index {
+  color: var(--hd-error);
+  background: var(--hd-error-bg);
+}
+
+.harry-diagnostics__flow li > span:last-child {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.harry-diagnostics__flow small {
+  color: var(--hd-muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.harry-diagnostics__flow strong {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.harry-diagnostics__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.harry-diagnostics__card {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--hd-line);
+  border-radius: 12px;
+  background: var(--hd-surface);
+}
+
+.harry-diagnostics__card > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.harry-diagnostics__card > header > svg {
+  flex: 0 0 auto;
+  color: var(--hd-muted);
+}
+
+.harry-diagnostics__card h2,
+.harry-diagnostics__timeline h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.harry-diagnostics__card > header > span {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--hd-neutral);
+  background: var(--hd-neutral-bg);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.harry-diagnostics__card > header > span[data-tone="good"] {
+  color: var(--hd-good);
+  background: var(--hd-good-bg);
+}
+
+.harry-diagnostics__card > header > span[data-tone="warn"] {
+  color: var(--hd-warn);
+  background: var(--hd-warn-bg);
+}
+
+.harry-diagnostics__card > header > span[data-tone="error"] {
+  color: var(--hd-error);
+  background: var(--hd-error-bg);
+}
+
+.harry-diagnostics__card > p {
+  margin: 7px 0 9px;
+  color: var(--hd-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.harry-diagnostics__card dl,
+.harry-diagnostics__config dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.harry-diagnostics__card dl > div,
+.harry-diagnostics__config dl > div {
+  display: grid;
+  grid-template-columns: minmax(68px, auto) minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.harry-diagnostics__card dt,
+.harry-diagnostics__config dt {
+  color: var(--hd-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.harry-diagnostics__card dd,
+.harry-diagnostics__config dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  font-weight: 550;
+  text-align: right;
+}
+
+.harry-diagnostics__inline-error {
+  display: grid;
+  gap: 3px;
+  margin-top: 9px;
+  padding: 8px;
+  border: 1px solid rgba(166, 47, 55, 0.2);
+  border-radius: 9px;
+  color: var(--hd-error);
+  background: var(--hd-error-bg);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.harry-diagnostics__meter {
+  height: 5px;
+  margin: 2px 0 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--hd-neutral-bg);
+}
+
+.harry-diagnostics__meter > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--hd-accent), var(--hd-good));
+  transition: width 180ms ease-out;
+}
+
+.harry-diagnostics__note {
+  margin: 9px 0 0 !important;
+  padding-top: 8px;
+  border-top: 1px dashed var(--hd-line);
+  font-size: 10px !important;
+}
+
+.harry-diagnostics__config {
+  padding: 11px 12px;
+}
+
+.harry-diagnostics__config dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 14px;
+}
+
+.harry-diagnostics__timeline {
+  padding: 11px 12px;
+  border: 1px solid var(--hd-line);
+  border-radius: 12px;
+  background: var(--hd-bg);
+}
+
+.harry-diagnostics__timeline > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.harry-diagnostics__timeline > header span {
+  color: var(--hd-muted);
+  font-size: 10px;
+  text-align: right;
+}
+
+.harry-diagnostics__timeline ol {
+  display: grid;
+  max-height: 200px;
+  gap: 4px;
+  margin: 9px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  scrollbar-color: var(--hd-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.harry-diagnostics__timeline li {
+  display: grid;
+  grid-template-columns: 58px 8px minmax(0, 1fr);
+  gap: 7px;
+  align-items: start;
+  padding: 5px 6px;
+  border-radius: 7px;
+  background: var(--hd-surface);
+}
+
+.harry-diagnostics__timeline time {
+  color: var(--hd-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.harry-diagnostics__timeline li > i {
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--hd-neutral);
+}
+
+.harry-diagnostics__timeline li[data-tone="good"] > i {
+  background: var(--hd-good);
+}
+
+.harry-diagnostics__timeline li[data-tone="warn"] > i {
+  background: var(--hd-warn);
+}
+
+.harry-diagnostics__timeline li[data-tone="error"] > i {
+  background: var(--hd-error);
+}
+
+.harry-diagnostics__timeline li > span {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  font-size: 11px;
+}
+
+.harry-diagnostics__timeline li strong {
+  font-weight: 650;
+}
+
+.harry-diagnostics__timeline li span span {
+  color: var(--hd-muted);
+  overflow-wrap: anywhere;
+}
+
+.harry-diagnostics__timeline > p {
+  margin: 9px 0 0;
+  color: var(--hd-muted);
+  font-size: 11px;
+}
+
+.harry-diagnostics__errors {
+  padding: 9px 11px;
+  border: 1px solid rgba(166, 47, 55, 0.22);
+  border-radius: 10px;
+  color: var(--hd-error);
+  background: var(--hd-error-bg);
+  font-size: 11px;
+}
+
+.harry-diagnostics__errors ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.harry-diagnostics__errors li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.harry-diagnostics__errors code {
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.harry-diagnostics__report {
+  padding: 8px 10px;
+  border: 1px solid var(--hd-line);
+  border-radius: 10px;
+  background: var(--hd-surface);
+}
+
+.harry-diagnostics__report summary {
+  color: var(--hd-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.harry-diagnostics__report pre {
+  max-height: 230px;
+  margin: 8px 0 0;
+  padding: 9px;
+  overflow: auto;
+  border-radius: 8px;
+  color: #dce5f2;
+  background: #17212e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.harry-diagnostics__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 15px;
+  border-top: 1px solid var(--hd-line);
+  color: var(--hd-muted);
+  background: var(--hd-surface);
+  font-size: 10px;
+}
+
+.harry-diagnostics__footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@media (max-width: 720px) {
+  .harry-diagnostics__header {
+    flex-wrap: wrap;
+  }
+
+  .harry-diagnostics__status {
+    order: 3;
+    margin-left: 0;
+  }
+
+  .harry-diagnostics__actions {
+    margin-left: auto;
+  }
+
+  .harry-diagnostics__grid,
+  .harry-diagnostics__flow,
+  .harry-diagnostics__config dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .harry-diagnostics-backdrop {
+    align-items: flex-end;
+    padding: 8px;
+  }
+
+  .harry-diagnostics.is-modal {
+    width: 100%;
+    max-height: calc(100vh - 16px);
+    border-radius: 14px;
+  }
+
+  .harry-diagnostics__actions button span {
+    display: none;
+  }
+
+  .harry-diagnostics__actions button {
+    width: 31px;
+    padding: 0;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .harry-diagnostics {
+    --hd-bg: #171c24;
+    --hd-surface: #1e2530;
+    --hd-subtle: #232b37;
+    --hd-text: #e8edf5;
+    --hd-muted: #a3afbf;
+    --hd-line: rgba(226, 235, 247, 0.12);
+    --hd-line-strong: rgba(226, 235, 247, 0.22);
+    --hd-accent: #7db3f3;
+    --hd-good: #73d4ae;
+    --hd-good-bg: rgba(33, 132, 98, 0.2);
+    --hd-warn: #f1c36f;
+    --hd-warn-bg: rgba(167, 112, 25, 0.23);
+    --hd-error: #ff9da3;
+    --hd-error-bg: rgba(171, 53, 62, 0.24);
+    --hd-neutral: #b5c2d4;
+    --hd-neutral-bg: rgba(126, 151, 185, 0.18);
+    color-scheme: dark;
+  }
+
+  .harry-diagnostics-launcher {
+    border-color: rgba(226, 235, 247, 0.22);
+    color: #e8edf5;
+    background: rgba(27, 34, 44, 0.9);
+  }
+
+  .harry-diagnostics-launcher:hover {
+    background: #253142;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .harry-diagnostics__actions .is-spinning {
+    animation: none;
+  }
+
+  .harry-diagnostics__meter > span {
+    transition: none;
+  }
+}

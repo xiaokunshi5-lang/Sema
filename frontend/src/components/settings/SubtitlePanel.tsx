@@ -34,7 +34,7 @@ export function SubtitlePanel({
       >
         <SettingsField
           label="沉浸模式（透明穿透）"
-          help="隐藏底色、边框与缩放手柄，鼠标可操作下层应用"
+          help="隐藏底色、边框与缩放手柄；按住 Alt（macOS 为 Option）拖动悬浮窗，松开恢复穿透"
         >
           <Toggle
             label="沉浸模式（透明穿透）"
@@ -46,7 +46,7 @@ export function SubtitlePanel({
         </SettingsField>
         <SettingsField
           label="锁定穿透（保留底色）"
-          help="锁定标准态交互；可从本页或菜单栏托盘中关闭"
+          help="锁定缩放等标准态交互；按住 Alt（macOS 为 Option）拖动悬浮窗，松开恢复穿透"
         >
           <Toggle
             label="锁定穿透（保留底色）"

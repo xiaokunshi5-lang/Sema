@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -15,8 +16,34 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GLOSSARY_DIR = ROOT / "glossary_bank"
 EXPECTED_PACKS = {"00_base_emergency.json", "01_curated_everyday.json"}
-TARGET_TRIPLE = "aarch64-apple-darwin"
-DEFAULT_OUTPUT = ROOT / "src-tauri" / "binaries" / f"harry-sidecar-{TARGET_TRIPLE}"
+MACOS_TRIPLE = "aarch64-apple-darwin"
+WINDOWS_TRIPLE = "x86_64-pc-windows-msvc"
+
+
+def host_target() -> tuple[str, str, str]:
+    """Return the supported native build target for the current runner."""
+
+    system = platform.system()
+    machine = platform.machine().lower()
+    if system == "Darwin" and machine in {"arm64", "aarch64"}:
+        return "darwin", MACOS_TRIPLE, ""
+    if system == "Windows" and machine in {"amd64", "x86_64"}:
+        return "windows", WINDOWS_TRIPLE, ".exe"
+    raise RuntimeError(
+        "unsupported sidecar build host: "
+        f"{system} {machine}; supported: macOS arm64 and Windows x64"
+    )
+
+
+def default_output() -> Path:
+    try:
+        _, triple, suffix = host_target()
+    except RuntimeError:
+        _, triple, suffix = "unknown", MACOS_TRIPLE, ""
+    return ROOT / "src-tauri" / "binaries" / f"harry-sidecar-{triple}{suffix}"
+
+
+DEFAULT_OUTPUT = default_output()
 
 
 def glossary_count() -> int:
@@ -34,10 +61,11 @@ def glossary_count() -> int:
 
 def check_static() -> list[str]:
     errors: list[str] = []
-    if platform.system() != "Darwin":
-        errors.append("build_sidecar requires macOS")
-    if platform.machine().lower() not in {"arm64", "aarch64"}:
-        errors.append("build_sidecar requires Apple Silicon arm64")
+    try:
+        host_os, _, _ = host_target()
+    except RuntimeError as error:
+        errors.append(str(error))
+        host_os = ""
     found = {path.name for path in GLOSSARY_DIR.glob("*.json")}
     if found != EXPECTED_PACKS:
         errors.append(f"unexpected glossary packs: {sorted(found)}")
@@ -48,22 +76,46 @@ def check_static() -> list[str]:
         count = 999
     if count > 250:
         errors.append(f"glossary count exceeds 250: {count}")
-    for required in (
+    required_inputs = [
         ROOT / "config" / "provider_catalog.json",
-        ROOT / "src-tauri" / "tauri.macos.conf.json",
-        ROOT / "src-tauri" / "Info.plist",
-        ROOT / "src-tauri" / "Entitlements.plist",
         ROOT / "app" / "main.py",
-    ):
+    ]
+    config_name = (
+        "tauri.windows.conf.json"
+        if host_os == "windows"
+        else "tauri.macos.conf.json"
+    )
+    required_inputs.append(ROOT / "src-tauri" / config_name)
+    if host_os == "darwin":
+        required_inputs.extend(
+            (
+                ROOT / "src-tauri" / "Info.plist",
+                ROOT / "src-tauri" / "Entitlements.plist",
+            )
+        )
+    elif host_os == "windows":
+        required_inputs.extend(
+            (
+                ROOT / "src-tauri" / "icons" / "icon.ico",
+                ROOT / "src-tauri" / "icons" / "appearance" / "dark.rgba",
+                ROOT / "src-tauri" / "icons" / "appearance" / "light.rgba",
+            )
+        )
+    for required in required_inputs:
         if not required.is_file():
             errors.append(f"missing packaging input: {required.relative_to(ROOT)}")
-    config = json.loads(
-        (ROOT / "src-tauri" / "tauri.macos.conf.json").read_text(encoding="utf-8")
-    )
-    if "binaries/harry-sidecar" not in config.get("bundle", {}).get("externalBin", []):
-        errors.append("tauri externalBin does not declare binaries/harry-sidecar")
-    if config.get("bundle", {}).get("macOS", {}).get("minimumSystemVersion") != "13.0":
-        errors.append("tauri minimumSystemVersion must be 13.0")
+    config_path = ROOT / "src-tauri" / config_name
+    if config_path.is_file():
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        if "binaries/harry-sidecar" not in config.get("bundle", {}).get("externalBin", []):
+            errors.append("tauri externalBin does not declare binaries/harry-sidecar")
+        if host_os == "darwin" and (
+            config.get("bundle", {}).get("macOS", {}).get("minimumSystemVersion")
+            != "13.0"
+        ):
+            errors.append("tauri minimumSystemVersion must be 13.0")
+        if host_os == "windows" and "nsis" not in config.get("bundle", {}).get("targets", []):
+            errors.append("Windows tauri bundle targets must include nsis")
     return errors
 
 
@@ -83,9 +135,9 @@ def pyinstaller_command(output: Path) -> list[str]:
         "--collect-submodules",
         "sounddevice",
         "--add-data",
-        f"{GLOSSARY_DIR}:glossary_bank",
+        f"{GLOSSARY_DIR}{os.pathsep}glossary_bank",
         "--add-data",
-        f"{ROOT / 'config' / 'provider_catalog.json'}:config",
+        f"{ROOT / 'config' / 'provider_catalog.json'}{os.pathsep}config",
         "--distpath",
         str(ROOT / ".tmp" / "r16-sidecar-dist"),
         "--workpath",
@@ -93,9 +145,11 @@ def pyinstaller_command(output: Path) -> list[str]:
         "--specpath",
         str(ROOT / ".tmp" / "r16-sidecar-spec"),
     ]
+    if sys.platform == "win32":
+        command.extend(["--collect-submodules", "soundcard"])
     frontend_dist = ROOT / "frontend" / "dist"
     if frontend_dist.is_dir():
-        command.extend(["--add-data", f"{frontend_dist}:frontend/dist"])
+        command.extend(["--add-data", f"{frontend_dist}{os.pathsep}frontend/dist"])
     command.append(str(ROOT / "app" / "main.py"))
     _ = output
     return command
@@ -115,7 +169,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     count = glossary_count()
-    print(f"sidecar target={TARGET_TRIPLE} glossary_terms={count}")
+    _, triple, suffix = host_target()
+    print(f"sidecar target={triple} output={args.output.name} glossary_terms={count}")
     if args.check:
         print("SIDECAR-CHECK PASS")
         return 0
@@ -135,13 +190,14 @@ def main(argv: list[str] | None = None) -> int:
     completed = subprocess.run(command, cwd=ROOT, check=False)
     if completed.returncode != 0:
         return completed.returncode
-    built = ROOT / ".tmp" / "r16-sidecar-dist" / "harry-sidecar"
+    built = ROOT / ".tmp" / "r16-sidecar-dist" / f"harry-sidecar{suffix}"
     if not built.is_file():
         print(f"ERROR: PyInstaller did not create {built}", file=sys.stderr)
         return 3
     args.output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built, args.output)
-    args.output.chmod(0o755)
+    if suffix != ".exe":
+        args.output.chmod(0o755)
     print(f"Sidecar written to {args.output}")
     return 0
 

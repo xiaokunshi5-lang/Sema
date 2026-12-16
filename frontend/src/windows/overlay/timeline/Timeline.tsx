@@ -50,6 +50,7 @@ interface TimelineProps {
   settings: UserSettings;
   immersive: boolean;
   browserFallback: boolean;
+  fontScale?: number;
   projection?: boolean;
   projectionFontScale?: number;
   immersiveTextShadow?: string;
@@ -352,6 +353,7 @@ function SubtitleLane({
   settings,
   projection,
   projectionFontScale,
+  fontScale,
   immersive,
   followLive,
   maximumLines,
@@ -365,6 +367,7 @@ function SubtitleLane({
   settings: UserSettings;
   projection: boolean;
   projectionFontScale: number;
+  fontScale: number;
   immersive: boolean;
   followLive: boolean;
   maximumLines: number;
@@ -377,7 +380,8 @@ function SubtitleLane({
   const text = roleText(entry, role);
   const fontSize =
     (source ? settings.source_font_size : settings.target_font_size) *
-    (projection ? projectionFontScale : 1);
+    (projection ? projectionFontScale : 1) *
+    fontScale;
   const lineHeightPx = fontSize * settings.line_height_multiplier;
   const contentKey = `${entry.patchVersion}:${text}`;
   const compact = followLive && maximumLines > 0;
@@ -460,6 +464,7 @@ function TimelineEntryCardComponent({
   directionLabel,
   projection,
   projectionFontScale,
+  fontScale,
   immersive,
   showDivider,
   followLive,
@@ -473,6 +478,7 @@ function TimelineEntryCardComponent({
   directionLabel: string;
   projection: boolean;
   projectionFontScale: number;
+  fontScale: number;
   immersive: boolean;
   showDivider: boolean;
   followLive: boolean;
@@ -502,6 +508,7 @@ function TimelineEntryCardComponent({
     settings.subtitle_alignment,
     projection ? "projection" : "window",
     projectionFontScale,
+    fontScale,
     followLive ? "live" : "history",
     Math.round(availableLaneHeight),
   ].join(":");
@@ -521,8 +528,12 @@ function TimelineEntryCardComponent({
     entry.source.trim().length > 0,
     entry.target.trim().length > 0,
     availableLaneHeight,
-    settings.source_font_size * (projection ? projectionFontScale : 1),
-    settings.target_font_size * (projection ? projectionFontScale : 1),
+    settings.source_font_size *
+      (projection ? projectionFontScale : 1) *
+      fontScale,
+    settings.target_font_size *
+      (projection ? projectionFontScale : 1) *
+      fontScale,
     settings.line_height_multiplier,
     measuredLanes,
   );
@@ -621,6 +632,7 @@ function TimelineEntryCardComponent({
           settings={settings}
           projection={projection}
           projectionFontScale={projectionFontScale}
+          fontScale={fontScale}
           immersive={immersive}
           followLive={followLive}
           maximumLines={budget[role]}
@@ -651,6 +663,7 @@ export function Timeline({
   settings,
   immersive,
   browserFallback,
+  fontScale = 1,
   projection = false,
   projectionFontScale = 1,
   immersiveTextShadow,
@@ -778,6 +791,7 @@ export function Timeline({
               directionLabel={projection ? projectionDirection(entry) : ""}
               projection={projection}
               projectionFontScale={projectionFontScale}
+              fontScale={fontScale}
               immersive={immersive}
               showDivider={
                 settings.show_subtitle_dividers === true &&

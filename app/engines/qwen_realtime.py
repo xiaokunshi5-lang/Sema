@@ -9,7 +9,9 @@ import random
 import ssl
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -47,12 +49,39 @@ MAX_CORPUS_WIRE_BYTES = 6144
 AUTO_COMMIT_LOW_ENERGY_RMS = 380.0
 AUTO_COMMIT_PAUSE_SEC = 2.4
 AUTO_COMMIT_MAX_SEC = 3.8
+MAX_PENDING_SOURCE_TURNS = 32
+INPUT_TRANSCRIPTION_PREFIX = "conversation.item.input_audio_transcription"
 
 EngineCallback = Callable[[dict[str, Any]], None]
 Connector = Callable[..., Any]
 
 
 TERMINAL_STATES = {EngineState.AUTH_ERROR, EngineState.CLOSED}
+
+
+@dataclass(slots=True)
+class _TurnTranscript:
+    """Per-turn transcript state.
+
+    The current Qwen wire contract verified in ADR-007 does not document stable
+    per-event turn identifiers, so turn ownership is inferred from explicit
+    boundaries (speech_started, response.done, and manual commits) and observed
+    event order. Source transcription may complete after response.done; keep
+    those turns separately so a late source final can correct the same sentence
+    without accumulating into the next turn.
+    """
+
+    sentence_id: int
+    started_at: float
+    source_text: str = ""
+    target_text: str = ""
+    source_final: bool = False
+    response_final: bool = False
+    response_seen: bool = False
+    late_source_active: bool = False
+    late_source_commit_marker: int = -1
+    last_final_payload: tuple[str, str] | None = None
+    final_latency_ms: float | None = None
 
 
 def classify_engine_error(
@@ -211,6 +240,8 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         self._audio_energy_lock = threading.Lock()
         self._continuous_speech_sec = 0.0
         self._commit_turn_count = 0
+        self._commits_on_connection = 0
+        self._closed_commits_on_connection = 0
         self._session_update_count = 0
         self._reconnect_attempt = 0
         self._last_backoff_sec = 0.0
@@ -222,6 +253,9 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         self._corpus_suspended = False
 
         self._sentence_id = 0
+        self._current_turn: _TurnTranscript | None = None
+        self._last_turn: _TurnTranscript | None = None
+        self._pending_source_turns: deque[_TurnTranscript] = deque()
         self._source_text = ""
         self._target_text = ""
         self._has_active_response = False
@@ -345,36 +379,174 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         except Exception:
             pass
 
-    def _emit_subtitle(self, *, is_final: bool) -> None:
+    def _sync_legacy_turn_fields(self) -> None:
+        turn = self._current_turn or self._last_turn
+        if turn is None:
+            self._source_text = ""
+            self._target_text = ""
+            self._has_active_response = False
+            self._turn_started_at = 0.0
+            return
+        self._source_text = turn.source_text
+        self._target_text = turn.target_text
+        self._has_active_response = turn.response_seen and not turn.response_final
+        self._turn_started_at = turn.started_at
+
+    def _reset_turn_state_for_connection(self) -> None:
+        """Drop per-connection turn buffers while keeping sentence ids monotonic."""
+
+        self._current_turn = None
+        self._last_turn = None
+        self._pending_source_turns.clear()
+        self._source_text = ""
+        self._target_text = ""
+        self._has_active_response = False
+        self._turn_started_at = 0.0
+        with self._audio_energy_lock:
+            self._commits_on_connection = 0
+            self._closed_commits_on_connection = 0
+
+    def _start_turn(self) -> _TurnTranscript:
+        self._sentence_id += 1
+        turn = _TurnTranscript(
+            sentence_id=self._sentence_id,
+            started_at=time.monotonic(),
+        )
+        self._current_turn = turn
+        self._last_turn = turn
+        self._sync_legacy_turn_fields()
+        return turn
+
+    def _queue_pending_source_turn(self, turn: _TurnTranscript) -> None:
+        if turn.source_final or any(
+            item is turn for item in self._pending_source_turns
+        ):
+            return
+        self._pending_source_turns.append(turn)
+        while len(self._pending_source_turns) > MAX_PENDING_SOURCE_TURNS:
+            self._pending_source_turns.popleft()
+
+    def _remove_pending_source_turn(self, turn: _TurnTranscript) -> None:
+        for index, item in enumerate(self._pending_source_turns):
+            if item is turn:
+                del self._pending_source_turns[index]
+                turn.late_source_active = False
+                return
+
+    def _select_turn_for_source_event(
+        self,
+        *,
+        is_final: bool,
+        replacement_text: str | None = None,
+    ) -> _TurnTranscript:
+        """Choose the turn for a source transcription event.
+
+        Known limitation: ADR-007 does not establish a stable correlation id in
+        transcription events. Terminal source events are matched to the oldest
+        response-finalized turn waiting for its source final, unless the active
+        turn already has matching source deltas. Non-terminal deltas continue on
+        a pending finalized turn while its late-source stream is active and no
+        newer manual commit exists; otherwise they start the next sentence.
+        Reordered terminal events across multiple simultaneously active turns
+        remain inherently ambiguous without provider correlation ids.
+        """
+
+        if self._pending_source_turns:
+            pending = self._pending_source_turns[0]
+            current = self._current_turn
+            if is_final:
+                if (
+                    current is not None
+                    and current is not pending
+                    and not current.response_final
+                    and current.source_text
+                    and replacement_text is not None
+                    and replacement_text == current.source_text
+                ):
+                    return current
+                return pending
+            if current is not None and current is not pending and not current.response_final:
+                return current
+            with self._audio_energy_lock:
+                commits = self._commits_on_connection
+            if pending.late_source_active:
+                if pending.late_source_commit_marker == commits:
+                    return pending
+                return self._start_turn()
+            if not pending.source_text and commits == 0:
+                pending.late_source_active = True
+                pending.late_source_commit_marker = 0
+                return pending
+            return self._start_turn()
+        current = self._current_turn
+        if current is None or current.response_final:
+            return self._start_turn()
+        return current
+
+    def _select_turn_for_response_event(self) -> _TurnTranscript:
+        current = self._current_turn
+        if current is None or current.response_final:
+            return self._start_turn()
+        return current
+
+    def _emit_final_if_ready(self, turn: _TurnTranscript) -> bool:
+        if not turn.response_final:
+            return False
+        payload = (turn.source_text, turn.target_text)
+        if not payload[0] and not payload[1] and not turn.response_seen:
+            return False
+        if turn.last_final_payload == payload:
+            return False
+        turn.last_final_payload = payload
+        self._emit_subtitle(is_final=True, turn=turn)
+        return True
+
+    def _emit_subtitle(
+        self,
+        *,
+        is_final: bool,
+        turn: _TurnTranscript | None = None,
+    ) -> None:
+        active = turn or self._current_turn
+        sentence_id = active.sentence_id if active is not None else self._sentence_id
+        source_text = active.source_text if active is not None else self._source_text
+        target_text = active.target_text if active is not None else self._target_text
+        started_at = active.started_at if active is not None else self._turn_started_at
         now = time.monotonic()
-        ttft_ms = (
-            round((now - self._turn_started_at) * 1_000, 3)
-            if self._turn_started_at and (self._source_text or self._target_text)
+        elapsed_ms = (
+            round((now - started_at) * 1_000, 3)
+            if started_at and (source_text or target_text)
             else None
         )
+        ttft_ms = elapsed_ms
         payload = {
             "type": "subtitle",
-            "id": self._sentence_id,
-            "sentence_id": self._sentence_id,
-            "source_text": self._source_text,
-            "target_text": self._target_text,
-            "source": self._source_text,
-            "target": self._target_text,
+            "id": sentence_id,
+            "sentence_id": sentence_id,
+            "source_text": source_text,
+            "target_text": target_text,
+            "source": source_text,
+            "target": target_text,
             "is_final": is_final,
             "window_id": self.window_id,
             "channel_id": self.channel_id,
             "ttft_ms": ttft_ms,
         }
         if is_final:
-            latency_ms = ttft_ms
+            if active is not None:
+                if active.final_latency_ms is None:
+                    active.final_latency_ms = elapsed_ms
+                latency_ms = active.final_latency_ms
+            else:
+                latency_ms = elapsed_ms
             self._emit_structured(
                 self.on_final,
                 TranscriptFinal(
                     window_id=self.window_id,
                     channel_id=self.channel_id,
-                    sentence_id=self._sentence_id,
-                    source_text=self._source_text,
-                    target_text=self._target_text,
+                    sentence_id=sentence_id,
+                    source_text=source_text,
+                    target_text=target_text,
                     latency_ms=latency_ms,
                 ),
             )
@@ -385,9 +557,9 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
                 TranscriptDelta(
                     window_id=self.window_id,
                     channel_id=self.channel_id,
-                    sentence_id=self._sentence_id,
-                    source_text=self._source_text,
-                    target_text=self._target_text,
+                    sentence_id=sentence_id,
+                    source_text=source_text,
+                    target_text=target_text,
                     ts_ms=int(time.time() * 1_000),
                     ttft_ms=ttft_ms,
                 ),
@@ -467,6 +639,7 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
 
     def _connection_loop(self) -> None:
         while not self._stop_event.is_set():
+            self._reset_turn_state_for_connection()
             connecting_reason = (
                 f"corpus_suspended: {self._last_failure_reason}"
                 if self._corpus_suspended and self._last_failure_reason
@@ -765,48 +938,90 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
             self._mark_healthy()
             return
         if event_type == "input_audio_buffer.speech_started":
-            self._sentence_id += 1
-            self._source_text = ""
-            self._target_text = ""
-            self._has_active_response = False
-            self._turn_started_at = time.monotonic()
-            self._emit_subtitle(is_final=False)
+            turn = self._start_turn()
+            self._emit_subtitle(is_final=False, turn=turn)
             self._mark_healthy()
             return
-        if event_type.startswith("conversation.item.input_audio_transcription"):
-            if self._sentence_id == 0:
-                self._sentence_id = 1
-                self._turn_started_at = time.monotonic()
+        if event_type.startswith(INPUT_TRANSCRIPTION_PREFIX):
+            suffix = event_type[len(INPUT_TRANSCRIPTION_PREFIX) :].casefold()
+            # ADR-007 names .completed; .done is accepted as a terminal alias
+            # without treating arbitrary transcription suffixes as final.
+            is_source_final = suffix in {".completed", ".done"}
             text = data.get("text")
             transcript = data.get("transcript")
             delta = data.get("delta")
+            replacement_text = (
+                str(text)
+                if text is not None
+                else str(transcript)
+                if transcript is not None
+                else None
+            )
+            turn = self._select_turn_for_source_event(
+                is_final=is_source_final,
+                replacement_text=replacement_text,
+            )
             if text is not None:
-                self._source_text = str(text)
+                turn.source_text = str(text)
             elif transcript is not None:
-                self._source_text = str(transcript)
+                turn.source_text = str(transcript)
             elif delta is not None:
-                self._source_text += str(delta)
-            self._emit_subtitle(is_final=False)
+                turn.source_text += str(delta)
+            if is_source_final:
+                turn.source_final = True
+                self._remove_pending_source_turn(turn)
+            if turn.response_final:
+                if is_source_final:
+                    self._emit_final_if_ready(turn)
+                else:
+                    self._emit_subtitle(is_final=False, turn=turn)
+            else:
+                self._emit_subtitle(is_final=False, turn=turn)
+            self._sync_legacy_turn_fields()
             self._mark_healthy()
             return
         if event_type in {"response.text.delta", "response.audio_transcript.delta"}:
-            self._has_active_response = True
-            self._target_text += str(data.get("delta") or data.get("text") or "")
-            self._emit_subtitle(is_final=False)
+            turn = self._select_turn_for_response_event()
+            turn.response_seen = True
+            turn.target_text += str(data.get("delta") or data.get("text") or "")
+            self._sync_legacy_turn_fields()
+            self._emit_subtitle(is_final=False, turn=turn)
             self._mark_healthy()
             return
         if event_type in {"response.text.done", "response.audio_transcript.done"}:
-            self._has_active_response = True
+            turn = self._select_turn_for_response_event()
+            turn.response_seen = True
             text = data.get("text") or data.get("transcript")
             if text is not None:
-                self._target_text = str(text)
-            self._emit_subtitle(is_final=False)
+                turn.target_text = str(text)
+            self._sync_legacy_turn_fields()
+            self._emit_subtitle(is_final=False, turn=turn)
             self._mark_healthy()
             return
         if event_type == "response.done":
-            if self._has_active_response or self._source_text or self._target_text:
-                self._has_active_response = False
-                self._emit_subtitle(is_final=True)
+            turn = self._current_turn
+            if turn is None:
+                with self._audio_energy_lock:
+                    has_open_commit = (
+                        self._commits_on_connection
+                        > self._closed_commits_on_connection
+                    )
+                if has_open_commit:
+                    turn = self._start_turn()
+            if turn is not None and not turn.response_final:
+                turn.response_final = True
+                if not turn.source_final:
+                    with self._audio_energy_lock:
+                        commits = self._commits_on_connection
+                    if not turn.source_text or commits > 0:
+                        turn.late_source_active = True
+                        turn.late_source_commit_marker = commits
+                    self._queue_pending_source_turn(turn)
+                with self._audio_energy_lock:
+                    if self._commits_on_connection > self._closed_commits_on_connection:
+                        self._closed_commits_on_connection += 1
+                self._emit_final_if_ready(turn)
+                self._sync_legacy_turn_fields()
             self._mark_healthy()
             return
         if event_type == "error":
@@ -906,6 +1121,7 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
                 socket.send(json.dumps({"type": "input_audio_buffer.commit"}))
                 with self._audio_energy_lock:
                     self._commit_turn_count += 1
+                    self._commits_on_connection += 1
                 return True
             except Exception:
                 self._close_socket()
@@ -985,6 +1201,7 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         self._reader_thread = None
         self._tx_thread = None
         self._health_thread = None
+        self._reset_turn_state_for_connection()
         self._set_state(EngineState.CLOSED)
 
 

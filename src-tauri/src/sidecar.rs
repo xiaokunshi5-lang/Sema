@@ -148,12 +148,20 @@ pub fn resolve_launch_spec(
 
     if !is_dev {
         let mut packaged_candidates: Vec<PathBuf> = Vec::new();
+        let sidecar_name = format!("harry-sidecar{}", std::env::consts::EXE_SUFFIX);
         if let Some(dir) = resource_dir {
+            packaged_candidates.push(dir.join("binaries").join(&sidecar_name));
+            packaged_candidates.push(dir.join(&sidecar_name));
             packaged_candidates.push(dir.join("binaries").join("harry-sidecar"));
             packaged_candidates.push(dir.join("harry-sidecar"));
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(exe_dir) = exe.parent() {
+                packaged_candidates.push(exe_dir.join(&sidecar_name));
+                packaged_candidates.push(exe_dir.join(format!(
+                    "harry-sidecar-x86_64-pc-windows-msvc{}",
+                    std::env::consts::EXE_SUFFIX
+                )));
                 packaged_candidates.push(exe_dir.join("harry-sidecar"));
                 packaged_candidates.push(exe_dir.join("harry-sidecar-aarch64-apple-darwin"));
             }

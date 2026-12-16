@@ -33,6 +33,7 @@ import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsul
 import {
   isTauriRuntime,
   listenTauriEvent,
+  resolveApiUrl,
   tauriInvoke,
 } from "../lib/backendBridge";
 import {
@@ -55,7 +56,13 @@ import {
 } from "../shared/wsClient";
 import { useSettingsStore } from "../store/settingsStore";
 
-type TabId = "providers" | "audio" | "subtitles" | "glossary" | "general";
+type TabId =
+  | "subtitles"
+  | "audio"
+  | "providers"
+  | "glossary"
+  | "export"
+  | "general";
 
 interface ProjectionMonitor {
   id: string;
@@ -72,24 +79,311 @@ interface ProjectionStatus {
   fontScale: number;
 }
 
-const PROJECTION_SCALES = [1, 1.25, 1.5, 2, 2.5] as const;
+type ProjectionCatalogState = "loading" | "empty" | "ready" | "error";
 
-function storedProjectionScale(): number {
-  try {
-    const stored = Number(localStorage.getItem("harry.projection.fontScale"));
-    if ((PROJECTION_SCALES as readonly number[]).includes(stored)) return stored;
-  } catch {
-    // Keep the default when browser storage is unavailable.
-  }
-  return 1;
+type RealtimeEngineEvent = EngineEvent & {
+  channel_id?: string;
+};
+
+type RealtimeEnginePhase =
+  | "idle"
+  | "connecting"
+  | "ready"
+  | "reconnecting"
+  | "error"
+  | "stopping";
+
+const PROJECTION_SCALES = [1, 1.25, 1.5, 2, 2.5] as const;
+const FAST_HEALTH_PATH = "/api/health?fast=true";
+const FAST_HEALTH_TIMEOUT_MS = 2_000;
+const OVERLAY_CONTROL_TIMEOUT_MS = 8_000;
+const OVERLAY_STATUS_TIMEOUT_MS = 2_000;
+const OVERLAY_START_WAIT_MS = 8_000;
+const OVERLAY_STOP_WAIT_MS = 4_000;
+const OVERLAY_WAIT_STEP_MS = 250;
+const HEALTH_POLL_IDLE_MS = 5_000;
+const HEALTH_POLL_ACTIVE_MS = 3_000;
+const HEALTH_POLL_TRANSITION_MS = 1_500;
+const HEALTH_POLL_DISCONNECTED_MS = 2_000;
+const ENGINE_ERROR_STATES = new Set([
+  "error",
+  "failed",
+  "auth_error",
+  "quota_error",
+  "closed",
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function storedProjectionMonitor(): string {
-  try {
-    return localStorage.getItem("harry.projection.monitorId") || "";
-  } catch {
-    return "";
+function firstString(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
   }
+  return "";
+}
+
+function finiteNumberOrUndefined(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return value;
+}
+
+function normalizeEngineToken(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function extractMainEngineEvent(
+  value: unknown,
+  fallbackChannel = "",
+): RealtimeEngineEvent | null {
+  if (!isRecord(value)) return null;
+  const nested = isRecord(value.engine_state) ? value.engine_state : null;
+  const source =
+    nested && typeof nested.state === "string" ? nested : value;
+  const state = normalizeEngineToken(source.state);
+  if (!state) return null;
+  const channel = firstString(
+    source.channel,
+    source.channel_id,
+    source.window_id,
+    value.channel,
+    value.channel_id,
+    value.window_id,
+    fallbackChannel,
+  ).toLowerCase();
+  if (channel && channel !== "main") return null;
+  const healthStatus =
+    normalizeEngineToken(source.health_status ?? source.healthStatus) || state;
+  const event: RealtimeEngineEvent = {
+    type: "engine_state",
+    state,
+    health_status: healthStatus,
+    reason: firstString(source.reason),
+  };
+  if (source.corpus_suspended === true) event.corpus_suspended = true;
+  const reconnectAttempt = finiteNumberOrUndefined(source.reconnect_attempt);
+  if (reconnectAttempt !== undefined) {
+    event.reconnect_attempt = reconnectAttempt;
+  }
+  const backoffSeconds = finiteNumberOrUndefined(source.backoff_seconds);
+  if (backoffSeconds !== undefined) event.backoff_seconds = backoffSeconds;
+  if (channel) event.channel = channel;
+  const channelId = firstString(source.channel_id, value.channel_id);
+  if (channelId) event.channel_id = channelId;
+  return event;
+}
+
+function engineEventsEqual(
+  current: EngineEvent | null,
+  next: RealtimeEngineEvent | null,
+): boolean {
+  if (current === next) return true;
+  if (!current || !next) return false;
+  return (
+    normalizeEngineToken(current.state) === normalizeEngineToken(next.state) &&
+    normalizeEngineToken(current.health_status) ===
+      normalizeEngineToken(next.health_status) &&
+    firstString(current.reason) === firstString(next.reason) &&
+    (current.reconnect_attempt ?? -1) === (next.reconnect_attempt ?? -1) &&
+    (current.backoff_seconds ?? -1) === (next.backoff_seconds ?? -1) &&
+    Boolean(current.corpus_suspended) === Boolean(next.corpus_suspended)
+  );
+}
+
+function enginePhaseFor(event: EngineEvent | null): RealtimeEnginePhase {
+  const state = normalizeEngineToken(event?.state);
+  const healthStatus = normalizeEngineToken(event?.health_status);
+  if (ENGINE_ERROR_STATES.has(state)) return "error";
+  if (state === "stopping") return "stopping";
+  if (state === "reconnecting") return "reconnecting";
+  if (state === "connecting") return "connecting";
+  if (state === "ready" || healthStatus === "connected") return "ready";
+  if (healthStatus.includes("reconnecting")) return "reconnecting";
+  if (healthStatus.includes("error") || healthStatus === "failed") {
+    return "error";
+  }
+  return "idle";
+}
+
+function engineStatusDetail(
+  event: EngineEvent | null,
+  phase: RealtimeEnginePhase,
+): string {
+  if (!event) return "";
+  const state = normalizeEngineToken(event.state);
+  const reason = firstString(event.reason);
+  if (phase === "error") {
+    const labels: Record<string, string> = {
+      auth_error: "鉴权失败",
+      quota_error: "限流或额度异常",
+      closed: "连接已关闭",
+      error: "连接失败",
+      failed: "连接失败",
+    };
+    const label = labels[state] || (state ? `连接异常（${state}）` : "连接失败");
+    const detail =
+      reason && reason !== state
+        ? `：${reason}`
+        : !labels[state] && state
+          ? `（${state}）`
+          : "";
+    return `${label}${detail}`;
+  }
+  if (phase === "reconnecting") {
+    const attempt =
+      typeof event.reconnect_attempt === "number" &&
+      event.reconnect_attempt > 0
+        ? `第 ${event.reconnect_attempt} 次`
+        : "";
+    const backoff =
+      typeof event.backoff_seconds === "number" && event.backoff_seconds > 0
+        ? `${event.backoff_seconds.toFixed(1)}s 后重试`
+        : "";
+    const reasonDetail =
+      reason && reason !== "reconnecting" && reason !== state
+        ? `（${reason}）`
+        : "";
+    const details = [attempt, backoff].filter(Boolean).join(" · ");
+    return `重连中${details ? ` · ${details}` : ""}${
+      !details ? reasonDetail : ""
+    }`;
+  }
+  return "";
+}
+
+function formatRequestError(error: unknown, fallback = "请求失败"): string {
+  if (error instanceof Error) {
+    const code = firstString((error as Error & { code?: unknown }).code);
+    const message = firstString(error.message);
+    if (message && code && message !== code && !message.includes(code)) {
+      return `${message}（${code}）`;
+    }
+    return message || code || fallback;
+  }
+  if (isRecord(error)) {
+    const code = firstString(error.code);
+    const message = firstString(error.message);
+    const status = finiteNumberOrUndefined(error.status);
+    if (message && code && message !== code && !message.includes(code)) {
+      return `${message}（${code}）`;
+    }
+    if (message) return message;
+    if (code) return code;
+    if (status) return `HTTP ${status}`;
+  }
+  if (typeof error === "string" && error.trim()) return error.trim();
+  return fallback;
+}
+
+function withRequestTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  code: string,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(code));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function fetchFastMainEngineState(): Promise<RealtimeEngineEvent | null> {
+  const url = await resolveApiUrl(FAST_HEALTH_PATH);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => {
+    controller.abort();
+  }, FAST_HEALTH_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(`health_http_${response.status}`);
+    if (!isRecord(payload)) return null;
+    const engineStates = isRecord(payload.engine_states)
+      ? payload.engine_states
+      : null;
+    return (
+      extractMainEngineEvent(engineStates?.main, "main") ||
+      extractMainEngineEvent(payload.engine_state, "main")
+    );
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function normalizeProjectionMonitors(value: unknown): ProjectionMonitor[] | null {
+  if (!Array.isArray(value)) return null;
+  const monitors: ProjectionMonitor[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) continue;
+    const candidate = item as Partial<Record<keyof ProjectionMonitor, unknown>>;
+    if (typeof candidate.id !== "string" || !candidate.id) continue;
+    if (typeof candidate.name !== "string" || !candidate.name) continue;
+    if (
+      typeof candidate.width !== "number" ||
+      !Number.isFinite(candidate.width) ||
+      candidate.width <= 0
+    ) {
+      continue;
+    }
+    if (
+      typeof candidate.height !== "number" ||
+      !Number.isFinite(candidate.height) ||
+      candidate.height <= 0
+    ) {
+      continue;
+    }
+    if (
+      typeof candidate.scaleFactor !== "number" ||
+      !Number.isFinite(candidate.scaleFactor) ||
+      candidate.scaleFactor <= 0
+    ) {
+      continue;
+    }
+    monitors.push({
+      id: candidate.id,
+      name: candidate.name,
+      width: candidate.width,
+      height: candidate.height,
+      scaleFactor: candidate.scaleFactor,
+      primary: candidate.primary === true,
+    });
+  }
+  return monitors;
+}
+
+function normalizeProjectionStatus(value: unknown): ProjectionStatus | null {
+  if (typeof value !== "object" || value === null) return null;
+  const candidate = value as Partial<Record<keyof ProjectionStatus, unknown>>;
+  if (typeof candidate.active !== "boolean") return null;
+  const fontScale =
+    typeof candidate.fontScale === "number" &&
+    (PROJECTION_SCALES as readonly number[]).includes(candidate.fontScale)
+      ? candidate.fontScale
+      : 1;
+  return {
+    active: candidate.active,
+    monitorId:
+      typeof candidate.monitorId === "string" && candidate.monitorId
+        ? candidate.monitorId
+        : null,
+    fontScale,
+  };
 }
 
 const TABS: Array<{
@@ -97,12 +391,40 @@ const TABS: Array<{
   label: string;
   icon: typeof SlidersHorizontal;
 }> = [
-  { id: "providers", label: "模型与服务", icon: SlidersHorizontal },
-  { id: "audio", label: "声音与语言", icon: Mic2 },
   { id: "subtitles", label: "字幕与外观", icon: Captions },
+  { id: "audio", label: "声音与语言", icon: Mic2 },
+  { id: "providers", label: "模型与服务", icon: SlidersHorizontal },
   { id: "glossary", label: "热词与总结", icon: BookOpenText },
+  { id: "export", label: "保存与导出", icon: Download },
   { id: "general", label: "通用与诊断", icon: Gauge },
 ];
+
+// Mirrors Mimi's hash-addressable settings categories while keeping HARRY's
+// own section ids stable for existing deep links and tests.
+const TAB_HASH_ALIASES: Record<string, TabId> = {
+  subtitles: "subtitles",
+  "subtitle-settings": "subtitles",
+  captions: "subtitles",
+  audio: "audio",
+  voice: "audio",
+  "voice-settings": "audio",
+  providers: "providers",
+  service: "providers",
+  models: "providers",
+  glossary: "glossary",
+  hotwords: "glossary",
+  export: "export",
+  "save-export": "export",
+  "session-export": "export",
+  general: "general",
+  diagnostics: "general",
+  "application-settings": "general",
+};
+
+function tabFromHash(hash: string): TabId | null {
+  const normalized = hash.replace(/^#/, "").trim().toLowerCase();
+  return TAB_HASH_ALIASES[normalized] || null;
+}
 
 // Settings only subscribes to the passive /ws/config feed, never /ws/main.
 const CONFIG_SOCKET_CHANNEL = "config";
@@ -128,12 +450,27 @@ type BrowserFallbackHost = {
 };
 
 export function configSyncOptions(
-  event: Pick<EngineEvent, "needs_setup" | "key_mask">,
-): { needsSetup?: boolean; keyMask?: string } {
-  return {
+  event: Pick<
+    EngineEvent,
+    "needs_setup" | "key_mask" | "aidge_credentials"
+  >,
+): {
+  needsSetup?: boolean;
+  keyMask?: string;
+  aidgeCredentials?: NonNullable<EngineEvent["aidge_credentials"]>;
+} {
+  const options: {
+    needsSetup?: boolean;
+    keyMask?: string;
+    aidgeCredentials?: NonNullable<EngineEvent["aidge_credentials"]>;
+  } = {
     needsSetup: event.needs_setup,
     keyMask: event.key_mask,
   };
+  if (event.aidge_credentials) {
+    options.aidgeCredentials = event.aidge_credentials;
+  }
+  return options;
 }
 
 export function fallbackUrlForLaunch(
@@ -248,7 +585,10 @@ export function SettingsView() {
     resizeSidebar(widths[event.key], true);
   }
 
-  const [activeTab, setActiveTab] = useState<TabId>("providers");
+  const [activeTab, setActiveTab] = useState<TabId>(
+    () => tabFromHash(window.location.hash) || "providers",
+  );
+  const initialCategoryResolved = useRef(false);
   const nativeRuntime = isTauriRuntime();
   const t = projectionMessage;
   const [overlayStatus, setOverlayStatus] = useState<OverlayStatus>(
@@ -258,10 +598,16 @@ export function SettingsView() {
     null,
   );
   const [overlayError, setOverlayError] = useState("");
+  const [liveEngineState, setLiveEngineState] =
+    useState<RealtimeEngineEvent | null>(null);
   const [auxiliaryError, setAuxiliaryError] = useState("");
-  const [projectionMonitors, setProjectionMonitors] = useState<ProjectionMonitor[]>([]);
-  const [projectionMonitorId, setProjectionMonitorId] = useState(storedProjectionMonitor);
-  const [projectionFontScale, setProjectionFontScale] = useState(storedProjectionScale);
+  const [projectionMonitors, setProjectionMonitors] = useState<ProjectionMonitor[] | null>(
+    nativeRuntime ? null : [],
+  );
+  const [projectionCatalogState, setProjectionCatalogState] =
+    useState<ProjectionCatalogState>(nativeRuntime ? "loading" : "ready");
+  const [projectionMonitorId, setProjectionMonitorId] = useState("");
+  const [projectionFontScale, setProjectionFontScale] = useState(1);
   const [projectionActive, setProjectionActive] = useState(false);
   const [projectionBusy, setProjectionBusy] = useState(false);
   const [projectionError, setProjectionError] = useState("");
@@ -275,6 +621,12 @@ export function SettingsView() {
   const mountedRef = useRef(true);
   const overlayBusyRef = useRef(false);
   const overlayStatusRequestId = useRef(0);
+  const projectionRequestId = useRef(0);
+  const engineStateRevisionRef = useRef(0);
+  const healthRefreshInFlightRef = useRef(false);
+  const healthRefreshQueuedRef = useRef(false);
+  const lastHealthAttemptAtRef = useRef(0);
+  const configSocketPhaseRef = useRef<SocketPhase>("idle");
   const {
     status,
     saveState,
@@ -300,11 +652,40 @@ export function SettingsView() {
     void init();
   }, [init]);
 
+  const selectTab = useCallback((tab: TabId) => {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    if (url.hash !== `#${tab}`) {
+      url.hash = tab;
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, []);
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      const next = tabFromHash(window.location.hash);
+      if (next) setActiveTab(next);
+    };
+    window.addEventListener("hashchange", syncFromHash);
+    return () => window.removeEventListener("hashchange", syncFromHash);
+  }, []);
+
+  useEffect(() => {
+    if (status !== "ready" || initialCategoryResolved.current) return;
+    initialCategoryResolved.current = true;
+    if (tabFromHash(window.location.hash)) return;
+    selectTab((config?.needs_setup ?? true) ? "providers" : "subtitles");
+  }, [config?.needs_setup, selectTab, status]);
+
   const refreshOverlayStatus =
     useCallback(async (): Promise<OverlayStatus | null> => {
       const requestId = ++overlayStatusRequestId.current;
       try {
-        const nextStatus = await getOverlayStatus();
+        const nextStatus = await withRequestTimeout(
+          getOverlayStatus(),
+          OVERLAY_STATUS_TIMEOUT_MS,
+          "overlay_status_timeout",
+        );
         if (
           mountedRef.current &&
           requestId === overlayStatusRequestId.current
@@ -317,6 +698,51 @@ export function SettingsView() {
       }
     }, []);
 
+  const refreshRealtimeEngineState = useCallback(async (): Promise<void> => {
+    if (!mountedRef.current) return;
+    if (healthRefreshInFlightRef.current) {
+      healthRefreshQueuedRef.current = true;
+      return;
+    }
+    healthRefreshInFlightRef.current = true;
+    lastHealthAttemptAtRef.current = Date.now();
+    try {
+      do {
+        healthRefreshQueuedRef.current = false;
+        const revisionAtStart = engineStateRevisionRef.current;
+        try {
+          const next = await fetchFastMainEngineState();
+          if (!mountedRef.current) return;
+          if (
+            next &&
+            revisionAtStart === engineStateRevisionRef.current
+          ) {
+            setLiveEngineState((current) =>
+              engineEventsEqual(current, next) ? current : next,
+            );
+          }
+        } catch {
+          // Fast health is a best-effort fallback; passive socket pushes remain authoritative.
+        }
+      } while (healthRefreshQueuedRef.current && mountedRef.current);
+    } finally {
+      healthRefreshInFlightRef.current = false;
+    }
+  }, []);
+
+  const requestRealtimeEngineStateRefresh = useCallback(
+    (minIntervalMs = 0) => {
+      if (
+        minIntervalMs > 0 &&
+        Date.now() - lastHealthAttemptAtRef.current < minIntervalMs
+      ) {
+        return;
+      }
+      void refreshRealtimeEngineState();
+    },
+    [refreshRealtimeEngineState],
+  );
+
   useEffect(() => {
     mountedRef.current = true;
     void refreshOverlayStatus();
@@ -325,14 +751,77 @@ export function SettingsView() {
     };
   }, [refreshOverlayStatus]);
 
+  useEffect(() => {
+    if (status !== "ready") return;
+    void refreshRealtimeEngineState();
+  }, [refreshRealtimeEngineState, status]);
+
+  const pollEngineSnapshot = extractMainEngineEvent(
+    liveEngineState ?? config?.engine_states?.main,
+    "main",
+  );
+  const pollEnginePhase = enginePhaseFor(pollEngineSnapshot);
+  const pollRealtimeActive = isOverlayRealtimeActive(overlayStatus);
+  const healthPollDelay =
+    configSocketPhase === "closed"
+      ? HEALTH_POLL_DISCONNECTED_MS
+      : overlayAction !== null ||
+          pollEnginePhase === "connecting" ||
+          pollEnginePhase === "reconnecting" ||
+          (pollRealtimeActive && pollEnginePhase === "idle")
+        ? HEALTH_POLL_TRANSITION_MS
+        : pollRealtimeActive
+          ? HEALTH_POLL_ACTIVE_MS
+          : HEALTH_POLL_IDLE_MS;
+
+  useEffect(() => {
+    if (status !== "ready") return;
+    let disposed = false;
+    let timer: number | null = null;
+    const schedule = () => {
+      if (disposed) return;
+      timer = window.setTimeout(async () => {
+        timer = null;
+        if (disposed) return;
+        if (
+          typeof document === "undefined" ||
+          document.visibilityState !== "hidden"
+        ) {
+          await refreshRealtimeEngineState();
+        }
+        schedule();
+      }, healthPollDelay);
+    };
+    schedule();
+    return () => {
+      disposed = true;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+  }, [healthPollDelay, refreshRealtimeEngineState, status]);
+
   const refreshProjectionState = useCallback(async () => {
     if (!nativeRuntime) return;
+    const requestId = ++projectionRequestId.current;
+    setProjectionCatalogState((current) =>
+      current === "ready" || current === "empty" ? current : "loading",
+    );
+    setProjectionError("");
     try {
-      const [monitors, projection] = await Promise.all([
-        tauriInvoke<ProjectionMonitor[]>("overlay_list_projection_monitors"),
-        tauriInvoke<ProjectionStatus>("overlay_get_projection_state"),
+      const [monitorPayload, projectionPayload] = await Promise.all([
+        tauriInvoke<unknown>("overlay_list_projection_monitors"),
+        tauriInvoke<unknown>("overlay_get_projection_state"),
       ]);
+      const monitors = normalizeProjectionMonitors(monitorPayload);
+      const projection = normalizeProjectionStatus(projectionPayload);
+      if (!monitors || !projection) {
+        throw new Error(t("无法读取显示器信息"));
+      }
+      if (!mountedRef.current || requestId !== projectionRequestId.current) return;
       setProjectionMonitors(monitors);
+      setProjectionCatalogState(monitors.length === 0 ? "empty" : "ready");
       setProjectionActive(projection.active);
       if (projection.active) setProjectionFontScale(projection.fontScale);
       if (
@@ -350,11 +839,15 @@ export function SettingsView() {
       }
       setProjectionError("");
     } catch (requestError) {
-      setProjectionError(
-        requestError instanceof Error
-          ? requestError.message
-          : t("无法读取显示器信息"),
-      );
+      if (!mountedRef.current || requestId !== projectionRequestId.current) return;
+      setProjectionCatalogState("error");
+      let errorMessage = t("无法读取显示器信息");
+      if (requestError instanceof Error && requestError.message) {
+        errorMessage = requestError.message;
+      } else if (typeof requestError === "string" && requestError) {
+        errorMessage = requestError;
+      }
+      setProjectionError(errorMessage);
     }
   }, [nativeRuntime, t]);
 
@@ -385,13 +878,14 @@ export function SettingsView() {
 
   useEffect(() => {
     const refreshWhenActive = () => {
-      if (overlayBusyRef.current) return;
       if (
-        document.visibilityState === "visible" ||
-        document.hasFocus()
+        document.visibilityState !== "visible" &&
+        !document.hasFocus()
       ) {
-        void refreshOverlayStatus();
+        return;
       }
+      if (status === "ready") void refreshRealtimeEngineState();
+      if (!overlayBusyRef.current) void refreshOverlayStatus();
     };
     window.addEventListener("focus", refreshWhenActive);
     document.addEventListener("visibilitychange", refreshWhenActive);
@@ -399,7 +893,7 @@ export function SettingsView() {
       window.removeEventListener("focus", refreshWhenActive);
       document.removeEventListener("visibilitychange", refreshWhenActive);
     };
-  }, [refreshOverlayStatus]);
+  }, [refreshOverlayStatus, refreshRealtimeEngineState, status]);
 
   useEffect(() => {
     let active = true;
@@ -416,11 +910,35 @@ export function SettingsView() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const applyEnginePush = (value: unknown, fallbackChannel = "") => {
+      const pushed = extractMainEngineEvent(value, fallbackChannel);
+      if (!pushed) return;
+      engineStateRevisionRef.current += 1;
+      setLiveEngineState((current) =>
+        engineEventsEqual(current, pushed) ? current : pushed,
+      );
+    };
     const socket = new ChannelSocket(CONFIG_SOCKET_CHANNEL, {
-      onPhase: setConfigSocketPhase,
+      onPhase: (phase) => {
+        if (!active) return;
+        const previousPhase = configSocketPhaseRef.current;
+        configSocketPhaseRef.current = phase;
+        setConfigSocketPhase(phase);
+        if (phase === "open" && previousPhase === "closed") {
+          requestRealtimeEngineStateRefresh();
+        }
+      },
       onEvent: (event) => {
+        if (!active) return;
+        if (event.type === "engine_state") {
+          applyEnginePush(event);
+        }
         if (event.type === "config_updated" && event.settings) {
           syncExternalSettings(event.settings, configSyncOptions(event));
+          if (isRecord(event) && isRecord(event.engine_states)) {
+            applyEnginePush(event.engine_states.main, "main");
+          }
         }
         if (
           event.type === "overlay_status" &&
@@ -430,12 +948,21 @@ export function SettingsView() {
           overlayStatusRequestId.current += 1;
           setOverlayStatus((current) => ({ ...current, ...event.overlay }));
           setOverlayError("");
+          if (
+            event.overlay.visible === true ||
+            event.overlay.realtime_enabled === true
+          ) {
+            requestRealtimeEngineStateRefresh(500);
+          }
         }
       },
     });
     socket.connect();
-    return () => socket.close();
-  }, [syncExternalSettings]);
+    return () => {
+      active = false;
+      socket.close();
+    };
+  }, [requestRealtimeEngineStateRefresh, syncExternalSettings]);
 
   if (status === "loading" || status === "idle") {
     return (
@@ -459,36 +986,112 @@ export function SettingsView() {
   }
 
   const needsSetup = config?.needs_setup ?? true;
+  const projectionMonitorList = projectionMonitors ?? [];
+  const projectionCatalogUnavailable =
+    projectionCatalogState === "loading" ||
+    projectionCatalogState === "error" ||
+    projectionMonitorList.length === 0;
+  const selectedProjectionMonitorAvailable = projectionMonitorList.some(
+    (monitor) => monitor.id === projectionMonitorId,
+  );
   const apiKeyMask = config?.api_key_masked || config?.key_mask || "";
   const activeLabel = TABS.find((tab) => tab.id === activeTab)?.label || "";
-  const mainEngine = config?.engine_states?.main;
+  const configMainEngine = extractMainEngineEvent(
+    config?.engine_states?.main,
+    "main",
+  );
+  const mainEngine = liveEngineState ?? configMainEngine;
+  const rawEngineState = normalizeEngineToken(mainEngine?.state);
+  const rawEnginePhase = enginePhaseFor(mainEngine);
   const overlayBusy = overlayAction !== null;
   const isRealtimeOn = isOverlayRealtimeActive(overlayStatus);
-  const overlayStateText = overlayBusy
-    ? "正在切换…"
-    : isRealtimeOn
-      ? "实时翻译已开启"
-      : needsSetup
-        ? "配置密钥后可开启实时翻译"
-        : overlayStatus.visible
-          ? "实时翻译已关闭，悬浮窗仍可见"
-          : "已待机（悬浮窗已隐藏）";
+  const connectionPhase: RealtimeEnginePhase =
+    overlayAction === "hide"
+      ? "stopping"
+      : overlayAction === "launch"
+        ? "connecting"
+        : !isRealtimeOn
+          ? "idle"
+          : rawEnginePhase === "idle"
+            ? "connecting"
+            : rawEnginePhase;
+  const connectionDetail = engineStatusDetail(mainEngine, connectionPhase);
+  const capsuleEngineState =
+    connectionPhase === "idle"
+      ? "idle"
+      : connectionPhase === "stopping"
+        ? "closed"
+        : connectionPhase === "error"
+          ? rawEngineState && ENGINE_ERROR_STATES.has(rawEngineState)
+            ? rawEngineState
+            : "error"
+          : connectionPhase;
+  const rawHealthStatus =
+    normalizeEngineToken(mainEngine?.health_status) || rawEngineState;
+  const capsuleHealthStatus =
+    connectionPhase === "idle"
+      ? "idle"
+      : connectionPhase === "stopping"
+        ? "closed"
+        : connectionPhase === "error"
+          ? rawEngineState || "error"
+          : connectionPhase === "connecting" &&
+              (rawEnginePhase === "idle" || overlayAction === "launch")
+            ? "connecting"
+            : rawHealthStatus || connectionPhase;
+  const capsuleReason = needsSetup
+    ? "needs_setup"
+    : connectionPhase === "idle"
+      ? "realtime_disabled"
+      : firstString(mainEngine?.reason);
+  const connectionError =
+    !needsSetup && isRealtimeOn && connectionPhase === "error"
+      ? connectionDetail || "连接失败"
+      : "";
+  const overlayStateText = needsSetup
+    ? "配置密钥后可开启实时翻译"
+    : overlayAction === "hide"
+      ? "正在停止实时翻译…"
+      : overlayAction === "launch"
+        ? "正在连接实时翻译…"
+        : isRealtimeOn
+          ? connectionPhase === "ready"
+            ? "实时翻译已开启 · 已连接"
+            : connectionPhase === "reconnecting"
+              ? `实时翻译已开启 · ${connectionDetail || "重连中"}`
+              : connectionPhase === "error"
+                ? `实时翻译出错 · ${connectionDetail || "连接失败"}`
+                : connectionPhase === "stopping"
+                  ? "正在停止实时翻译…"
+                  : "实时翻译已开启 · 正在连接"
+          : overlayStatus.visible
+            ? "实时翻译已关闭，悬浮窗仍可见"
+            : "实时翻译已停止 · 已待机（悬浮窗已隐藏）";
 
   const waitForAuthoritativeStatus = async (
     expectedEnabled: boolean,
-    allowStarting: boolean,
+    waitForStart: boolean,
   ): Promise<OverlayStatus | null> => {
-    const attempts = allowStarting ? 13 : 1;
+    const timeoutMs = expectedEnabled
+      ? waitForStart
+        ? OVERLAY_START_WAIT_MS
+        : 1_500
+      : OVERLAY_STOP_WAIT_MS;
+    const deadline = Date.now() + timeoutMs;
     let latest: OverlayStatus | null = null;
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
+    while (mountedRef.current) {
       latest = await refreshOverlayStatus();
-      if (!latest) return null;
-      const confirmed = expectedEnabled
-        ? isOverlayRealtimeActive(latest)
-        : latest.visible !== true && latest.realtime_enabled === false;
-      if (confirmed || attempt === attempts - 1) return latest;
+      if (!mountedRef.current) return null;
+      const confirmed = latest
+        ? expectedEnabled
+          ? isOverlayRealtimeActive(latest)
+          : latest.visible !== true && latest.realtime_enabled === false
+        : false;
+      if (confirmed) return latest;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return latest;
       await new Promise<void>((resolve) => {
-        window.setTimeout(resolve, 150);
+        window.setTimeout(resolve, Math.min(OVERLAY_WAIT_STEP_MS, remaining));
       });
     }
     return latest;
@@ -505,12 +1108,24 @@ export function SettingsView() {
     setOverlayAction(nextEnabled ? "launch" : "hide");
     setOverlayError("");
     try {
-      const result = nextEnabled ? await launchOverlay() : await hideOverlay();
+      const result = nextEnabled
+        ? await withRequestTimeout(
+            launchOverlay(),
+            OVERLAY_CONTROL_TIMEOUT_MS,
+            "overlay_launch_timeout",
+          )
+        : await withRequestTimeout(
+            hideOverlay(),
+            OVERLAY_CONTROL_TIMEOUT_MS,
+            "overlay_hide_timeout",
+          );
+      if (!mountedRef.current) return;
       const browserFallbackUrl = nextEnabled
         ? fallbackUrlForLaunch(result)
         : null;
       if (result.ok === false) {
         const current = await refreshOverlayStatus();
+        if (!mountedRef.current) return;
         const truthDetail =
           current === null
             ? ""
@@ -522,10 +1137,16 @@ export function SettingsView() {
         const stopDetail = current?.stop_error
           ? `；停止错误：${current.stop_error}`
           : "";
+        const failureCode =
+          firstString(result.stop_error, result.action) ||
+          "realtime_switch_failed";
+        const rawMessage =
+          firstString(result.message) || "实时翻译切换未完成";
+        const failureMessage = rawMessage.includes(failureCode)
+          ? rawMessage
+          : `${rawMessage}（${failureCode}）`;
         setOverlayError(
-          `${nextEnabled ? "开启" : "关闭"}实时翻译失败：${
-            result.message || "实时翻译切换未完成"
-          }${truthDetail}${stopDetail}`,
+          `${nextEnabled ? "开启" : "关闭"}实时翻译失败：${failureMessage}${truthDetail}${stopDetail}`,
         );
         return;
       }
@@ -533,6 +1154,7 @@ export function SettingsView() {
       if (browserFallbackUrl) {
         const opened = openBrowserFallback(browserFallbackUrl);
         await refreshOverlayStatus();
+        if (!mountedRef.current) return;
         setOverlayError(
           opened === "new_tab"
             ? "原生壳不可用，已打开浏览器辅助大屏；实时翻译开关未开启"
@@ -547,6 +1169,7 @@ export function SettingsView() {
         nextEnabled,
         nextEnabled && result.action === "starting",
       );
+      if (!mountedRef.current) return;
       if (!current) {
         throw new Error("无法读取实时翻译真实状态");
       }
@@ -554,14 +1177,26 @@ export function SettingsView() {
         ? isOverlayRealtimeActive(current)
         : current.visible !== true && current.realtime_enabled === false;
       if (!confirmed) {
+        const failureCode = nextEnabled
+          ? result.action === "starting"
+            ? "realtime_start_timeout"
+            : "realtime_launch_unconfirmed"
+          : "realtime_stop_unconfirmed";
+        const stopDetail = current.stop_error
+          ? `；停止错误：${current.stop_error}`
+          : "";
         setOverlayError(
           nextEnabled
-            ? "实时翻译未能开启，开关仍保持后端真实状态"
-            : "实时翻译未能完全关闭，请检查悬浮窗与音频状态",
+            ? `实时翻译未能开启，开关仍保持后端真实状态（${failureCode}）`
+            : `实时翻译未能完全关闭，请检查悬浮窗与音频状态（${failureCode}）${stopDetail}`,
         );
+        return;
       }
+      setOverlayError("");
+      requestRealtimeEngineStateRefresh();
     } catch (requestError) {
       const current = await refreshOverlayStatus();
+      if (!mountedRef.current) return;
       const truthDetail =
         current === null
           ? "；无法确认服务端状态"
@@ -570,10 +1205,7 @@ export function SettingsView() {
             : current.visible
               ? "；悬浮窗仍可见"
               : "；已回退到关闭状态";
-      const message =
-        requestError instanceof Error
-          ? requestError.message
-          : "请求失败";
+      const message = formatRequestError(requestError);
       const stopDetail = current?.stop_error
         ? `；停止错误：${current.stop_error}`
         : "";
@@ -582,7 +1214,7 @@ export function SettingsView() {
       );
     } finally {
       overlayBusyRef.current = false;
-      setOverlayAction(null);
+      if (mountedRef.current) setOverlayAction(null);
     }
   };
   const syncTitle =
@@ -657,11 +1289,6 @@ export function SettingsView() {
     const scale = Number(value);
     if (!(PROJECTION_SCALES as readonly number[]).includes(scale)) return;
     setProjectionFontScale(scale);
-    try {
-      localStorage.setItem("harry.projection.fontScale", String(scale));
-    } catch {
-      // The active projection can still use this value for the current run.
-    }
     if (!nativeRuntime) return;
     try {
       const projection = await tauriInvoke<ProjectionStatus>(
@@ -680,11 +1307,6 @@ export function SettingsView() {
 
   const updateProjectionMonitor = async (monitorId: string) => {
     setProjectionMonitorId(monitorId);
-    try {
-      localStorage.setItem("harry.projection.monitorId", monitorId);
-    } catch {
-      // The selection remains active for the current settings window.
-    }
     if (!projectionActive || projectionBusy) return;
     setProjectionBusy(true);
     setProjectionError("");
@@ -754,7 +1376,7 @@ export function SettingsView() {
     <Tabs.Root
       className="settings-tabs-root"
       value={activeTab}
-      onValueChange={(value) => setActiveTab(value as TabId)}
+      onValueChange={(value) => selectTab(value as TabId)}
     >
     <main
       className="settings-shell"
@@ -841,13 +1463,16 @@ export function SettingsView() {
             <h1>{activeLabel}</h1>
           </div>
           <div className="settings-realtime-actions">
-            <div className="settings-topbar__status">
+            <div
+              className="settings-topbar__status"
+              data-engine-state={connectionPhase}
+            >
               <span className="settings-engine-pill">
                 <LanguageStatusCapsule
                   compact
-                  engineState={mainEngine?.state || "idle"}
-                  healthStatus={mainEngine?.health_status || mainEngine?.state || "idle"}
-                  reason={mainEngine?.reason || (needsSetup ? "needs_setup" : "")}
+                  engineState={capsuleEngineState}
+                  healthStatus={capsuleHealthStatus}
+                  reason={capsuleReason}
                   backoffSeconds={mainEngine?.backoff_seconds}
                   reconnectAttempt={mainEngine?.reconnect_attempt}
                   needsSetup={needsSetup}
@@ -871,9 +1496,13 @@ export function SettingsView() {
                 busy={overlayBusy}
                 label="实时翻译"
                 ariaDescribedBy={
-                  overlayError
-                    ? "realtime-switch-state realtime-switch-error"
-                    : "realtime-switch-state"
+                  [
+                    "realtime-switch-state",
+                    overlayError ? "realtime-switch-error" : "",
+                    connectionError ? "realtime-engine-error" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
                 }
                 className="settings-realtime-switch__toggle"
                 onChange={(nextEnabled) => {
@@ -927,6 +1556,15 @@ export function SettingsView() {
               {overlayError}
             </small>
           ) : null}
+          {connectionError ? (
+            <small
+              id="realtime-engine-error"
+              role="alert"
+              className="settings-action-feedback settings-action-feedback--error"
+            >
+              翻译服务连接出错：{connectionError}
+            </small>
+          ) : null}
         </div>
 
         <div className="settings-scroll">
@@ -943,7 +1581,9 @@ export function SettingsView() {
                     draft={draft}
                     catalog={catalog}
                     apiKeyMask={apiKeyMask}
+                    aidgeCredentials={config?.aidge_credentials ?? null}
                     needsSetup={needsSetup}
+                    saveState={saveState}
                     error={error}
                     testState={testState}
                     testResult={testResult}
@@ -972,12 +1612,16 @@ export function SettingsView() {
                           <Select
                             value={projectionMonitorId}
                             onChange={(value) => void updateProjectionMonitor(value)}
-                            disabled={projectionBusy || projectionMonitors.length === 0}
+                            disabled={projectionBusy || projectionCatalogUnavailable}
                             ariaLabel={t("投屏屏幕")}
                           >
-                            {projectionMonitors.length === 0 ? (
+                            {projectionCatalogState === "loading" ? (
+                              <option value="">{t("正在读取显示器…")}</option>
+                            ) : projectionCatalogState === "error" ? (
+                              <option value="">{t("显示器信息不可用")}</option>
+                            ) : projectionMonitorList.length === 0 ? (
                               <option value="">{t("没有可用显示器")}</option>
-                            ) : projectionMonitors.map((monitor) => (
+                            ) : projectionMonitorList.map((monitor) => (
                               <option key={monitor.id} value={monitor.id}>
                                 {t("显示器 {0} · {1} × {2} · {3}%", monitor.name, monitor.width, monitor.height, Math.round(monitor.scaleFactor * 100))}
                                 {monitor.primary ? ` · ${t("主显示器")}` : ""}
@@ -1007,7 +1651,12 @@ export function SettingsView() {
                             <button
                               type="button"
                               className="settings-button settings-button--quiet"
-                              disabled={projectionBusy || (!projectionActive && !projectionMonitorId)}
+                              disabled={
+                                projectionBusy ||
+                                (!projectionActive &&
+                                  (projectionCatalogUnavailable ||
+                                    !selectedProjectionMonitorAvailable))
+                              }
                               onClick={() => void toggleProjection()}
                             >
                               {projectionBusy
@@ -1018,6 +1667,11 @@ export function SettingsView() {
                             </button>
                           </span>
                         </div>
+                        {projectionCatalogState === "loading" ? (
+                          <small role="status" className="settings-action-feedback">
+                            {t("正在读取显示器…")}
+                          </small>
+                        ) : null}
                         {projectionError ? (
                           <small role="alert" className="settings-action-feedback settings-action-feedback--error">
                             {projectionError}
@@ -1034,35 +1688,35 @@ export function SettingsView() {
                     onImmediate={applyImmediate}
                   />
                 ) : null}
-                {activeTab === "general" ? (
-                  <>
-                    <GeneralDiagnosticsPanel headerAction={syncStatus} health={health} needsSetup={needsSetup} />
-                    <div className="settings-export">
-                      <div>
-                        <strong>会话导出</strong>
-                        <small>仅导出当前唯一主会话，不包含 Token 或费用字段。</small>
-                      </div>
-                      <div className="settings-export__actions">
-                        {(["md", "srt", "json"] as const).map((format) => (
-                          <button
-                            key={format}
-                            type="button"
-                            className="settings-button settings-button--quiet"
-                            disabled={!exportSessionId}
-                            onClick={() => void downloadSession(format)}
-                          >
-                            <Download size={15} />
-                            {format.toUpperCase()}
-                          </button>
-                        ))}
-                      </div>
-                      {exportMessage ? (
-                        <small className="settings-action-feedback" aria-live="polite">
-                          {exportMessage}
-                        </small>
-                      ) : null}
+                {activeTab === "export" ? (
+                  <div className="settings-export">
+                    <div>
+                      <strong>会话导出</strong>
+                      <small>仅导出当前唯一主会话，不包含 Token 或费用字段。</small>
                     </div>
-                  </>
+                    <div className="settings-export__actions">
+                      {(["md", "srt", "json"] as const).map((format) => (
+                        <button
+                          key={format}
+                          type="button"
+                          className="settings-button settings-button--quiet"
+                          disabled={!exportSessionId}
+                          onClick={() => void downloadSession(format)}
+                        >
+                          <Download size={15} />
+                          {format.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                    {exportMessage ? (
+                      <small className="settings-action-feedback" aria-live="polite">
+                        {exportMessage}
+                      </small>
+                    ) : null}
+                  </div>
+                ) : null}
+                {activeTab === "general" ? (
+                  <GeneralDiagnosticsPanel headerAction={syncStatus} health={health} needsSetup={needsSetup} />
                 ) : null}
               </Tabs.Content>
             </div>
