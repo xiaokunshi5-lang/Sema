@@ -16,6 +16,10 @@ SRC_TAURI = ROOT / "src-tauri"
 
 class TauriManifestContractTests(unittest.TestCase):
     def test_rust_toolchain_and_cargo_manifest_are_locked(self) -> None:
+        toolchain = (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
+        self.assertIn("1.90", toolchain)
+        self.assertIn('channel = "stable"', toolchain)
+        self.assertNotIn("aarch64-apple-darwin", toolchain)
         release_workflow = (
             ROOT / ".github" / "workflows" / "release.yml"
         ).read_text(encoding="utf-8")

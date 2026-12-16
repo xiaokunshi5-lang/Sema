@@ -1,0 +1,4 @@
+# Minimum supported Rust version is 1.90. Platform targets are installed by
+# each CI build job so Windows runners never install Apple toolchains.
+[toolchain]
+channel = "stable"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -77,6 +78,12 @@ class DesktopPanelContractTests(unittest.TestCase):
         self.assertEqual(overlay_tsx.count('new ChannelSocket("main"'), 1)
 
     def test_rust_windows_unit_tests_pass(self) -> None:
+        environment = os.environ.copy()
+        if os.name == "nt":
+            environment.setdefault(
+                "RUSTUP_TOOLCHAIN",
+                "stable-x86_64-pc-windows-msvc",
+            )
         result = subprocess.run(
             [
                 "cargo",
@@ -90,6 +97,7 @@ class DesktopPanelContractTests(unittest.TestCase):
             cwd=ROOT,
             capture_output=True,
             text=True,
+            env=environment,
             timeout=180,
             check=False,
         )
