@@ -160,6 +160,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: '*-release-assets'
           path: release-assets
           merge-multiple: true
       - name: Verify four platform/edition groups before combining
@@ -233,26 +234,36 @@ jobs:
             EXTRA_ARGS+=(--prerelease)
           fi
           if [[ "$EVENT_NAME" == "push" ]]; then
+            mapfile -t RELEASE_FILES < <(find release-assets -maxdepth 1 -type f | sort)
+            if [[ ${#RELEASE_FILES[@]} -eq 0 ]]; then
+              echo "ERROR: no release asset files found in release-assets." >&2
+              exit 4
+            fi
             gh release create "$TAG" \
               --verify-tag \
               "${EXTRA_ARGS[@]}" \
               --title "HARRY Translate V2 $TAG" \
               --notes-file docs/releases/DUAL_PLATFORM_v2.0.md \
-              release-assets/*
+              "${RELEASE_FILES[@]}"
           else
+            mapfile -t RELEASE_FILES < <(find release-assets -maxdepth 1 -type f | sort)
+            if [[ ${#RELEASE_FILES[@]} -eq 0 ]]; then
+              echo "ERROR: no release asset files found in release-assets." >&2
+              exit 4
+            fi
             if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
               gh release create "$TAG" \
                 --verify-tag \
                 "${EXTRA_ARGS[@]}" \
                 --title "HARRY Translate V2 $TAG" \
                 --notes-file docs/releases/DUAL_PLATFORM_v2.0.md \
-                release-assets/*
+                "${RELEASE_FILES[@]}"
             else
               gh release create "$TAG" \
                 --target "$GITHUB_SHA" \
                 "${EXTRA_ARGS[@]}" \
                 --title "HARRY Translate V2 $TAG" \
                 --notes-file docs/releases/DUAL_PLATFORM_v2.0.md \
-                release-assets/*
+                "${RELEASE_FILES[@]}"
             fi
           fi

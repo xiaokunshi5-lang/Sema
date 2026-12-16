@@ -19,6 +19,7 @@
 - Aidge 双向同传修复：连续语音分段边界不再复用上一段原文，流式更新同步原文与译文，译文先到时延迟定稿并接收后置字幕，重连与关闭时排空尾段并清空旧音频。
 - 本地诊断能力：提供 `/diagnostics` 与监控页诊断入口，显示采集、路由、引擎阶段、待定段、重连和关闭状态；报告不包含正文、音频或密钥。
 - 账号专用版与本地 Key 版：账号版强制登录并由账号下发托管 Key，隐藏本地 Key 表单；本地 Key 版跳过账号门禁，不访问账号服务，保留 DashScope API Key、Workspace ID 与阿里云 Aidge AccessKey 配置。
+- 账号多 Key 与云管理面板：同一账号可追加、切换、解绑、停用与轮换多组 Key，管理员可查看并同步账号当前 Key，设置页显示当前 Key 来源。
 - 品牌边界：四组产物始终保持 HARRY Translate 命名，不引入 Sema 改名或隐蔽式审计后门。
 - 反 AI 反向工程声明与上报：发布包附带公开 `AI_USAGE_NOTICE.txt` 和 `BUILD-AI-NOTICE.json`；sidecar 提供限流的 `/api/ai-usage/report` 与管理员鉴权读取接口，记录服务端时间、客户端 IP、User-Agent、工具、模型和完整提示词，并以认证加密保存、默认保留 30 天。该能力为公开合同声明和审计留痕，不宣称技术上绝对无法反编译。
 - 发布加固：Rust release 启用 LTO、单 codegen unit、panic abort 与符号剥离；PyInstaller 启用字节码优化与 macOS 符号剥离，并按规定版本嵌入构建元数据与声明。
@@ -38,7 +39,7 @@ Windows 提供 NSIS 安装器与便携 ZIP，macOS 提供 DMG。`account` 为账
 
 ## 验证与边界
 
-- 自动构建在 Windows 2022 x64 与 Apple Silicon macOS 15 上分别运行；发布作业在创建 Release 前校验四个平台/版本元数据组和六个资产的 SHA-256。
+- 自动构建在 Windows 2022 x64 与 Apple Silicon macOS（`macos-26` arm64）上分别运行；发布作业只收集四个发布资产组，在创建 Release 前校验四个平台/版本元数据组和六个资产的 SHA-256。
 - macOS Developer ID 签名与公证取决于仓库 Secrets 是否配置；未配置时只生成 ad-hoc 签名包，不代表已完成商用签名验收。
 - Windows 未配置代码签名证书时产物为未签名包，可能触发 SmartScreen 提示。
 - 用户数据与已保存密钥沿用既有 HARRY Translate 数据目录；切换账号版与本地 Key 版前仍建议关闭实时翻译。
