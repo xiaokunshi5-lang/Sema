@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 import unittest
+from contextlib import contextmanager
 from unittest.mock import patch
 
 from app.audio.backend import AudioDeviceError, AudioDeviceInfo
@@ -72,7 +73,11 @@ class FakeWasapiBackend:
         return self._device_selector
 
     @staticmethod
-    def list_input_devices() -> list[AudioDeviceInfo]:
+    def list_input_devices(
+        *,
+        include_legacy_aliases: bool = False,
+    ) -> list[AudioDeviceInfo]:
+        del include_legacy_aliases
         return list(FakeWasapiBackend.devices)
 
     @staticmethod
@@ -136,6 +141,20 @@ class FakeMacBackend:
         self.closed = True
 
 
+@contextmanager
+def patched_windows_backends():
+    """Route both Windows capture backends through the same deterministic fake."""
+
+    with (
+        patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+        patch(
+            "app.audio.windows_microphone.WindowsMicrophoneBackend",
+            FakeWasapiBackend,
+        ),
+    ):
+        yield
+
+
 class AudioRuntimeTests(unittest.TestCase):
     def setUp(self) -> None:
         FakeWasapiBackend.instances = []
@@ -152,14 +171,14 @@ class AudioRuntimeTests(unittest.TestCase):
         )
         with (
             patch("app.main.IS_WINDOWS", True),
-            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patched_windows_backends(),
         ):
             self.assertTrue(runtime.start())
         return runtime
 
     def refresh_runtime(self, runtime: AudioRuntime, native_name: str) -> None:
         with (
-            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patched_windows_backends(),
             patch(
                 "app.audio.wasapi_native.native_default_render_friendly_name",
                 return_value=native_name,
@@ -214,7 +233,7 @@ class AudioRuntimeTests(unittest.TestCase):
         FakeWasapiBackend.devices = [
             AudioDeviceInfo(25, "Studio Mic", 1, 48_000.0, False),
         ]
-        with patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend):
+        with patched_windows_backends():
             runtime._refresh_windows_streams(sources={"microphone"})
 
         self.assertTrue(runtime.is_running)
@@ -243,7 +262,7 @@ class AudioRuntimeTests(unittest.TestCase):
         ]
         FakeWasapiBackend.loopback_device = HEADPHONES
         with (
-            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patched_windows_backends(),
             patch(
                 "app.audio.wasapi_native.native_default_render_friendly_name",
                 return_value="Headphones",
@@ -281,7 +300,7 @@ class AudioRuntimeTests(unittest.TestCase):
         ]
         FakeWasapiBackend.loopback_device = HEADPHONES
         with (
-            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patched_windows_backends(),
             patch(
                 "app.audio.wasapi_native.native_default_render_friendly_name",
                 return_value="Headphones",
@@ -316,7 +335,7 @@ class AudioRuntimeTests(unittest.TestCase):
         )
         FakeWasapiBackend.devices = [LOOPBACK]
         FakeWasapiBackend.loopback_device = LOOPBACK
-        with patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend):
+        with patched_windows_backends():
             runtime._refresh_windows_streams(sources={"microphone"})
 
         self.assertTrue(runtime.is_running)
@@ -339,7 +358,7 @@ class AudioRuntimeTests(unittest.TestCase):
         FakeWasapiBackend.devices = [MIC, LOOPBACK, HEADPHONES]
         FakeWasapiBackend.loopback_device = HEADPHONES
         with (
-            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patched_windows_backends(),
             patch(
                 "app.audio.wasapi_native.native_default_render_friendly_name",
                 return_value="Headphones",
@@ -368,7 +387,7 @@ class AudioRuntimeTests(unittest.TestCase):
 
         with (
             patch("app.main.WINDOWS_REFRESH_RECHECK_SECONDS", 0.05),
-            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patched_windows_backends(),
             patch(
                 "app.audio.wasapi_native.native_default_render_friendly_name",
                 side_effect=native_name,
@@ -506,7 +525,7 @@ class AudioRuntimeTests(unittest.TestCase):
         runtime = AudioRuntime(manager)  # type: ignore[arg-type]
         with (
             patch("app.main.IS_WINDOWS", True),
-            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patched_windows_backends(),
         ):
             with self.assertRaises(AudioDeviceError):
                 runtime.start()

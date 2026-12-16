@@ -76,6 +76,7 @@ SERVICE_ID = "harry-translate-v2"
 OVERLAY_CONTROL_HOST = "127.0.0.1"
 SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud")
 IS_WINDOWS = os.name == "nt"
+AUDIO_DEVICE_PROBE_TIMEOUT_SECONDS = 7.0
 WINDOWS_REFRESH_MAX_ATTEMPTS = 3
 WINDOWS_REFRESH_BACKOFF_SECONDS = 0.2
 WINDOWS_REFRESH_RECHECK_SECONDS = 10.0
@@ -86,6 +87,50 @@ OVERLAY_BINARY_CANDIDATES = (
     "src-tauri/target/release/bundle/macos/HARRY Translate.app/Contents/MacOS/harry-translate-mac",
     "dist/HARRY Translate.app/Contents/MacOS/harry-translate-mac",
 )
+
+
+async def _probe_system_audio_bounded() -> tuple[Any | None, BaseException | None]:
+    """Run the blocking audio probe without holding up the event loop."""
+
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[tuple[Any | None, BaseException | None]] = (
+        loop.create_future()
+    )
+
+    def deliver(outcome: tuple[Any | None, BaseException | None]) -> None:
+        if future.done():
+            return
+        value, error = outcome
+        if error is not None:
+            future.set_exception(error)
+        else:
+            future.set_result((value, None))
+
+    def worker() -> None:
+        try:
+            outcome: tuple[Any | None, BaseException | None] = (
+                probe_system_audio(),
+                None,
+            )
+        except BaseException as error:
+            outcome = (None, error)
+        try:
+            loop.call_soon_threadsafe(deliver, outcome)
+        except RuntimeError:
+            pass
+
+    threading.Thread(
+        target=worker,
+        name="audio-device-probe",
+        daemon=True,
+    ).start()
+    try:
+        return await asyncio.wait_for(
+            future,
+            timeout=AUDIO_DEVICE_PROBE_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        return None, None
 
 
 class PortBindingError(RuntimeError):
@@ -322,21 +367,27 @@ class AudioRuntime:
         opened_sources: set[str] = set()
         errors: list[AudioDeviceError] = []
         for source, callback in plans:
-            backend = WasapiBackend(
-                on_reenumeration_required=on_reenumeration_required,
-                device_selector=(
-                    input_selector if source == "microphone" else None
-                ),
-                strict_device=(
-                    source == "microphone"
-                    and bool(str(input_selector or "").strip())
-                ),
-            )
+            if source == "microphone":
+                from app.audio.windows_microphone import WindowsMicrophoneBackend
+
+                backend = WindowsMicrophoneBackend(
+                    on_reenumeration_required=on_reenumeration_required,
+                    device_selector=input_selector,
+                    strict_device=bool(str(input_selector or "").strip()),
+                )
+            else:
+                backend = WasapiBackend(
+                    on_reenumeration_required=on_reenumeration_required,
+                    device_selector=None,
+                    strict_device=False,
+                )
             try:
                 if source == "system":
                     device = backend.default_loopback_device()
                 else:
-                    devices = backend.list_input_devices()
+                    devices = backend.list_input_devices(
+                        include_legacy_aliases=True
+                    )
                     fallback = backend.preferred_input_device()
                     selector_text = str(input_selector or "").strip()
                     previous_selector_text = str(
@@ -866,6 +917,12 @@ class AudioRuntime:
                     backend.close()
                 raise
             return True
+
+    def refresh_source(self) -> None:
+        """Reconfigure an active capture after audio mode/device changes."""
+
+        if IS_WINDOWS:
+            self._request_windows_refresh()
 
     def stop(self) -> None:
         with self._lock:
@@ -1749,10 +1806,81 @@ def probe_aidge_bidirectional_connection(
 
 
 def _health_audio() -> tuple[str, list[dict[str, Any]], dict[str, str] | None]:
+    def device_payload(device: Any) -> dict[str, Any]:
+        payload = asdict(device)
+        payload["channels"] = payload.get("max_input_channels", 0)
+        return payload
+
+    if IS_WINDOWS:
+        from app.audio.wasapi import WasapiBackend
+        from app.audio.windows_microphone import WindowsMicrophoneBackend
+
+        devices: list[dict[str, Any]] = []
+        microphone_error: AudioDeviceError | None = None
+        loopback_backend = None
+        microphone_backend = None
+        try:
+            microphone_backend = WindowsMicrophoneBackend()
+            devices.extend(
+                device_payload(device)
+                for device in microphone_backend.list_input_devices()
+            )
+        except Exception as error:
+            microphone_error = (
+                error
+                if isinstance(error, AudioDeviceError)
+                else AudioDeviceError(
+                    "audio_probe_failed",
+                    str(error),
+                    "检查 Windows 麦克风权限与音频设备后重试。",
+                )
+            )
+        finally:
+            if microphone_backend is not None:
+                microphone_backend.close()
+        try:
+            loopback_backend = WasapiBackend()
+            devices.extend(
+                device_payload(device)
+                for device in loopback_backend.list_input_devices()
+                if device.is_loopback
+            )
+        except Exception as error:
+            if microphone_error is None:
+                microphone_error = (
+                    error
+                    if isinstance(error, AudioDeviceError)
+                    else AudioDeviceError(
+                        "audio_probe_failed",
+                        str(error),
+                        "检查 Windows 音频服务后重试。",
+                    )
+                )
+        finally:
+            if loopback_backend is not None:
+                loopback_backend.close()
+        if devices:
+            return (
+                "wasapi+sounddevice",
+                devices,
+                microphone_error.as_dict() if microphone_error is not None else None,
+            )
+        return (
+            "unavailable",
+            [],
+            microphone_error.as_dict()
+            if microphone_error is not None
+            else {
+                "code": "audio_probe_failed",
+                "message": "没有可用的音频输入设备",
+                "hint": "检查 Windows 声音设置后重试。",
+            },
+        )
+
     backend = None
     try:
         backend = create_audio_backend("auto")
-        devices = [asdict(device) for device in backend.list_input_devices()]
+        devices = [device_payload(device) for device in backend.list_input_devices()]
         return backend.name, devices, None
     except AudioDeviceError as error:
         return "unavailable", [], error.as_dict()
@@ -2707,28 +2835,50 @@ def create_app(
         mode = payload.get("mode") if isinstance(payload, dict) else None
         if mode not in {"microphone", "system", "both"}:
             return {"ok": False, "status": "invalid_mode"}
-        probe = await asyncio.to_thread(probe_system_audio)
-        if mode in {"system", "both"} and probe.status != "available":
-            settings = store().update_settings({"audio_input": "microphone"})
-            manager.set_audio_source("microphone")
-            await _broadcast_config_update(settings)
-            return {
-                "ok": False,
-                "status": "loopback_missing",
-                "channel_b_status": "loopback_missing",
-                "system_audio_idle": True,
-                "hint": probe.hint,
-                "settings": settings,
-            }
+        probe, probe_error = await _probe_system_audio_bounded()
         settings = store().update_settings({"audio_input": mode})
         manager.set_audio_source(mode)
+        if runtime is not None and runtime.is_running:
+            await asyncio.to_thread(runtime.refresh_source)
         await _broadcast_config_update(settings)
+
+        if probe is None:
+            timed_out = probe_error is None
+            probe_status = "probe_timeout" if timed_out else "unavailable"
+            hint = (
+                "音频设备探测超时，模式已保存；请检查音频驱动后重试。"
+                if timed_out
+                else "音频设备探测失败，模式已保存；请检查设备与权限后重试。"
+            )
+        else:
+            probe_status = probe.status
+            hint = probe.hint
+
+        probe_available = probe is not None and probe.status == "available"
+        if mode == "microphone":
+            return {
+                "ok": True,
+                "status": probe_status,
+                "channel_b_status": "idle",
+                "system_audio_idle": True,
+                "hint": hint,
+                "settings": settings,
+            }
+        if not probe_available:
+            return {
+                "ok": False,
+                "status": probe_status,
+                "channel_b_status": probe_status,
+                "system_audio_idle": True,
+                "hint": hint,
+                "settings": settings,
+            }
         return {
             "ok": True,
-            "status": probe.status,
+            "status": "available",
             "channel_b_status": "available",
             "system_audio_idle": False,
-            "hint": probe.hint,
+            "hint": hint,
             "settings": settings,
         }
 
@@ -3401,12 +3551,18 @@ def create_app(
         runtime_changed = any(
             before.get(key) != settings.get(key) for key in runtime_keys
         ) or before.get("translation_mode") != settings.get("translation_mode")
+        audio_changed = (
+            before.get("audio_input") != settings.get("audio_input")
+            or before.get("input_device") != settings.get("input_device")
+        )
         glossary_policy_changed = (
             before.get("glossary_enabled") != settings.get("glossary_enabled")
             or before.get("glossary_wire_budget_bytes")
             != settings.get("glossary_wire_budget_bytes")
         )
         await _broadcast_config_update(settings)
+        if runtime is not None and runtime.is_running and audio_changed:
+            await asyncio.to_thread(runtime.refresh_source)
         if runtime_changed and manager.total_active_clients() > 0:
             async with lifecycle_lock:
                 channel = manager.active_channel
@@ -3457,19 +3613,28 @@ def create_app(
                     status_code=400,
                     content={"error": "invalid_audio_input"},
                 )
+            settings_patch["audio_input"] = audio_mode
             if audio_mode in {"system", "both"}:
-                probe = probe_system_audio()
-                audio_hint = probe.hint
-                if probe.status != "available":
-                    settings_patch["audio_input"] = "microphone"
-                    channel_b_status = "loopback_missing"
+                probe, probe_error = await _probe_system_audio_bounded()
+                if probe is None:
+                    channel_b_status = (
+                        "probe_timeout" if probe_error is None else "unavailable"
+                    )
+                    audio_hint = (
+                        "音频设备探测超时，模式已保存；请检查音频驱动后重试。"
+                        if probe_error is None
+                        else "音频设备探测失败，模式已保存；请检查设备与权限后重试。"
+                    )
                     system_audio_idle = True
-                else:
-                    settings_patch["audio_input"] = audio_mode
+                elif probe.status == "available":
                     channel_b_status = "available"
+                    audio_hint = probe.hint
                     system_audio_idle = False
+                else:
+                    channel_b_status = probe.status
+                    audio_hint = probe.hint
+                    system_audio_idle = True
             else:
-                settings_patch["audio_input"] = "microphone"
                 channel_b_status = "idle"
                 system_audio_idle = True
 
@@ -3477,6 +3642,8 @@ def create_app(
         manager.set_audio_source(
             str(settings.get("audio_input") or "microphone")
         )
+        if runtime is not None and runtime.is_running:
+            await asyncio.to_thread(runtime.refresh_source)
         manager.set_channel_languages("main", source_lang, target_lang)
         controller = manager.controller("main")
         if controller is not None and manager.active_client_count("main") > 0:
