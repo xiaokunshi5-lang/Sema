@@ -20,6 +20,7 @@ interface AccountState {
   error: string;
   busy: boolean;
   refreshAccount: () => Promise<void>;
+  syncAccount: () => Promise<void>;
   login: (username: string, password: string) => Promise<boolean>;
   logout: () => Promise<void>;
 }
@@ -39,6 +40,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 };
 
 let refreshInFlight: Promise<void> | null = null;
+let syncInFlight: Promise<void> | null = null;
 
 export function describeAccountError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -101,6 +103,40 @@ export const useAccountStore = create<AccountState>((set, get) => ({
       }
     })();
     return refreshInFlight;
+  },
+
+  syncAccount: async () => {
+    if (syncInFlight) return syncInFlight;
+    if (get().phase !== "authenticated") return;
+    syncInFlight = (async () => {
+      try {
+        const session = await getAccountSession(true);
+        if (session.authenticated) {
+          set({
+            phase: "authenticated",
+            session,
+            error: "",
+          });
+          return;
+        }
+        const unavailable = session.error === "account_service_unavailable";
+        set({
+          phase: unavailable ? "error" : "unauthenticated",
+          session: null,
+          error:
+            session.error && session.error !== "login_required"
+              ? session.message ||
+                ERROR_MESSAGES[session.error] ||
+                "账号状态已更新，请重新登录。"
+              : "",
+        });
+      } catch {
+        // Keep the current authenticated session on transient sync failures.
+      } finally {
+        syncInFlight = null;
+      }
+    })();
+    return syncInFlight;
   },
 
   login: async (username, password) => {

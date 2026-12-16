@@ -208,6 +208,163 @@ class AccountGatewayHTTPTests(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertEqual(expired["error"], "session_expired")
 
+    def test_multiple_key_sources_are_bound_admin_switches_and_app_pulls_active(self) -> None:
+        account_id, primary_key_id = self._create_bound_account()
+        primary_key = "sk-test1234567890abcd"
+        backup_key = "sk-ws-private123"
+        backup_url = "wss://ws-backup.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime"
+        status, created = http_json(
+            self.base_url,
+            "/v1/admin/keys",
+            method="POST",
+            payload={
+                "label": "备用来源",
+                "api_key": backup_key,
+                "workspace_id": "ws-backup",
+                "realtime_ws_url": backup_url,
+            },
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 201)
+        backup_key_id = created["key"]["id"]
+        status, bound = http_json(
+            self.base_url,
+            f"/v1/admin/accounts/{account_id}/bind-key",
+            method="POST",
+            payload={"key_id": backup_key_id},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(bound["account"]["active_key_id"], primary_key_id)
+        self.assertEqual(
+            bound["account"]["bound_key_ids"],
+            [primary_key_id, backup_key_id],
+        )
+        self.assertEqual(len(bound["account"]["bound_keys"]), 2)
+
+        # The account cannot switch keys by itself; only the admin endpoint can.
+        status, _unauthorized = http_json(
+            self.base_url,
+            "/v1/account/select-key",
+            method="POST",
+            payload={"key_id": backup_key_id},
+        )
+        self.assertEqual(status, 404)
+
+        status, login = http_json(
+            self.base_url,
+            "/v1/auth/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(status, 200)
+        bearer = {"Authorization": f"Bearer {login['access_token']}"}
+        status, me = http_json(self.base_url, "/v1/account/me", headers=bearer)
+        self.assertEqual(status, 200)
+        self.assertEqual(me["credential"]["key_id"], primary_key_id)
+        self.assertEqual(me["credential"]["label"], "conference")
+        self.assertEqual(len(me["keys"]), 2)
+        self.assertEqual(
+            [key["id"] for key in me["keys"] if key["selected"]],
+            [primary_key_id],
+        )
+        self.assertNotIn(primary_key, json.dumps(me))
+        self.assertNotIn(backup_key, json.dumps(me))
+
+        status, selected = http_json(
+            self.base_url,
+            f"/v1/admin/accounts/{account_id}/select-key",
+            method="POST",
+            payload={"key_id": backup_key_id},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(selected["account"]["active_key_id"], backup_key_id)
+
+        status, refreshed_me = http_json(
+            self.base_url,
+            "/v1/account/me",
+            headers=bearer,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(refreshed_me["credential"]["key_id"], backup_key_id)
+        self.assertEqual(refreshed_me["credential"]["label"], "备用来源")
+        self.assertEqual(
+            [key["id"] for key in refreshed_me["keys"] if key["selected"]],
+            [backup_key_id],
+        )
+        status, credential = http_json(
+            self.base_url,
+            "/v1/account/credential",
+            method="POST",
+            payload={},
+            headers=bearer,
+        )
+        self.assertEqual(status, 200)
+        credential_data = credential["credential"]
+        self.assertEqual(credential_data["api_key"], backup_key)
+        self.assertEqual(credential_data["key_id"], backup_key_id)
+        self.assertEqual(credential_data["label"], "备用来源")
+        self.assertEqual(credential_data["workspace_id"], "ws-backup")
+        self.assertEqual(credential_data["realtime_ws_url"], backup_url)
+        self.assertEqual(
+            credential_data["credential_version"],
+            f"{backup_key_id}:1",
+        )
+        self.assertNotIn(
+            backup_key,
+            (self.root / "accounts.db").read_bytes().decode("latin-1"),
+        )
+
+        # Admin panel and its token-protected alias stay available while legacy
+        # /v1/admin remains blocked by the public reverse proxy.
+        with urllib.request.urlopen(f"{self.base_url}/admin", timeout=5) as response:
+            page = response.read().decode("utf-8")
+        self.assertIn("云端密钥管理", page)
+        status, _unauthorized = http_json(self.base_url, "/admin-api/overview")
+        self.assertEqual(status, 401)
+        status, overview = http_json(
+            self.base_url,
+            "/admin-api/overview",
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(overview["accounts"][0]["bound_keys"]), 2)
+
+        status, unbound = http_json(
+            self.base_url,
+            f"/v1/admin/accounts/{account_id}/unbind-key",
+            method="POST",
+            payload={"key_id": primary_key_id},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(unbound["account"]["active_key_id"], backup_key_id)
+        self.assertEqual(unbound["account"]["bound_key_ids"], [backup_key_id])
+
+        status, unbound = http_json(
+            self.base_url,
+            f"/v1/admin/accounts/{account_id}/unbind-key",
+            method="POST",
+            payload={"key_id": backup_key_id},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(unbound["account"]["active_key_id"])
+        self.assertEqual(unbound["account"]["bound_key_ids"], [])
+        status, missing = http_json(
+            self.base_url,
+            "/v1/account/credential",
+            method="POST",
+            payload={},
+            headers=bearer,
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(missing["error"], "no_assigned_key")
+
     def test_disabled_account_and_rate_limit(self) -> None:
         account_id, _key_id = self._create_bound_account()
         for _ in range(3):
@@ -256,6 +413,8 @@ class FakeAccountClient:
         self.credential_key = "sk-test1234567890abcd"
         self.workspace_id = ""
         self.version = 1
+        self.key_id = 3
+        self.key_label = "主来源"
 
     def login(self, username: str, password: str, *, client_label: str = "") -> dict:
         del client_label
@@ -293,12 +452,15 @@ class FakeAccountClient:
             },
             "credential": {
                 "assigned": True,
+                "key_id": self.key_id,
+                "label": self.key_label,
                 "key_mask": "sk-****abcd",
                 "provider": "qwen",
                 "model": "qwen3.8-livetranslate-flash-realtime",
                 "version": self.version,
-                "credential_version": f"3:{self.version}",
+                "credential_version": f"{self.key_id}:{self.version}",
             },
+            "keys": self._keys(),
             "session_expires_at": "2099-01-01T00:00:00Z",
         }
 
@@ -309,13 +471,15 @@ class FakeAccountClient:
         return {
             "credential": {
                 "api_key": self.credential_key,
+                "key_id": self.key_id,
+                "label": self.key_label,
                 "provider": "qwen",
                 "model": "qwen3.8-livetranslate-flash-realtime",
                 "workspace_id": self.workspace_id,
                 "realtime_ws_url": "",
                 "key_mask": "sk-****abcd",
                 "version": self.version,
-                "credential_version": f"3:{self.version}",
+                "credential_version": f"{self.key_id}:{self.version}",
                 "issued_at": "2026-12-17T00:00:00Z",
             },
             "account": {
@@ -323,8 +487,24 @@ class FakeAccountClient:
                 "username": "meeting-demo",
                 "display_name": "正式会议测试账号",
             },
+            "keys": self._keys(),
             "session_expires_at": "2099-01-01T00:00:00Z",
         }
+
+    def _keys(self) -> list[dict]:
+        return [
+            {
+                "id": 3,
+                "label": self.key_label,
+                "provider": "qwen",
+                "model": "qwen3.8-livetranslate-flash-realtime",
+                "key_mask": "sk-****abcd",
+                "version": self.version,
+                "credential_version": f"{self.key_id}:{self.version}",
+                "enabled": True,
+                "selected": True,
+            }
+        ]
 
     def logout(self, token: str) -> dict:
         self.logged_out.append(token)
@@ -432,6 +612,44 @@ class LocalAccountSessionTests(unittest.TestCase):
         self.assertFalse(after_logout["account_managed"])
         self.assertTrue(after_logout["needs_setup"])
         self.assertIn(PLACEHOLDER, (self.root / ".env").read_text(encoding="utf-8"))
+
+    def test_auto_sync_pulls_admin_selected_key_without_user_action(self) -> None:
+        login = self._request(
+            "/api/account/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(login.status, 200)
+        first = json.loads(login.body)
+        self.assertEqual(first["credential"]["label"], "主来源")
+        self.assertEqual(first["credential"]["key_id"], 3)
+
+        # Simulate an administrator switching the account to another bound key.
+        self.fake_client.key_id = 4
+        self.fake_client.key_label = "备用来源"
+        self.fake_client.version = 2
+        self.fake_client.credential_key = "sk-synthetic-123456"
+        self.fake_client.workspace_id = "ws-backup"
+
+        synced = self._request("/api/account/session", query=b"refresh=1")
+        self.assertEqual(synced.status, 200)
+        body = json.loads(synced.body)
+        self.assertTrue(body["authenticated"])
+        self.assertEqual(body["credential"]["label"], "备用来源")
+        self.assertEqual(body["credential"]["key_id"], 4)
+        self.assertEqual(body["credential"]["key_mask"], "sk-****3456")
+        self.assertEqual(body["credential"]["credential_version"], "4:2")
+        self.assertNotIn("sk-synthetic-123456".encode("utf-8"), synced.body)
+
+        config = json.loads(self._request("/api/config").body)
+        self.assertEqual(config["api_key_masked"], "sk-****3456")
+        self.assertEqual(config["account"]["key_label"], "备用来源")
+        session_text = self.session_store.path.read_text(encoding="utf-8")
+        self.assertIn("备用来源", session_text)
+        self.assertNotIn("sk-synthetic-123456", session_text)
 
     def test_private_maas_key_uses_private_endpoint_when_url_is_empty(self) -> None:
         self.fake_client.credential_key = "sk-ws-private123"

@@ -6,7 +6,8 @@
 
 - 公网入口：`https://studio.closure.asia/harry-account/`
 - 健康检查：`GET /harry-account/health`
-- 公网不开放 `/v1/admin/*`，管理命令只能在服务器本机通过回环地址使用
+- 云管理面板：`https://studio.closure.asia/harry-account/admin`（使用管理员令牌登录）
+- 浏览器管理请求经 `/harry-account/admin-api/*` 转发；公网 `/v1/admin/*` 仍返回 404，命令行只在服务器本机使用
 - systemd 服务：`harry-account-gateway.service`
 - SQLite：`/var/lib/harry-account-gateway/accounts.db`
 - 环境配置：`/etc/harry-account-gateway/service.env`
@@ -22,6 +23,8 @@
 - 客户端拒绝非回环地址的明文 HTTP，始终校验 TLS 证书，不提供跳过证书校验选项。
 - 账号托管的 Key 只保存在本机 sidecar 内存中，不写入 `.env` 或设置文件；退出账号后会清除内存凭据并停止当前实时翻译。
 - 账号服务短暂不可达时，本机已登录且内存中仍有有效凭据的会话可以继续直连翻译。
+- 一个账号可以绑定多组来源 Key，由管理员在云端切换当前来源；客户端不提供切换按钮，只自动拉取当前启用的 Key。
+- 管理面板只在当前浏览器标签页的 `sessionStorage` 中保存管理员令牌，不保存 Key 明文。
 
 ## 服务器管理命令
 
@@ -30,8 +33,12 @@
 ```bash
 sudo harry-account-admin overview
 sudo harry-account-admin create-account meeting-harry --display-name "正式会议测试账号" --password-stdin
-sudo harry-account-admin import-key --label "conference-dashscope" --api-key-stdin
+sudo harry-account-admin add-key --label "主来源" --api-key-stdin
+sudo harry-account-admin add-key --label "备用来源" --workspace-id ws-backup --api-key-stdin
 sudo harry-account-admin bind <account_id> <key_id>
+sudo harry-account-admin bind <account_id> <backup_key_id>
+sudo harry-account-admin select-key <account_id> <backup_key_id>
+sudo harry-account-admin unbind <account_id> --key-id <key_id>
 sudo harry-account-admin rotate-key <key_id> --api-key-stdin
 sudo harry-account-admin set-account-active <account_id> off
 sudo harry-account-admin set-key-active <key_id> off
@@ -44,7 +51,8 @@ sudo harry-account-admin reset-password <account_id> --password-stdin
 
 客户端需要直接连接 DashScope，所以已登录用户理论上可以从本机内存或流量中提取被分配的 Key。账号关联和会话吊销解决的是“谁能通过客户端拿到 Key”，不能替代上游密钥管理：
 
-- 测试账号应与独立、最小权限、有限额度的 DashScope Key 一一绑定，不要绑定生产总 Key。
+- 每组来源应使用独立、最小权限、有限额度的 DashScope Key，不要把生产总 Key 混入测试账号。
+- 多组来源分别加密存储；客户端自动同步管理员选中的当前来源，切换后旧客户端会话会在下一次同步（最长约 20 秒）切换到新 Key。
 - 会议结束或账号疑似泄露时，必须同时在阿里云侧停用/轮换真实 Key，再在控制面执行 `rotate-key` 或 `set-key-active off`。
 - 不要在日志、截图或聊天记录中发送测试密码、会话令牌或 DashScope Key。
 

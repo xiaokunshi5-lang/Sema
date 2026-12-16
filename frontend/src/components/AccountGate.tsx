@@ -192,12 +192,35 @@ export function AccountGate({ children }: { children: ReactNode }) {
 function AccountEditionGate({ children }: { children: ReactNode }) {
   const phase = useAccountStore((state) => state.phase);
   const refreshAccount = useAccountStore((state) => state.refreshAccount);
+  const syncAccount = useAccountStore((state) => state.syncAccount);
 
   useEffect(() => {
     if (phase === "idle") {
       void refreshAccount();
     }
   }, [phase, refreshAccount]);
+
+  useEffect(() => {
+    if (phase !== "authenticated") return;
+    const syncWhenVisible = () => {
+      if (document.visibilityState !== "hidden") {
+        void syncAccount();
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncWhenVisible();
+      }
+    };
+    const timer = window.setInterval(syncWhenVisible, 20_000);
+    window.addEventListener("focus", syncWhenVisible);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", syncWhenVisible);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [phase, syncAccount]);
 
   if (phase === "idle" || phase === "checking") {
     return <LoadingGate />;

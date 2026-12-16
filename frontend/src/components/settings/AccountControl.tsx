@@ -19,6 +19,7 @@ function AccountEditionControl() {
     session?.account?.display_name || session?.account?.username || "测试账号";
   const username = session?.account?.username || "";
   const keyMask = session?.credential?.key_mask || "";
+  const keyLabel = session?.credential?.label || "";
 
   const performSwitch = async () => {
     if (busy) return;
@@ -37,7 +38,7 @@ function AccountEditionControl() {
           <strong title={displayName}>{displayName}</strong>
           <small>
             {username}
-            {keyMask ? ` · ${keyMask}` : ""}
+            {keyLabel ? ` · ${keyLabel}` : keyMask ? ` · ${keyMask}` : ""}
           </small>
         </span>
       </div>

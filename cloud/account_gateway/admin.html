@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HARRY Translate · 云端密钥管理</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #18221a;
+      --muted: #607066;
+      --line: rgba(24, 34, 26, .12);
+      --paper: #f5f7f3;
+      --surface: #fff;
+      --green: #1b694a;
+      --green-dark: #153d2d;
+      --lime: #a3e572;
+      --lime-soft: #ecf7e4;
+      --amber: #8a5b13;
+      --amber-soft: #fff5df;
+      --red: #9d343b;
+      --red-soft: #fff0f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: radial-gradient(900px 500px at 0 0, #e7f4df, transparent 65%), var(--paper);
+      font-family: "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .hidden { display: none !important; }
+    .shell { width: min(1240px, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 64px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 26px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 44px; height: 44px; display: grid; place-items: center;
+      border-radius: 14px; color: #fff; background: var(--green); font-weight: 900;
+    }
+    .brand strong { display: block; font-size: 20px; letter-spacing: .08em; }
+    .brand small { color: var(--muted); }
+    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      min-height: 38px; border: 1px solid var(--line); border-radius: 11px;
+      padding: 0 14px; color: var(--ink); background: #fff; font-weight: 700;
+    }
+    .btn:hover { background: #f1f5ef; }
+    .btn.primary { color: #fff; border-color: transparent; background: var(--green-dark); }
+    .btn.primary:hover { background: #1d523c; }
+    .btn.good { color: var(--green-dark); border-color: #bddfae; background: var(--lime-soft); }
+    .btn.danger { color: var(--red); border-color: #efc2c5; background: var(--red-soft); }
+    .btn.small { min-height: 32px; padding: 0 10px; font-size: 12px; border-radius: 9px; }
+    .btn:disabled { opacity: .5; cursor: wait; }
+    .card {
+      border: 1px solid var(--line); border-radius: 18px; background: rgba(255,255,255,.94);
+      box-shadow: 0 14px 40px rgba(30, 47, 34, .06);
+    }
+    .login { max-width: 480px; margin: 10vh auto 0; padding: 34px; }
+    .login h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -.03em; }
+    .login p { color: var(--muted); line-height: 1.7; }
+    .field { display: grid; gap: 7px; margin-top: 15px; }
+    .field label { font-size: 13px; font-weight: 700; }
+    .field input, .field select {
+      min-height: 44px; width: 100%; border: 1px solid rgba(24,34,26,.17);
+      border-radius: 12px; padding: 0 12px; color: var(--ink); background: #fbfcfa;
+    }
+    .field input:focus, .field select:focus { outline: 3px solid rgba(163,229,114,.42); border-color: var(--green); }
+    .error {
+      margin-top: 14px; padding: 11px 12px; border: 1px solid #efc2c5;
+      border-radius: 11px; color: var(--red); background: var(--red-soft); font-size: 13px;
+    }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; margin-bottom: 18px; }
+    .stat { padding: 17px 18px; }
+    .stat small { color: var(--muted); }
+    .stat strong { display: block; margin-top: 6px; font-size: 27px; }
+    .section { padding: 22px; margin-top: 18px; }
+    .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+    .section-head h2 { margin: 0 0 4px; font-size: 20px; }
+    .section-head p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+    .account-grid, .key-grid { display: grid; gap: 14px; }
+    .account-card, .key-card { padding: 17px; border: 1px solid var(--line); border-radius: 15px; background: #fbfcfa; }
+    .account-card.active { border-color: #b8d9ab; background: #f7fbf4; }
+    .item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .item-head strong { font-size: 16px; }
+    .item-head small { display: block; margin-top: 3px; color: var(--muted); }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px;
+      border-radius: 999px; color: var(--green-dark); background: var(--lime-soft);
+      font-size: 11px; font-weight: 800; white-space: nowrap;
+    }
+    .pill.off { color: var(--muted); background: #edf0ec; }
+    .pill.warn { color: var(--amber); background: var(--amber-soft); }
+    .current-source { margin: 13px 0 4px; padding: 11px 12px; border-radius: 11px; background: #eef4ea; font-size: 13px; }
+    .current-source strong { color: var(--green-dark); }
+    .binding-list { display: grid; gap: 8px; margin-top: 12px; }
+    .binding {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 11px; border: 1px solid var(--line); border-radius: 11px; background: #fff;
+    }
+    .binding.selected { border-color: #9fce8c; background: var(--lime-soft); }
+    .binding small { color: var(--muted); }
+    .key-meta { display: flex; flex-wrap: wrap; gap: 7px 14px; margin: 11px 0; color: var(--muted); font-size: 12px; }
+    .key-meta code { color: var(--ink); }
+    .key-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+    .form-grid .wide { grid-column: span 2; }
+    .form-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+    .audit { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; z-index: 20; max-width: min(420px, calc(100vw - 40px));
+      padding: 12px 14px; border-radius: 12px; color: #fff; background: var(--green-dark);
+      box-shadow: 0 16px 40px rgba(0,0,0,.2); font-size: 13px;
+    }
+    dialog { width: min(460px, calc(100vw - 28px)); border: 0; border-radius: 18px; padding: 0; color: var(--ink); }
+    dialog::backdrop { background: rgba(13, 22, 16, .5); }
+    .dialog-body { padding: 24px; }
+    .dialog-body h2 { margin: 0 0 8px; }
+    .dialog-body p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    @media (max-width: 820px) {
+      .stats, .form-grid { grid-template-columns: 1fr; }
+      .form-grid .wide { grid-column: auto; }
+      .binding { align-items: flex-start; flex-direction: column; }
+      .section-head { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <main id="loginView" class="shell hidden">
+    <section class="card login">
+      <h1>云端密钥管理</h1>
+      <p>输入服务器上的管理员令牌，管理测试账号、多个 Key 来源和当前启用来源。</p>
+      <form id="loginForm">
+        <div class="field">
+          <label for="adminToken">管理员令牌</label>
+          <input id="adminToken" type="password" autocomplete="off" spellcheck="false" placeholder="HARRY_ACCOUNT_ADMIN_TOKEN">
+        </div>
+        <div id="loginError" class="error hidden"></div>
+        <div class="form-actions"><button class="btn primary" type="submit">进入控制台</button></div>
+      </form>
+    </section>
+  </main>
+
+  <main id="appView" class="shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">H</span>
+        <span><strong>HARRY Translate</strong><small>云端账号与多来源 Key 控制台</small></span>
+      </div>
+      <div class="row">
+        <button id="refreshBtn" class="btn" type="button">刷新</button>
+        <button id="logoutBtn" class="btn" type="button">退出控制台</button>
+      </div>
+    </header>
+
+    <section class="stats">
+      <div class="card stat"><small>测试账号</small><strong id="statAccounts">0</strong></div>
+      <div class="card stat"><small>已导入 Key 来源</small><strong id="statKeys">0</strong></div>
+      <div class="card stat"><small>当前可用绑定</small><strong id="statBindings">0</strong></div>
+    </section>
+
+    <section class="card section">
+      <div class="section-head">
+        <div>
+          <h2>测试账号与当前 Key</h2>
+          <p>一个账号可绑定多组来源。切换“当前使用”后，客户端会在下一次自动同步时拉取新 Key，无需重新登录。</p>
+        </div>
+      </div>
+      <div id="accounts" class="account-grid"></div>
+    </section>
+
+    <section class="card section">
+      <div class="section-head">
+        <div>
+          <h2>新增 Key 来源</h2>
+          <p>按来源标签分别加密保存。可同时直接绑定到测试账号；首次绑定会自动成为当前来源。</p>
+        </div>
+      </div>
+      <form id="addKeyForm">
+        <div class="form-grid">
+          <div class="field">
+            <label for="keyLabel">来源名称</label>
+            <input id="keyLabel" required maxlength="80" placeholder="例如：备用来源 A">
+          </div>
+          <div class="field wide">
+            <label for="keyValue">DashScope API Key</label>
+            <input id="keyValue" type="password" required autocomplete="new-password" spellcheck="false" placeholder="仅提交到账号服务并加密保存">
+          </div>
+          <div class="field">
+            <label for="keyWorkspace">Workspace ID（可选）</label>
+            <input id="keyWorkspace" autocomplete="off" spellcheck="false" placeholder="私有 MaaS 需要">
+          </div>
+          <div class="field wide">
+            <label for="keyWsUrl">实时地址（可选）</label>
+            <input id="keyWsUrl" autocomplete="off" spellcheck="false" placeholder="wss://dashscope.aliyuncs.com/...">
+          </div>
+          <div class="field">
+            <label for="keyBindAccount">同时绑定到账号</label>
+            <select id="keyBindAccount"></select>
+          </div>
+        </div>
+        <div class="form-actions"><button class="btn primary" type="submit">加密新增并绑定</button></div>
+      </form>
+    </section>
+
+    <section class="card section">
+      <div class="section-head">
+        <div>
+          <h2>已导入 Key 来源</h2>
+          <p>仅显示脱敏 Key。可独立启用、停用或轮换某个来源；停用后客户端不能切换到该来源。</p>
+        </div>
+      </div>
+      <div id="keys" class="key-grid"></div>
+    </section>
+
+    <section class="card section">
+      <div class="section-head">
+        <div><h2>最近审计事件</h2><p>不包含任何明文 Key 或登录令牌。</p></div>
+      </div>
+      <div id="audit" class="audit"></div>
+    </section>
+  </main>
+
+  <dialog id="rotateDialog">
+    <form id="rotateForm" class="dialog-body">
+      <h2>轮换 Key</h2>
+      <p id="rotateHint"></p>
+      <input id="rotateKeyId" type="hidden">
+      <div class="field">
+        <label for="rotateValue">新的 DashScope API Key</label>
+        <input id="rotateValue" type="password" required autocomplete="new-password" spellcheck="false" placeholder="输入新的 Key">
+      </div>
+      <div class="form-actions row">
+        <button id="rotateCancel" class="btn" type="button">取消</button>
+        <button class="btn primary" type="submit">确认轮换</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    (() => {
+      const $ = (selector) => document.querySelector(selector);
+      const basePath = window.location.pathname.replace(/\/admin\/?$/, "");
+      const apiBase = `${basePath}/admin-api`;
+      const TOKEN_KEY = "harryAccountAdminToken";
+      let token = sessionStorage.getItem(TOKEN_KEY) || "";
+      let overview = { accounts: [], keys: [], audit: [] };
+      let toastTimer = 0;
+
+      const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      })[char]);
+
+      function toast(message, tone = "ok") {
+        const node = $("#toast");
+        node.textContent = message;
+        node.style.background = tone === "error" ? "#9d343b" : "#153d2d";
+        node.classList.remove("hidden");
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => node.classList.add("hidden"), 3600);
+      }
+
+      async function api(path, options = {}) {
+        const response = await fetch(`${apiBase}${path}`, {
+          method: options.method || "GET",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Admin-Token": token,
+          },
+          body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          sessionStorage.removeItem(TOKEN_KEY);
+          token = "";
+          showLogin("管理员令牌无效或已失效");
+          throw new Error(payload.message || "未授权");
+        }
+        if (!response.ok) {
+          throw new Error(payload.message || payload.error || `请求失败 (${response.status})`);
+        }
+        return payload;
+      }
+
+      function showLogin(message = "") {
+        $("#appView").classList.add("hidden");
+        $("#loginView").classList.remove("hidden");
+        $("#loginError").textContent = message;
+        $("#loginError").classList.toggle("hidden", !message);
+        $("#adminToken").value = "";
+        window.setTimeout(() => $("#adminToken").focus(), 0);
+      }
+
+      function showApp() {
+        $("#loginView").classList.add("hidden");
+        $("#appView").classList.remove("hidden");
+      }
+
+      function activeSourceText(account) {
+        const keys = account.bound_keys || [];
+        const active = keys.find((key) => key.selected);
+        if (!active) return "尚未绑定可用来源";
+        return `${active.label} · ${active.key_mask}`;
+      }
+
+      function renderAccounts() {
+        const container = $("#accounts");
+        if (!overview.accounts.length) {
+          container.innerHTML = '<div class="account-card"><small>暂无测试账号</small></div>';
+          return;
+        }
+        container.innerHTML = overview.accounts.map((account) => {
+          const boundKeys = account.bound_keys || [];
+          const allKeys = overview.keys || [];
+          const boundIds = new Set(boundKeys.map((key) => key.id));
+          const rows = boundKeys.map((key) => `
+            <div class="binding ${key.selected ? "selected" : ""}">
+              <div>
+                <strong>${escapeHtml(key.label)}</strong>
+                <small> · ${escapeHtml(key.key_mask)}${key.selected ? " · 当前使用" : ""}${key.enabled ? "" : " · 已停用"}</small>
+              </div>
+              <div class="row">
+                ${key.selected ? '<span class="pill">当前使用</span>' : `<button class="btn small good" data-action="select-key" data-account="${account.id}" data-key="${key.id}" ${key.enabled ? "" : "disabled"}>设为当前</button>`}
+                <button class="btn small danger" data-action="unbind" data-account="${account.id}" data-key="${key.id}">解绑</button>
+              </div>
+            </div>`).join("");
+          const available = allKeys.filter((key) => !boundIds.has(key.id));
+          const addOptions = available.map((key) =>
+            `<option value="${key.id}">${escapeHtml(key.label)} · ${escapeHtml(key.key_mask)}${key.active ? "" : "（已停用）"}</option>`
+          ).join("");
+          return `
+            <article class="account-card ${account.active ? "active" : ""}">
+              <div class="item-head">
+                <div><strong>${escapeHtml(account.display_name)}</strong><small>@${escapeHtml(account.username)} · 账号 #${account.id}</small></div>
+                <div class="row">
+                  <span class="pill ${account.active ? "" : "off"}">${account.active ? "账号启用" : "账号停用"}</span>
+                  <button class="btn small ${account.active ? "danger" : "good"}" data-action="toggle-account" data-account="${account.id}" data-active="${account.active}">${account.active ? "停用账号" : "启用账号"}</button>
+                </div>
+              </div>
+              <div class="current-source">当前来源：<strong>${escapeHtml(activeSourceText(account))}</strong></div>
+              <div class="binding-list">${rows || '<div class="binding"><small>尚未绑定任何 Key 来源</small></div>'}</div>
+              <div class="row" style="margin-top:12px">
+                <select id="bind-select-${account.id}" class="btn" ${available.length ? "" : "disabled"}>
+                  ${available.length ? addOptions : '<option value="">没有可新增的来源</option>'}
+                </select>
+                <button class="btn small good" data-action="bind" data-account="${account.id}" ${available.length ? "" : "disabled"}>追加绑定</button>
+              </div>
+            </article>`;
+        }).join("");
+      }
+
+      function renderKeys() {
+        const container = $("#keys");
+        if (!overview.keys.length) {
+          container.innerHTML = '<div class="key-card"><small>还没有 Key 来源，请先在上方新增。</small></div>';
+          return;
+        }
+        const accountNames = new Map(overview.accounts.map((account) => [account.id, account.display_name]));
+        container.innerHTML = overview.keys.map((key) => {
+          const boundNames = (key.bound_account_ids || []).map((id) => accountNames.get(id) || `账号 #${id}`);
+          return `
+            <article class="key-card">
+              <div class="item-head">
+                <div><strong>#${key.id} · ${escapeHtml(key.label)}</strong><small>${escapeHtml(key.provider)} · ${escapeHtml(key.model)}</small></div>
+                <span class="pill ${key.active ? "" : "off"}">${key.active ? "来源启用" : "来源停用"}</span>
+              </div>
+              <div class="key-meta">
+                <span>脱敏 Key：<code>${escapeHtml(key.key_mask)}</code></span>
+                <span>版本：v${key.version}</span>
+                <span>Workspace：${key.workspace_id ? "已配置" : "默认"}</span>
+                <span>私有地址：${key.realtime_ws_url ? "已配置" : "默认"}</span>
+                <span>绑定账号：${escapeHtml(boundNames.join("、") || "未绑定")}</span>
+              </div>
+              <div class="key-actions">
+                <button class="btn small" data-action="rotate-key" data-key="${key.id}" data-label="${escapeHtml(key.label)}">轮换 Key</button>
+                <button class="btn small ${key.active ? "danger" : "good"}" data-action="toggle-key" data-key="${key.id}" data-active="${key.active}">${key.active ? "停用来源" : "启用来源"}</button>
+              </div>
+            </article>`;
+        }).join("");
+      }
+
+      function render() {
+        $("#statAccounts").textContent = overview.accounts.length;
+        $("#statKeys").textContent = overview.keys.length;
+        $("#statBindings").textContent = overview.accounts.reduce((sum, account) => sum + (account.bound_key_ids || []).length, 0);
+        const bindSelect = $("#keyBindAccount");
+        bindSelect.innerHTML = '<option value="">仅导入，暂不绑定</option>' + overview.accounts.map((account) =>
+          `<option value="${account.id}">${escapeHtml(account.display_name)} (@${escapeHtml(account.username)})</option>`
+        ).join("");
+        renderAccounts();
+        renderKeys();
+        $("#audit").innerHTML = (overview.audit || []).slice(0, 15).map((event) =>
+          `<div><code>${escapeHtml(event.created_at)}</code> · ${escapeHtml(event.event)}${event.account_id ? ` · 账号 #${event.account_id}` : ""}${event.key_id ? ` · 来源 #${event.key_id}` : ""}${event.detail ? ` · ${escapeHtml(event.detail)}` : ""}</div>`
+        ).join("") || "<small>暂无事件</small>";
+      }
+
+      async function refresh() {
+        overview = await api("/overview");
+        showApp();
+        render();
+      }
+
+      async function runAction(task, successMessage) {
+        try {
+          await task();
+          toast(successMessage);
+          await refresh();
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "操作失败", "error");
+        }
+      }
+
+      $("#loginForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        token = $("#adminToken").value.trim();
+        if (!token) return;
+        try {
+          sessionStorage.setItem(TOKEN_KEY, token);
+          await refresh();
+          toast("已进入云端密钥控制台");
+        } catch (error) {
+          sessionStorage.removeItem(TOKEN_KEY);
+          token = "";
+          showLogin(error instanceof Error ? error.message : "令牌校验失败");
+        }
+      });
+
+      $("#logoutBtn").addEventListener("click", () => {
+        sessionStorage.removeItem(TOKEN_KEY);
+        token = "";
+        showLogin();
+      });
+
+      $("#refreshBtn").addEventListener("click", () => {
+        void refresh().catch((error) => toast(error.message, "error"));
+      });
+
+      $("#addKeyForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = event.submitter;
+        if (button) button.disabled = true;
+        try {
+          const created = await api("/keys", {
+            method: "POST",
+            body: {
+              label: $("#keyLabel").value.trim(),
+              api_key: $("#keyValue").value.trim(),
+              workspace_id: $("#keyWorkspace").value.trim(),
+              realtime_ws_url: $("#keyWsUrl").value.trim(),
+              provider: "qwen",
+              model: "qwen3.8-livetranslate-flash-realtime",
+            },
+          });
+          const accountId = $("#keyBindAccount").value;
+          if (accountId) {
+            await api(`/accounts/${accountId}/bind-key`, {
+              method: "POST",
+              body: { key_id: created.key.id },
+            });
+          }
+          event.target.reset();
+          $("#keyValue").value = "";
+          toast(accountId ? "已新增 Key 来源并绑定到账号" : "已新增 Key 来源");
+          await refresh();
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "新增失败", "error");
+        } finally {
+          if (button) button.disabled = false;
+        }
+      });
+
+      $("#accounts").addEventListener("click", (event) => {
+        const target = event.target.closest("[data-action]");
+        if (!target) return;
+        const accountId = target.dataset.account;
+        const keyId = target.dataset.key;
+        const action = target.dataset.action;
+        if (action === "select-key") {
+          void runAction(
+            () => api(`/accounts/${accountId}/select-key`, { method: "POST", body: { key_id: Number(keyId) } }),
+            "已切换账号当前使用的 Key 来源",
+          );
+        } else if (action === "bind") {
+          const select = $(`#bind-select-${accountId}`);
+          if (!select || !select.value) return;
+          void runAction(
+            () => api(`/accounts/${accountId}/bind-key`, { method: "POST", body: { key_id: Number(select.value) } }),
+            "已绑定新的 Key 来源",
+          );
+        } else if (action === "unbind") {
+          void runAction(
+            () => api(`/accounts/${accountId}/unbind-key`, { method: "POST", body: { key_id: Number(keyId) } }),
+            "已解除该来源绑定",
+          );
+        } else if (action === "toggle-account") {
+          const active = target.dataset.active !== "true";
+          void runAction(
+            () => api(`/accounts/${accountId}/active`, { method: "POST", body: { active } }),
+            active ? "账号已启用" : "账号已停用",
+          );
+        }
+      });
+
+      $("#keys").addEventListener("click", (event) => {
+        const target = event.target.closest("[data-action]");
+        if (!target) return;
+        const keyId = target.dataset.key;
+        if (target.dataset.action === "toggle-key") {
+          const active = target.dataset.active !== "true";
+          void runAction(
+            () => api(`/keys/${keyId}/active`, { method: "POST", body: { active } }),
+            active ? "Key 来源已启用" : "Key 来源已停用",
+          );
+        } else if (target.dataset.action === "rotate-key") {
+          $("#rotateKeyId").value = keyId;
+          $("#rotateHint").textContent = `来源 #${keyId} · ${target.dataset.label}。轮换后旧 Key 失效，客户端会自动拉取新值。`;
+          $("#rotateValue").value = "";
+          $("#rotateDialog").showModal();
+          window.setTimeout(() => $("#rotateValue").focus(), 0);
+        }
+      });
+
+      $("#rotateCancel").addEventListener("click", () => $("#rotateDialog").close());
+      $("#rotateForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const keyId = $("#rotateKeyId").value;
+        const value = $("#rotateValue").value.trim();
+        if (!value) return;
+        try {
+          await api(`/keys/${keyId}/rotate`, { method: "POST", body: { api_key: value } });
+          $("#rotateValue").value = "";
+          $("#rotateDialog").close();
+          toast("Key 已轮换，客户端会自动同步");
+          await refresh();
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "轮换失败", "error");
+        }
+      });
+
+      if (token) {
+        void refresh().catch(() => showLogin());
+      } else {
+        showLogin();
+      }
+    })();
+  </script>
+</body>
+</html>

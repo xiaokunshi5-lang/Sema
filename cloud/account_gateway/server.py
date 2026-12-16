@@ -13,6 +13,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -37,6 +38,7 @@ LOGGER = logging.getLogger("harry-account-gateway")
 SERVICE_NAME = "harry-account-gateway"
 SERVICE_VERSION = "1.0.0"
 MAX_BODY_BYTES = 64 * 1024
+ADMIN_HTML_PATH = Path(__file__).with_name("admin.html")
 
 
 class LoginRateLimiter:
@@ -223,6 +225,11 @@ class AccountRequestHandler(BaseHTTPRequestHandler):
     def _dispatch(self, method: str) -> None:
         path = self._route_path(self.path)
         try:
+            if method == "GET" and path in {"/admin", "/admin/"}:
+                self._handle_admin_page()
+                return
+            if path.startswith("/admin-api/"):
+                path = "/v1/admin/" + path.removeprefix("/admin-api/")
             if method == "GET" and path in {"/health", "/healthz"}:
                 self._send_json(
                     200,
@@ -302,6 +309,37 @@ class AccountRequestHandler(BaseHTTPRequestHandler):
                 key_id = None if raw_key_id in {None, ""} else int(raw_key_id)
                 account = self.app.store.bind_key(
                     int(account_bind_match.group(1)),
+                    key_id,
+                )
+                self._send_json(200, {"account": account})
+                return
+
+            account_unbind_match = re.fullmatch(
+                r"/v1/admin/accounts/(\d+)/unbind-key",
+                path,
+            )
+            if account_unbind_match and method == "POST":
+                self._require_admin()
+                payload = self._read_json()
+                raw_key_id = payload.get("key_id")
+                key_id = None if raw_key_id in {None, ""} else int(raw_key_id)
+                account = self.app.store.unbind_key(
+                    int(account_unbind_match.group(1)),
+                    key_id,
+                )
+                self._send_json(200, {"account": account})
+                return
+
+            account_select_match = re.fullmatch(
+                r"/v1/admin/accounts/(\d+)/select-key",
+                path,
+            )
+            if account_select_match and method == "POST":
+                self._require_admin()
+                payload = self._read_json()
+                key_id = int(payload.get("key_id"))
+                account = self.app.store.select_key(
+                    int(account_select_match.group(1)),
                     key_id,
                 )
                 self._send_json(200, {"account": account})
@@ -401,6 +439,26 @@ class AccountRequestHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _handle_admin_page(self) -> None:
+        try:
+            body = ADMIN_HTML_PATH.read_bytes()
+        except OSError as error:
+            raise StoreError("admin_page_unavailable", "管理面板文件不可用", 500) from error
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; "
+            "script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
     def _handle_logout(self) -> None:
         token = self._bearer_token()
         self.app.store.revoke_session(token)
@@ -426,6 +484,7 @@ class AccountRequestHandler(BaseHTTPRequestHandler):
             {
                 "credential": credential,
                 "account": profile["account"],
+                "keys": profile.get("keys", []),
                 "session_expires_at": profile["session_expires_at"],
             },
             extra_headers={

@@ -35,6 +35,7 @@ install -d -m 0755 -o caddy -g caddy /var/log/caddy 2>/dev/null || install -d -m
 install -m 0644 -o root -g root "${SOURCE_DIR}/server.py" "${APP_DIR}/server.py"
 install -m 0644 -o root -g root "${SOURCE_DIR}/store.py" "${APP_DIR}/store.py"
 install -m 0644 -o root -g root "${SOURCE_DIR}/admin_cli.py" "${APP_DIR}/admin_cli.py"
+install -m 0644 -o root -g root "${SOURCE_DIR}/admin.html" "${APP_DIR}/admin.html"
 
 SERVICE_ENV="${CONFIG_DIR}/service.env"
 ADMIN_ENV="${CONFIG_DIR}/admin.env"

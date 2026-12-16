@@ -255,9 +255,18 @@ class AccountStore:
                     client_label TEXT NOT NULL DEFAULT ''
                 );
 
+                CREATE TABLE IF NOT EXISTS account_key_bindings (
+                    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    key_id INTEGER NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (account_id, key_id)
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
                 CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
                 CREATE INDEX IF NOT EXISTS idx_accounts_key ON accounts(key_id);
+                CREATE INDEX IF NOT EXISTS idx_account_key_bindings_key
+                    ON account_key_bindings(key_id);
 
                 CREATE TABLE IF NOT EXISTS audit_events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -267,6 +276,14 @@ class AccountStore:
                     detail TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
+                """
+            )
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO account_key_bindings(account_id, key_id, created_at)
+                SELECT id, key_id, COALESCE(updated_at, created_at)
+                FROM accounts
+                WHERE key_id IS NOT NULL
                 """
             )
         try:
@@ -352,6 +369,72 @@ class AccountStore:
         if row is None:
             raise StoreError("account_not_found", "找不到指定账号", 404)
         return row
+
+    def _bound_key_rows(
+        self,
+        connection: sqlite3.Connection,
+        account_id: int,
+    ) -> list[sqlite3.Row]:
+        return connection.execute(
+            """
+            SELECT k.*
+            FROM account_key_bindings b
+            JOIN api_keys k ON k.id = b.key_id
+            WHERE b.account_id = ?
+            ORDER BY b.created_at ASC, k.id ASC
+            """,
+            (int(account_id),),
+        ).fetchall()
+
+    def _bound_keys_payload(
+        self,
+        connection: sqlite3.Connection,
+        account_id: int,
+        active_key_id: int | None,
+    ) -> list[dict[str, Any]]:
+        keys: list[dict[str, Any]] = []
+        for row in self._bound_key_rows(connection, account_id):
+            key = self._key_from_row(row) or {}
+            key["enabled"] = bool(row["active"])
+            key["selected"] = active_key_id is not None and int(row["id"]) == int(active_key_id)
+            keys.append(key)
+        return keys
+
+    def _account_with_bindings(
+        self,
+        connection: sqlite3.Connection,
+        account_row: sqlite3.Row,
+    ) -> dict[str, Any]:
+        account = self._account_from_row(account_row)
+        keys = self._bound_keys_payload(
+            connection,
+            int(account["id"]),
+            account.get("key_id"),
+        )
+        account["active_key_id"] = account.get("key_id")
+        account["bound_key_ids"] = [int(key["id"]) for key in keys]
+        account["bound_keys"] = keys
+        active_key = next(
+            (key for key in keys if key.get("selected")),
+            None,
+        )
+        account["bound_key_mask"] = active_key.get("key_mask") if active_key else None
+        return account
+
+    @staticmethod
+    def _binding_exists(
+        connection: sqlite3.Connection,
+        account_id: int,
+        key_id: int,
+    ) -> bool:
+        row = connection.execute(
+            """
+            SELECT 1 FROM account_key_bindings
+            WHERE account_id = ? AND key_id = ?
+            """,
+            (int(account_id), int(key_id)),
+        ).fetchone()
+        return row is not None
 
     def create_key(
         self,
@@ -532,32 +615,141 @@ class AccountStore:
 
     def bind_key(self, account_id: int, key_id: int | None) -> dict[str, Any]:
         with self._connect() as connection:
-            self._require_account(connection, account_id)
-            if key_id is not None:
-                key_row = self._require_key(connection, key_id)
-                if not bool(key_row["active"]):
-                    raise StoreError("key_inactive", "不能绑定已停用的密钥", 409)
+            account_row = self._require_account(connection, account_id)
+            now = iso_time()
+            if key_id is None:
+                connection.execute(
+                    "DELETE FROM account_key_bindings WHERE account_id = ?",
+                    (int(account_id),),
+                )
+                connection.execute(
+                    "UPDATE accounts SET key_id = NULL, updated_at = ? WHERE id = ?",
+                    (now, int(account_id)),
+                )
+                self._audit(
+                    connection,
+                    "all_keys_unbound",
+                    account_id=int(account_id),
+                )
+                return self._account_with_bindings(
+                    connection,
+                    self._require_account(connection, account_id),
+                )
+
+            key_row = self._require_key(connection, key_id)
+            if not bool(key_row["active"]):
+                raise StoreError("key_inactive", "不能绑定已停用的密钥", 409)
+            already_bound = self._binding_exists(
+                connection,
+                account_id,
+                key_id,
+            )
+            if not already_bound:
+                connection.execute(
+                    """
+                    INSERT INTO account_key_bindings(account_id, key_id, created_at)
+                    VALUES (?, ?, ?)
+                    """,
+                    (int(account_id), int(key_id), now),
+                )
+            active_key_id = account_row["key_id"]
+            if active_key_id is None or not self._binding_exists(
+                connection,
+                account_id,
+                int(active_key_id),
+            ):
+                active_key_id = int(key_id)
             connection.execute(
                 "UPDATE accounts SET key_id = ?, updated_at = ? WHERE id = ?",
-                (key_id, iso_time(), int(account_id)),
+                (active_key_id, now, int(account_id)),
             )
             self._audit(
                 connection,
-                "key_bound" if key_id is not None else "key_unbound",
+                "key_already_bound" if already_bound else "key_bound",
                 account_id=int(account_id),
-                key_id=key_id,
+                key_id=int(key_id),
+                detail=f"active_key_id={active_key_id}",
             )
-            row = connection.execute(
-                """
-                SELECT a.*, k.key_mask AS bound_key_mask
-                FROM accounts a LEFT JOIN api_keys k ON k.id = a.key_id
-                WHERE a.id = ?
-                """,
-                (int(account_id),),
-            ).fetchone()
-            account = self._account_from_row(row)
-            account["bound_key_mask"] = row["bound_key_mask"] if row else None
-            return account
+            return self._account_with_bindings(
+                connection,
+                self._require_account(connection, account_id),
+            )
+
+    def unbind_key(self, account_id: int, key_id: int | None = None) -> dict[str, Any]:
+        with self._connect() as connection:
+            account_row = self._require_account(connection, account_id)
+            if key_id is None:
+                connection.execute(
+                    "DELETE FROM account_key_bindings WHERE account_id = ?",
+                    (int(account_id),),
+                )
+                connection.execute(
+                    "UPDATE accounts SET key_id = NULL, updated_at = ? WHERE id = ?",
+                    (iso_time(), int(account_id)),
+                )
+                self._audit(
+                    connection,
+                    "all_keys_unbound",
+                    account_id=int(account_id),
+                )
+                return self._account_with_bindings(
+                    connection,
+                    self._require_account(connection, account_id),
+                )
+
+            if not self._binding_exists(connection, account_id, key_id):
+                raise StoreError("key_not_assigned", "该密钥未绑定到此账号", 404)
+            connection.execute(
+                "DELETE FROM account_key_bindings WHERE account_id = ? AND key_id = ?",
+                (int(account_id), int(key_id)),
+            )
+            active_key_id = account_row["key_id"]
+            if active_key_id is not None and int(active_key_id) == int(key_id):
+                remaining = self._bound_key_rows(connection, account_id)
+                active_key_id = next(
+                    (int(row["id"]) for row in remaining if bool(row["active"])),
+                    None,
+                )
+            connection.execute(
+                "UPDATE accounts SET key_id = ?, updated_at = ? WHERE id = ?",
+                (active_key_id, iso_time(), int(account_id)),
+            )
+            self._audit(
+                connection,
+                "key_unbound",
+                account_id=int(account_id),
+                key_id=int(key_id),
+                detail=f"active_key_id={active_key_id}",
+            )
+            return self._account_with_bindings(
+                connection,
+                self._require_account(connection, account_id),
+            )
+
+    def select_key(self, account_id: int, key_id: int) -> dict[str, Any]:
+        with self._connect() as connection:
+            account_row = self._require_account(connection, account_id)
+            if not bool(account_row["active"]):
+                raise StoreError("account_disabled", "测试账号已停用", 403)
+            if not self._binding_exists(connection, account_id, key_id):
+                raise StoreError("key_not_assigned", "该密钥未绑定到此账号", 403)
+            key_row = self._require_key(connection, key_id)
+            if not bool(key_row["active"]):
+                raise StoreError("key_disabled", "该密钥已停用，不能切换", 403)
+            connection.execute(
+                "UPDATE accounts SET key_id = ?, updated_at = ? WHERE id = ?",
+                (int(key_id), iso_time(), int(account_id)),
+            )
+            self._audit(
+                connection,
+                "key_selected",
+                account_id=int(account_id),
+                key_id=int(key_id),
+            )
+            return self._account_with_bindings(
+                connection,
+                self._require_account(connection, account_id),
+            )
 
     def authenticate(self, username: str, password: str) -> dict[str, Any] | None:
         normalized_username = (username or "").strip()
@@ -676,22 +868,37 @@ class AccountStore:
         )
         return row, key_row
 
-    @staticmethod
     def _session_profile(
+        self,
+        connection: sqlite3.Connection,
         session_row: sqlite3.Row,
         key_row: sqlite3.Row | None,
     ) -> dict[str, Any]:
+        active_key_id = int(key_row["id"]) if key_row is not None else None
         key_assigned = bool(key_row is not None and bool(key_row["active"]))
         credential = {
             "assigned": key_assigned,
+            "key_id": active_key_id,
+            "label": str(key_row["label"]) if key_row is not None else "",
             "key_mask": str(key_row["key_mask"]) if key_row is not None else "",
             "provider": str(key_row["provider"]) if key_row is not None else "",
             "model": str(key_row["model"]) if key_row is not None else "",
+            "workspace_configured": bool(
+                key_row is not None and str(key_row["workspace_id"] or "").strip()
+            ),
+            "realtime_url_configured": bool(
+                key_row is not None and str(key_row["realtime_ws_url"] or "").strip()
+            ),
             "version": int(key_row["version"]) if key_row is not None else 0,
             "credential_version": (
                 f"{int(key_row['id'])}:{int(key_row['version'])}" if key_row is not None else ""
             ),
         }
+        keys = self._bound_keys_payload(
+            connection,
+            int(session_row["account_id"]),
+            active_key_id,
+        )
         return {
             "account": {
                 "id": int(session_row["account_id"]),
@@ -699,6 +906,7 @@ class AccountStore:
                 "display_name": str(session_row["display_name"]),
             },
             "credential": credential,
+            "keys": keys,
             "session_expires_at": str(session_row["expires_at"]),
         }
 
@@ -708,7 +916,7 @@ class AccountStore:
             if resolved is None:
                 return None
             session_row, key_row = resolved
-            return self._session_profile(session_row, key_row)
+            return self._session_profile(connection, session_row, key_row)
 
     def issue_credential(self, token: str) -> dict[str, Any] | None:
         with self._connect() as connection:
@@ -737,6 +945,8 @@ class AccountStore:
             )
             return {
                 "api_key": plaintext,
+                "key_id": int(key_row["id"]),
+                "label": str(key_row["label"]),
                 "provider": str(key_row["provider"]),
                 "model": str(key_row["model"]),
                 "workspace_id": str(key_row["workspace_id"]),
@@ -753,25 +963,36 @@ class AccountStore:
                 "SELECT * FROM accounts ORDER BY id ASC"
             ).fetchall()
             key_rows = connection.execute("SELECT * FROM api_keys ORDER BY id ASC").fetchall()
+            binding_rows = connection.execute(
+                """
+                SELECT account_id, key_id
+                FROM account_key_bindings
+                ORDER BY account_id ASC, key_id ASC
+                """
+            ).fetchall()
             audit_rows = connection.execute(
                 """
                 SELECT id, event, account_id, key_id, detail, created_at
                 FROM audit_events ORDER BY id DESC LIMIT 30
                 """
             ).fetchall()
-        accounts = [self._account_from_row(row) for row in account_rows]
-        keys = [self._key_from_row(row) or {} for row in key_rows]
-        bindings: dict[int, list[int]] = {}
-        for account in accounts:
-            if account["key_id"] is not None:
-                bindings.setdefault(int(account["key_id"]), []).append(int(account["id"]))
-        for key in keys:
-            key["bound_account_ids"] = bindings.get(int(key["id"]), [])
-        return {
-            "accounts": accounts,
-            "keys": keys,
-            "audit": [dict(row) for row in audit_rows],
-        }
+            accounts = [
+                self._account_with_bindings(connection, row)
+                for row in account_rows
+            ]
+            keys = [self._key_from_row(row) or {} for row in key_rows]
+            bindings: dict[int, list[int]] = {}
+            for row in binding_rows:
+                bindings.setdefault(int(row["key_id"]), []).append(
+                    int(row["account_id"])
+                )
+            for key in keys:
+                key["bound_account_ids"] = bindings.get(int(key["id"]), [])
+            return {
+                "accounts": accounts,
+                "keys": keys,
+                "audit": [dict(row) for row in audit_rows],
+            }
 
 
 def key_metadata_from_store(

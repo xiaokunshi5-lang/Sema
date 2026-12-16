@@ -99,7 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
     reset_password.add_argument("account_id", type=int)
     reset_password.add_argument("--password-stdin", action="store_true")
 
-    import_key = subparsers.add_parser("import-key", help="加密导入可分配的 DashScope Key")
+    import_key = subparsers.add_parser(
+        "import-key",
+        aliases=["add-key"],
+        help="加密导入一组新的 DashScope Key 来源",
+    )
     import_key.add_argument("--label", required=True)
     import_key.add_argument("--provider", default="qwen")
     import_key.add_argument("--model", default="qwen3.8-livetranslate-flash-realtime")
@@ -113,12 +117,17 @@ def build_parser() -> argparse.ArgumentParser:
     rotate_key.add_argument("--realtime-ws-url", default=None)
     rotate_key.add_argument("--api-key-stdin", action="store_true")
 
-    bind = subparsers.add_parser("bind", help="把账号绑定到指定密钥")
+    bind = subparsers.add_parser("bind", help="为账号追加绑定一组密钥来源")
     bind.add_argument("account_id", type=int)
     bind.add_argument("key_id", type=int)
 
-    unbind = subparsers.add_parser("unbind", help="解除账号的密钥绑定")
+    unbind = subparsers.add_parser("unbind", help="解除账号的一组成员，或清空全部绑定")
     unbind.add_argument("account_id", type=int)
+    unbind.add_argument("--key-id", type=int, default=None)
+
+    select_key = subparsers.add_parser("select-key", help="切换账号当前使用的密钥来源")
+    select_key.add_argument("account_id", type=int)
+    select_key.add_argument("key_id", type=int)
 
     account_active = subparsers.add_parser("set-account-active", help="启用或停用账号")
     account_active.add_argument("account_id", type=int)
@@ -157,7 +166,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             f"/v1/admin/accounts/{args.account_id}/reset-password",
             {"password": password},
         )
-    if args.command == "import-key":
+    if args.command in {"import-key", "add-key"}:
         api_key = read_secret(args.api_key_stdin, "DashScope API Key: ")
         return client.request(
             "POST",
@@ -192,8 +201,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "unbind":
         return client.request(
             "POST",
-            f"/v1/admin/accounts/{args.account_id}/bind-key",
-            {"key_id": None},
+            f"/v1/admin/accounts/{args.account_id}/unbind-key",
+            {"key_id": args.key_id},
+        )
+    if args.command == "select-key":
+        return client.request(
+            "POST",
+            f"/v1/admin/accounts/{args.account_id}/select-key",
+            {"key_id": args.key_id},
         )
     if args.command == "set-account-active":
         return client.request(

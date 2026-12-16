@@ -106,6 +106,7 @@ async function renderPanel(
     aidgeCredentials?: AidgeCredentialStatus;
     needsSetup?: boolean;
     accountManaged?: boolean;
+    accountKeyLabel?: string;
     testState?: "idle" | "testing" | "success" | "error";
     testResult?: ProviderTestResult | null;
     onSaveAlibabaSecret?: (
@@ -134,6 +135,7 @@ async function renderPanel(
       overrides.onSaveAlibabaSecret ?? vi.fn().mockResolvedValue(null),
     onTest: overrides.onTest ?? vi.fn().mockResolvedValue(undefined),
     accountManaged: overrides.accountManaged ?? false,
+    accountKeyLabel: overrides.accountKeyLabel ?? "",
   };
   await act(async () => {
     root?.render(<ProvidersPanel {...props} />);
@@ -238,8 +240,15 @@ describe("ProvidersPanel experimental bidirectional guidance", () => {
   });
 
   it("keeps account-managed credentials unchanged", async () => {
-    const view = await renderPanel({ accountManaged: true, needsSetup: false });
+    const view = await renderPanel({
+      accountManaged: true,
+      accountKeyLabel: "备用来源",
+      needsSetup: false,
+    });
     expect(view.textContent).toContain("翻译凭据由测试账号统一托管");
+    expect(view.textContent).toContain("当前密钥来源");
+    expect(view.textContent).toContain("备用来源");
+    expect(view.textContent).toContain("自动同步");
     expect(view.textContent).not.toContain("双向实验还差");
   });
 });

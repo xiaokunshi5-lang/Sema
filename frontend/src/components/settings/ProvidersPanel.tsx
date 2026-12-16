@@ -7,6 +7,7 @@ import {
   EyeOff,
   LoaderCircle,
   PlugZap,
+  RefreshCw,
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
@@ -42,6 +43,7 @@ export function ProvidersPanel({
   onSaveAlibabaSecret,
   onTest,
   accountManaged = false,
+  accountKeyLabel = "",
 }: {
   headerAction?: ReactNode;
   draft: UserSettings;
@@ -61,6 +63,7 @@ export function ProvidersPanel({
   ) => Promise<AidgeCredentialStatus | null>;
   onTest: () => Promise<void>;
   accountManaged?: boolean;
+  accountKeyLabel?: string;
 }) {
   const { t } = useLocale();
   const [apiKey, setApiKey] = useState("");
@@ -337,14 +340,21 @@ export function ProvidersPanel({
           <div className="settings-managed-credentials">
             <div className="settings-managed-credentials__row">
               <span>
-                <strong>API Key</strong>
-                <small>{apiKeyMask || t("已自动载入")} · {t("由测试账号统一管理")}</small>
+                <strong>{t("当前密钥来源")}</strong>
+                <small>
+                  {accountKeyLabel || t("测试账号默认来源")}
+                  {apiKeyMask ? ` · ${apiKeyMask}` : ""}
+                </small>
               </span>
               <span className="settings-managed-key-pill">
-                <ShieldCheck size={15} aria-hidden="true" />
-                {t("账号托管")}
+                <RefreshCw size={14} aria-hidden="true" />
+                {t("自动同步")}
               </span>
             </div>
+            <p className="settings-managed-credentials__hint">
+              <ShieldCheck size={14} aria-hidden="true" />
+              {t("管理员在云端切换来源后，客户端会自动拉取当前启用的 Key。")}
+            </p>
             <div className="settings-managed-credentials__row">
               <span>
                 <strong>Workspace ID</strong>

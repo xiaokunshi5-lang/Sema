@@ -514,5 +514,9 @@ export const english = {
   "还缺 {0}，保存后即可测试连接。": "Missing {0}. Save the credentials to enable the connection test.",
   "测试会使用当前已保存的 AccessKey 调用官方 SDK，完成鉴权并等待 SessionUpdate 握手，随后立即关闭测试会话；不发送任何音频。": "The test uses the saved AccessKey with the official SDK, completes authentication and the SessionUpdate handshake, then closes the test session without sending any audio.",
   "握手阶段：{0}": "Handshake stage: {0}",
-  "上游错误码：{0}": "Upstream error code: {0}"
+  "上游错误码：{0}": "Upstream error code: {0}",
+  "当前密钥来源": "Current key source",
+  "测试账号默认来源": "Default test-account source",
+  "自动同步": "Auto sync",
+  "管理员在云端切换来源后，客户端会自动拉取当前启用的 Key。": "After an administrator switches the source in the cloud, this client pulls the active key automatically."
 } as const;

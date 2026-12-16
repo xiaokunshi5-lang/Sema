@@ -21,6 +21,45 @@ SESSION_FILENAME = "account_session.json"
 MAX_RESPONSE_BYTES = 64 * 1024
 
 
+def normalize_key_id(value: Any) -> int | None:
+    if value in {None, ""} or isinstance(value, bool):
+        return None
+    try:
+        key_id = int(value)
+    except (TypeError, ValueError):
+        return None
+    return key_id if key_id > 0 else None
+
+
+def public_key_entries(value: Any) -> list[dict[str, Any]]:
+    """Keep only safe provider-key metadata that may be cached or exposed to the UI."""
+
+    if not isinstance(value, list):
+        return []
+    entries: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        try:
+            key_id = int(item.get("id"))
+        except (TypeError, ValueError):
+            continue
+        entries.append(
+            {
+                "id": key_id,
+                "label": str(item.get("label") or f"密钥来源 {key_id}")[:80],
+                "provider": str(item.get("provider") or "")[:40],
+                "model": str(item.get("model") or "")[:120],
+                "key_mask": str(item.get("key_mask") or "")[:40],
+                "version": int(item.get("version") or 0),
+                "credential_version": str(item.get("credential_version") or "")[:40],
+                "enabled": bool(item.get("enabled", True)),
+                "selected": bool(item.get("selected", False)),
+            }
+        )
+    return entries
+
+
 class AccountGatewayError(RuntimeError):
     """Structured error returned by the remote account gateway."""
 
@@ -336,6 +375,9 @@ class AccountSessionStore:
             "account": payload.get("account") if isinstance(payload.get("account"), dict) else {},
             "credential_version": str(payload.get("credential_version") or ""),
             "key_mask": str(payload.get("key_mask") or ""),
+            "active_key_id": normalize_key_id(payload.get("active_key_id")),
+            "key_label": str(payload.get("key_label") or "")[:80],
+            "keys": public_key_entries(payload.get("keys")),
             "validated_at": iso_time(),
             "offline_usable": bool(payload.get("offline_usable", False)),
         }
@@ -392,5 +434,8 @@ class AccountSessionStore:
             "expires_at": payload.get("expires_at"),
             "credential_version": payload.get("credential_version", ""),
             "key_mask": payload.get("key_mask", ""),
+            "active_key_id": normalize_key_id(payload.get("active_key_id")),
+            "key_label": str(payload.get("key_label") or ""),
+            "keys": public_key_entries(payload.get("keys")),
             "offline_usable": bool(payload.get("offline_usable", False)),
         }

@@ -54,6 +54,7 @@ import {
   type SessionExportFormat,
 } from "../shared/wsClient";
 import { useSettingsStore } from "../store/settingsStore";
+import { useAccountStore } from "../store/accountStore";
 import { IS_ACCOUNT_EDITION } from "../shared/buildEdition";
 
 type TabId = "providers" | "audio" | "subtitles" | "glossary" | "general";
@@ -170,6 +171,9 @@ function useCompactSettings() {
 
 export function SettingsView() {
   const { t } = useLocale();
+  const accountKeyLabel = useAccountStore(
+    (state) => state.session?.credential?.label || "",
+  );
   const preferences = useWorkspaceAppearance();
   const { appearance, theme, workspaceHref } = preferences;
   const sidebar = useSettingsSplit("sidebar");
@@ -724,6 +728,7 @@ export function SettingsView() {
                     accountManaged={
                       IS_ACCOUNT_EDITION && config?.account_managed === true
                     }
+                    accountKeyLabel={accountKeyLabel}
                   />
                 ) : null}
                 {activeTab === "audio" ? (

@@ -115,7 +115,21 @@ export interface AccountPublicInfo {
   expires_at?: string;
   credential_version?: string;
   key_mask?: string;
+  key_label?: string;
+  active_key_id?: number | null;
   offline_usable?: boolean;
+}
+
+export interface AccountManagedKey {
+  id: number;
+  label: string;
+  provider: string;
+  model: string;
+  key_mask: string;
+  version: number;
+  credential_version: string;
+  enabled: boolean;
+  selected: boolean;
 }
 
 export interface AccountSessionResponse {
@@ -127,9 +141,12 @@ export interface AccountSessionResponse {
   };
   credential?: {
     assigned: boolean;
+    key_id?: number | null;
+    label?: string;
     key_mask: string;
     credential_version: string;
   };
+  keys?: AccountManagedKey[];
   session_expires_at?: string;
   offline?: boolean;
   warning?: string;

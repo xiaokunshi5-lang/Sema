@@ -48,6 +48,8 @@ from app.account_client import (
     AccountGatewayClient,
     AccountGatewayError,
     AccountSessionStore,
+    normalize_key_id,
+    public_key_entries,
 )
 from app.config_store import ConfigStore
 from app.engines.aidge_bidirectional import AidgeBidirectionalAdapter
@@ -2347,9 +2349,12 @@ def create_app(
             },
             "credential": {
                 "assigned": not store().needs_setup,
+                "key_id": normalize_key_id(cached.get("active_key_id")),
+                "label": str(cached.get("key_label") or ""),
                 "key_mask": str(cached.get("key_mask") or store().key_mask),
                 "credential_version": str(cached.get("credential_version") or ""),
             },
+            "keys": public_key_entries(cached.get("keys")),
             "session_expires_at": str(cached.get("expires_at") or ""),
             "offline": offline,
             "warning": warning,
@@ -2427,6 +2432,8 @@ def create_app(
         await _broadcast_config_update(store().load_settings())
         return {
             "assigned": True,
+            "key_id": normalize_key_id(credential.get("key_id")),
+            "label": str(credential.get("label") or ""),
             "key_mask": key_mask,
             "credential_version": str(
                 credential.get("credential_version") or ""
@@ -3378,6 +3385,18 @@ def create_app(
         )
         effective_key_mask = server_key_mask or cached_key_mask
         effective_version = server_version or cached_version
+        effective_key_id = (
+            normalize_key_id(credential_meta.get("key_id"))
+            or normalize_key_id(cached.get("active_key_id"))
+        )
+        effective_label = str(
+            credential_meta.get("label")
+            or cached.get("key_label")
+            or ""
+        )
+        effective_keys = public_key_entries(
+            profile.get("keys") or cached.get("keys")
+        )
         account_data = (
             profile.get("account")
             if isinstance(profile.get("account"), dict)
@@ -3453,15 +3472,37 @@ def create_app(
                 or credential.get("credential_version")
                 or effective_version
             )
+            effective_key_id = (
+                normalize_key_id(applied.get("key_id"))
+                or normalize_key_id(credential.get("key_id"))
+                or effective_key_id
+            )
+            effective_label = str(
+                applied.get("label")
+                or credential.get("label")
+                or effective_label
+            )
+            if isinstance(credential_payload.get("keys"), list):
+                effective_keys = public_key_entries(
+                    credential_payload.get("keys")
+                )
             if isinstance(credential_payload.get("account"), dict):
                 account_data = credential_payload["account"]
 
+        for key_entry in effective_keys:
+            key_entry["selected"] = (
+                effective_key_id is not None
+                and int(key_entry["id"]) == int(effective_key_id)
+            )
         updated = dict(cached)
         updated.update(
             {
                 "account": account_data,
                 "credential_version": effective_version,
                 "key_mask": effective_key_mask,
+                "active_key_id": effective_key_id,
+                "key_label": effective_label,
+                "keys": effective_keys,
                 "expires_at": str(
                     profile.get("session_expires_at")
                     or cached.get("expires_at")
@@ -3553,10 +3594,22 @@ def create_app(
                         or credential.get("credential_version")
                         or ""
                     ),
+                    "active_key_id": (
+                        normalize_key_id(applied.get("key_id"))
+                        or normalize_key_id(credential.get("key_id"))
+                    ),
+                    "key_label": str(
+                        applied.get("label")
+                        or credential.get("label")
+                        or ""
+                    ),
                     "key_mask": str(
                         applied.get("key_mask")
                         or credential.get("key_mask")
                         or ""
+                    ),
+                    "keys": public_key_entries(
+                        credential_payload.get("keys")
                     ),
                     "offline_usable": True,
                 }

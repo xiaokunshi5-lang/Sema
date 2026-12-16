@@ -35,6 +35,8 @@ const AUTHENTICATED: AccountSessionResponse = {
   },
   credential: {
     assigned: true,
+    key_id: 1,
+    label: "主来源",
     key_mask: "sk-****3456",
     credential_version: "1:1",
   },
@@ -113,6 +115,41 @@ describe("accountStore", () => {
     const ok = await useAccountStore.getState().login("meeting-sema", "wrong");
     expect(ok).toBe(false);
     expect(useAccountStore.getState().error).toBe("账号或密码错误");
+  });
+
+  it("silently pulls the admin-selected key without leaving the current page", async () => {
+    useAccountStore.setState({
+      phase: "authenticated",
+      session: AUTHENTICATED,
+    });
+    api.getAccountSession.mockResolvedValue({
+      ...AUTHENTICATED,
+      credential: {
+        assigned: true,
+        key_id: 2,
+        label: "备用来源",
+        key_mask: "sk-****7890",
+        credential_version: "2:1",
+      },
+    });
+    await useAccountStore.getState().syncAccount();
+    const state = useAccountStore.getState();
+    expect(state.phase).toBe("authenticated");
+    expect(state.session?.credential?.label).toBe("备用来源");
+    expect(state.session?.credential?.key_mask).toBe("sk-****7890");
+    expect(api.getAccountSession).toHaveBeenCalledWith(true);
+  });
+
+  it("keeps the authenticated session during a transient sync failure", async () => {
+    useAccountStore.setState({
+      phase: "authenticated",
+      session: AUTHENTICATED,
+    });
+    api.getAccountSession.mockRejectedValue(new Error("network down"));
+    await useAccountStore.getState().syncAccount();
+    const state = useAccountStore.getState();
+    expect(state.phase).toBe("authenticated");
+    expect(state.session?.credential?.label).toBe("主来源");
   });
 
   it("returns to unauthenticated after logout", async () => {
