@@ -58,7 +58,7 @@ class TestReproR10HudVisibility(unittest.TestCase):
     def test_tauri_setup_loads_clamps_and_applies_startup_geometry(self) -> None:
         lib_rs = (ROOT / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
         self.assertIn("apply_presentation_frame", lib_rs)
-        self.assertIn("primary_work_area", lib_rs)
+        self.assertIn("work_area_for_window", lib_rs)
         self.assertIn("from_settings_file", lib_rs)
 
         overlay_rs = (ROOT / "src-tauri" / "src" / "windows" / "overlay.rs").read_text(encoding="utf-8")

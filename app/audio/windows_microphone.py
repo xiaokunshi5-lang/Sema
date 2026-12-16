@@ -52,6 +52,19 @@ HOST_PRIORITY = {
 }
 MICROPHONE_WATCHDOG_INTERVAL_SECONDS = 1.0
 MICROPHONE_CALLBACK_STALE_SECONDS = 2.5
+MICROPHONE_OPEN_TIMEOUT_SECONDS = 4.0
+MICROPHONE_FIRST_CALLBACK_TIMEOUT_SECONDS = 0.8
+VIRTUAL_INPUT_KEYWORDS = (
+    "virtual",
+    "remote",
+    "steam",
+    "voicemeeter",
+    "vb-audio",
+    "nvidia broadcast",
+    "obs virtual",
+    "虚拟",
+    "远程",
+)
 
 
 def _logical_microphone_key(name: str) -> str:
@@ -80,6 +93,11 @@ def _looks_like_output(name: str) -> bool:
     if _looks_like_microphone(normalized):
         return False
     return any(keyword in normalized for keyword in OUTPUT_ONLY_KEYWORDS)
+
+
+def _looks_like_virtual_input(name: str) -> bool:
+    normalized = str(name or "").casefold()
+    return any(keyword in normalized for keyword in VIRTUAL_INPUT_KEYWORDS)
 
 
 def _identity_tokens(name: str) -> set[str]:
@@ -135,6 +153,9 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
         self._watchdog_stop = threading.Event()
         self._watchdog_thread: threading.Thread | None = None
         self._last_callback_at = 0.0
+        self._callback_count = 0
+        self._first_callback_event = threading.Event()
+        self._open_epoch = 0
         self._refresh_signalled = False
         self.last_error: AudioDeviceError | None = None
         self.reenumeration_error: AudioDeviceError | None = None
@@ -198,6 +219,7 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
                     "host_key": host_key,
                     "host_rank": HOST_PRIORITY.get(host_key, 4),
                     "microphone_like": _looks_like_microphone(name),
+                    "virtual_like": _looks_like_virtual_input(name),
                     "logical_key": _logical_microphone_key(name),
                 }
             )
@@ -209,6 +231,7 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
         candidates = modern or rows
         candidates.sort(
             key=lambda row: (
+                1 if row["virtual_like"] else 0,
                 0 if row["microphone_like"] else 1,
                 row["host_rank"],
                 row["index"],
@@ -264,7 +287,7 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
                     continue
                 default_index = int(host.get("default_input_device", -1))
                 row = index_to_row.get(default_index)
-                if row is not None:
+                if row is not None and not row["virtual_like"]:
                     return self._as_device(row)
         microphone_rows = [row for row in rows if row["microphone_like"]]
         return self._as_device((microphone_rows or rows)[0])
@@ -340,7 +363,7 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
         last_error: AudioDeviceError | None = None
         for row in self._ordered_candidates(device):
             try:
-                self._open_row(row)
+                self._open_row_bounded(row)
                 self.last_error = None
                 self._start_watchdog()
                 return
@@ -365,7 +388,60 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
             "在设置页重新选择 Windows 麦克风后重试。",
         )
 
-    def _open_row(self, row: dict[str, Any]) -> None:
+    def _open_row_bounded(self, row: dict[str, Any]) -> None:
+        self._open_epoch += 1
+        epoch = self._open_epoch
+        self._callback_count = 0
+        self._first_callback_event.clear()
+        self._last_callback_at = time.monotonic()
+        done = threading.Event()
+        failures: list[BaseException] = []
+
+        def worker() -> None:
+            try:
+                self._open_row(row, epoch=epoch)
+            except BaseException as error:
+                failures.append(error)
+            finally:
+                done.set()
+
+        thread = threading.Thread(
+            target=worker,
+            name="windows-microphone-open",
+            daemon=True,
+        )
+        thread.start()
+        if not done.wait(timeout=MICROPHONE_OPEN_TIMEOUT_SECONDS):
+            self._open_epoch += 1
+            self.close()
+            raise AudioDeviceError(
+                "audio_open_timeout",
+                "Windows 麦克风打开超时",
+                "检查音频驱动或切换到其他麦克风设备后重试。",
+            )
+        if failures:
+            failure = failures[0]
+            if isinstance(failure, AudioDeviceError):
+                raise failure
+            raise failure
+        if not self._first_callback_event.wait(
+            timeout=MICROPHONE_FIRST_CALLBACK_TIMEOUT_SECONDS
+        ):
+            self.close()
+            raise AudioDeviceError(
+                "audio_no_callbacks",
+                "Windows 麦克风已打开但没有音频回调",
+                "检查麦克风是否被静音或占用，然后重试。",
+            )
+        if not self.is_active():
+            self.close()
+            raise AudioDeviceError(
+                "audio_stream_inactive",
+                "Windows 麦克风流启动后未保持活动",
+                "检查音频设备与权限后重试。",
+            )
+
+    def _open_row(self, row: dict[str, Any], *, epoch: int | None = None) -> None:
         module = self._load_module()
         callback = self._callback
         if callback is None:
@@ -393,7 +469,9 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
             _time_info: Any,
             _status: Any,
         ) -> None:
+            self._callback_count += 1
             self._last_callback_at = time.monotonic()
+            self._first_callback_event.set()
             try:
                 converted = resampler.feed(bytes(in_data))
                 for frame in assembler.feed(converted):
@@ -414,6 +492,16 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
             dtype="int16",
             callback=on_audio,
         )
+        if epoch is not None and epoch != self._open_epoch:
+            try:
+                stream.close()
+            except Exception:
+                pass
+            raise AudioDeviceError(
+                "audio_open_cancelled",
+                "Windows 麦克风打开已取消",
+                "重新开启实时翻译后重试。",
+            )
         self._stream = stream
         self._resampler = resampler
         self._assembler = assembler
@@ -425,6 +513,13 @@ class WindowsMicrophoneBackend(AudioCaptureBackend):
         except Exception:
             self.close()
             raise
+        if epoch is not None and epoch != self._open_epoch:
+            self.close()
+            raise AudioDeviceError(
+                "audio_open_cancelled",
+                "Windows 麦克风打开已取消",
+                "重新开启实时翻译后重试。",
+            )
 
     def _start_watchdog(self) -> None:
         self._watchdog_stop.clear()

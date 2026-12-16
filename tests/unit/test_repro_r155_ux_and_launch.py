@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import tempfile
 import unittest
 from dataclasses import dataclass
@@ -293,7 +294,7 @@ class ReproR155FrontendContractTests(unittest.TestCase):
             source = (FRONTEND / relative).read_text(encoding="utf-8")
             with self.subTest(relative=relative):
                 self.assertIn("onImmediate", source)
-                self.assertNotIn("onUpdate", source)
+                self.assertIsNone(re.search(r"\bonUpdate\b", source))
 
     def test_overlay_config_updates_do_not_persist_back_to_python(self) -> None:
         overlay = (

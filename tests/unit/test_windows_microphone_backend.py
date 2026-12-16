@@ -110,12 +110,13 @@ class FakeSoundDevice:
 class WindowsMicrophoneBackendTests(unittest.TestCase):
     def test_prefers_wdm_ks_microphone_and_maps_stale_wasapi_index(self) -> None:
         module = FakeSoundDevice(fail_devices={17})
+        module.emit_audio = True
         backend = WindowsMicrophoneBackend(module=module)
 
         self.assertEqual(backend.preferred_input_device().index, 32)
         self.assertEqual(
             [device.index for device in backend.list_input_devices()],
-            [27, 28, 32],
+            [27, 32, 28],
         )
         self.assertIn(
             17,
@@ -162,6 +163,7 @@ class WindowsMicrophoneBackendTests(unittest.TestCase):
 
     def test_watchdog_requests_refresh_when_callbacks_stop(self) -> None:
         module = FakeSoundDevice()
+        module.emit_audio = True
         refreshes: list[WindowsMicrophoneBackend] = []
         backend = WindowsMicrophoneBackend(
             module=module,

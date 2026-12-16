@@ -180,8 +180,10 @@ class ConfigStore:
         self.settings_path = self.project_root / "config" / "user_settings.json"
         self._lock = threading.RLock()
         self._managed_env: dict[str, str] | None = None
+        self._runtime_needs_setup = True
         self.ensure_env_file()
         self.load_settings(create_if_missing=True)
+        self.refresh_runtime_readiness()
 
     def ensure_env_file(self) -> bool:
         with self._lock:
@@ -247,6 +249,7 @@ class ConfigStore:
             if not replaced:
                 output.append(replacement)
             _atomic_write_text(self.env_path, "\n".join(output).rstrip() + "\n", mode=0o600)
+            self.refresh_runtime_readiness()
 
     def get_api_key(self) -> str:
         return self.get_env_value("DASHSCOPE_API_KEY").strip()
@@ -257,6 +260,9 @@ class ConfigStore:
 
     @property
     def needs_setup(self) -> bool:
+        return self._compute_needs_setup()
+
+    def _compute_needs_setup(self) -> bool:
         settings = self.load_settings()
         provider = str(settings.get("active_provider") or "qwen")
         if provider == "aidge_bidirectional":
@@ -266,6 +272,22 @@ class ConfigStore:
             )
         valid, _reason = KeyValidator.is_valid_api_key(self.get_api_key())
         return not valid
+
+    @property
+    def runtime_needs_setup(self) -> bool:
+        """Return the published setup snapshot without disk or lock I/O."""
+
+        return self._runtime_needs_setup
+
+    def refresh_runtime_readiness(self) -> bool:
+        with self._lock:
+            try:
+                snapshot = self._compute_needs_setup()
+            except Exception:
+                LOGGER.exception("failed to refresh runtime readiness; failing closed")
+                snapshot = True
+            self._runtime_needs_setup = snapshot
+            return snapshot
 
     def set_api_key(self, api_key: str) -> str:
         if not (api_key or "").strip():
@@ -357,11 +379,13 @@ class ConfigStore:
                 "DASHSCOPE_WORKSPACE_ID": workspace,
                 "QWEN_REALTIME_WS_URL": realtime_url,
             }
+            self.refresh_runtime_readiness()
         return KeyValidator.mask_api_key(candidate)
 
     def clear_managed_credential(self) -> None:
         with self._lock:
             self._managed_env = None
+            self.refresh_runtime_readiness()
 
     def load_settings(self, *, create_if_missing: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -684,6 +708,7 @@ class ConfigStore:
         payload = json.dumps(normalized, ensure_ascii=False, indent=2) + "\n"
         with self._lock:
             _atomic_write_text(self.settings_path, payload, mode=0o600)
+            self.refresh_runtime_readiness()
         return normalized
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:

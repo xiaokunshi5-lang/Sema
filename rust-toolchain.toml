@@ -1,5 +1,4 @@
-# Minimum supported Rust version is 1.90 (aligned with yuxino/Mimi Cargo.toml rust-version = "1.90").
-# Exact crate versions are locked in src-tauri/Cargo.lock.
+# Minimum supported Rust version is 1.90. Targets are installed per build job
+# so Windows builds do not try to install Apple toolchains.
 [toolchain]
 channel = "stable"
-targets = ["aarch64-apple-darwin"]

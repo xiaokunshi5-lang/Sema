@@ -34,8 +34,13 @@ from fastapi.staticfiles import StaticFiles
 
 from app.audio import AudioDeviceError, AudioPipeline, create_audio_backend
 from app.audio.mixer import PcmMixer
+from app.audio.pipeline import AudioFlowDiagnostics
 from app.audio.device_probe import probe_system_audio
-from app.bypass.patch_worker import PatchWorker
+from app.bypass.patch_worker import (
+    CORRECTION_MODES,
+    SUPPORTED_CORRECTION_MODELS,
+    PatchWorker,
+)
 from app.bypass.summary_worker import SummaryWorker
 from app.account_client import (
     SESSION_FILENAME,
@@ -62,6 +67,7 @@ from app.secure_io import (
     secure_file,
 )
 from app.session_manager import (
+    DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS,
     SUPPORTED_CHANNELS,
     SessionController,
     SessionManager,
@@ -74,9 +80,12 @@ BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT))
 DEFAULT_RUNTIME_PORT_FILE = PROJECT_ROOT / ".agents" / "runtime_port"
 SERVICE_ID = "harry-translate-v2"
 OVERLAY_CONTROL_HOST = "127.0.0.1"
-SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud")
+SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud", "/diagnostics")
 IS_WINDOWS = os.name == "nt"
+AUDIO_INPUT_MODES = frozenset({"microphone", "system", "both"})
 AUDIO_DEVICE_PROBE_TIMEOUT_SECONDS = 7.0
+AUDIO_RUNTIME_STOP_TIMEOUT_SECONDS = DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS + 0.5
+ENGINE_CLOSE_TIMEOUT_SECONDS = DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS
 WINDOWS_REFRESH_MAX_ATTEMPTS = 3
 WINDOWS_REFRESH_BACKOFF_SECONDS = 0.2
 WINDOWS_REFRESH_RECHECK_SECONDS = 10.0
@@ -137,6 +146,212 @@ class PortBindingError(RuntimeError):
     """Raised when the configured port scan cannot reserve a socket."""
 
 
+async def _stop_audio_runtime(runtime: Any | None) -> str | None:
+    """Stop the blocking audio runtime off-loop within the shutdown budget."""
+
+    if runtime is None:
+        return None
+    try:
+        await asyncio.wait_for(
+            asyncio.to_thread(runtime.stop),
+            timeout=AUDIO_RUNTIME_STOP_TIMEOUT_SECONDS,
+        )
+    except Exception as error:
+        return f"audio:{type(error).__name__}"
+    return None
+
+
+_SAFE_ENGINE_STATES = frozenset(
+    {
+        "idle",
+        "connecting",
+        "ready",
+        "stopping",
+        "reconnecting",
+        "auth_error",
+        "quota_error",
+        "closed",
+        "error",
+    }
+)
+_SAFE_ENGINE_PHASES = frozenset(
+    {"idle", "connecting", "ready", "stopping", "error", "reconnecting"}
+)
+_SAFE_ENGINE_HEALTH = _SAFE_ENGINE_STATES | frozenset(
+    {
+        "connected",
+        "degraded_minimal_corpus",
+        "reconnecting(backoff)",
+    }
+)
+_SAFE_ENGINE_REASONS = frozenset(
+    {
+        "",
+        "needs_setup",
+        "waiting_for_client",
+        "realtime_disabled",
+        "session_starting",
+        "session_stopping",
+        "session_stopped",
+        "session_ready",
+        "session_reloading",
+        "session_error",
+        "session_start_failed",
+        "engine_close_timeout",
+        "engine_close_failed",
+        "engine_connect_failed",
+        "engine_create_failed",
+        "replacing_session",
+        "upstream_error",
+        "upstream_closed",
+        "authentication_failed",
+        "quota_exceeded",
+        "state_changed",
+        "missing_api_key",
+        "missing_aidge_access_key",
+        "api_key_updated",
+        "upstream_disconnected",
+        "health_probe_timeout",
+        "reconnect_disabled",
+        "aidge_connection_failed",
+        "experimental_bidirectional",
+        "provider_probe",
+        "provider_probe_ready",
+    }
+)
+
+
+def _safe_engine_state_payload(
+    channel: str,
+    raw: dict[str, Any],
+) -> dict[str, Any]:
+    state = str(raw.get("state") or "idle").strip().casefold()
+    if state not in _SAFE_ENGINE_STATES:
+        state = "error"
+    reason = str(raw.get("reason") or "").strip().casefold()
+    if reason not in _SAFE_ENGINE_REASONS:
+        reason = {
+            "auth_error": "authentication_failed",
+            "quota_error": "quota_exceeded",
+            "reconnecting": "upstream_error",
+            "closed": "upstream_closed",
+            "connecting": "session_starting",
+            "ready": "session_ready",
+            "stopping": "session_stopping",
+            "error": "session_error",
+        }.get(state, "state_changed")
+    health_status = str(raw.get("health_status") or state).strip().casefold()
+    if health_status not in _SAFE_ENGINE_HEALTH:
+        health_status = state
+    payload: dict[str, Any] = {
+        "type": "engine_state",
+        "channel": channel,
+        "state": state,
+        "health_status": health_status,
+        "reason": reason,
+    }
+    phase = str(raw.get("phase") or "").strip().casefold()
+    if phase in _SAFE_ENGINE_PHASES:
+        payload["phase"] = phase
+    for boolean_key in ("close_pending", "corpus_suspended"):
+        value = raw.get(boolean_key)
+        if isinstance(value, bool):
+            payload[boolean_key] = value
+    reconnect_attempt = raw.get("reconnect_attempt")
+    if isinstance(reconnect_attempt, int) and not isinstance(reconnect_attempt, bool):
+        payload["reconnect_attempt"] = min(max(reconnect_attempt, 0), 100_000)
+    backoff_seconds = raw.get("backoff_seconds")
+    if isinstance(backoff_seconds, (int, float)) and not isinstance(
+        backoff_seconds, bool
+    ):
+        payload["backoff_seconds"] = round(
+            min(max(float(backoff_seconds), 0.0), 3_600.0),
+            3,
+        )
+    session_generation = raw.get("session_generation")
+    if isinstance(session_generation, int) and not isinstance(
+        session_generation, bool
+    ):
+        payload["session_generation"] = max(0, session_generation)
+    return payload
+
+
+def _correction_diagnostics_snapshot(worker: Any | None) -> dict[str, Any]:
+    settings = getattr(worker, "settings", None)
+    mode = str(getattr(settings, "mode", "llm")).strip().casefold()
+    if mode not in CORRECTION_MODES:
+        mode = "unknown"
+    model = str(getattr(settings, "model", "")).strip()
+    if model not in SUPPORTED_CORRECTION_MODELS:
+        model = "unknown"
+
+    def count(name: str) -> int:
+        try:
+            value = int(getattr(worker, name, 0) or 0)
+        except (TypeError, ValueError):
+            value = 0
+        return max(0, value)
+
+    return {
+        "enabled": getattr(settings, "enabled", False) is True,
+        "mode": mode,
+        "model": model,
+        "llm_call_count": count("llm_call_count"),
+        "network_request_count": count("network_request_count"),
+        "patches_emitted": count("patches_emitted"),
+    }
+
+
+def _audio_diagnostics_snapshot(runtime: Any | None) -> dict[str, Any]:
+    if runtime is not None:
+        snapshot_method = getattr(runtime, "diagnostics_snapshot", None)
+        if callable(snapshot_method):
+            try:
+                snapshot = snapshot_method()
+            except Exception:
+                snapshot = None
+            if isinstance(snapshot, dict):
+                return snapshot
+
+    snapshot = AudioFlowDiagnostics().snapshot()
+    if runtime is None:
+        snapshot.update(
+            {
+                "available": False,
+                "status": "disabled",
+                "running": False,
+                "session_generation": 0,
+                "session_phase": "disabled",
+                "backend": "",
+                "audio_source": "microphone",
+                "stream_active": False,
+            }
+        )
+        return snapshot
+
+    try:
+        running = bool(getattr(runtime, "is_running", False))
+    except Exception:
+        running = False
+    details_method = getattr(runtime, "diagnostics", None)
+    details = details_method() if callable(details_method) else None
+    snapshot.update(
+        {
+            "available": True,
+            "status": "running" if running else "idle",
+            "running": running,
+            "session_generation": int(getattr(runtime, "_generation", 0) or 0),
+            "session_phase": "running" if running else "idle",
+            "backend": str(getattr(runtime, "_backend_name", "") or ""),
+            "audio_source": str(getattr(runtime.manager, "audio_source", "") or ""),
+            "stream_active": running,
+        }
+    )
+    if isinstance(details, dict):
+        snapshot["backend_details"] = details
+    return snapshot
+
+
 class AudioRuntime:
     """Open capture streams only while at least one subtitle client is active."""
 
@@ -147,8 +362,9 @@ class AudioRuntime:
         settings_provider: Callable[[], Mapping[str, Any]] | None = None,
     ) -> None:
         self.manager = manager
-        self.pipeline = AudioPipeline()
-        self.system_pipeline = AudioPipeline()
+        self.flow_diagnostics = AudioFlowDiagnostics()
+        self.pipeline = AudioPipeline(diagnostics=self.flow_diagnostics)
+        self.system_pipeline = AudioPipeline(diagnostics=self.flow_diagnostics)
         self.backend: Any | None = None
         self.backends: list[Any] = []
         self.mixer: PcmMixer | None = None
@@ -170,6 +386,9 @@ class AudioRuntime:
         self._refresh_retry_delay = WINDOWS_REFRESH_RECHECK_SECONDS
         self._session_microphone_name = ""
         self._session_microphone_selector: Any | None = None
+        self._generation = 0
+        self._session_phase = "idle"
+        self._backend_name = ""
 
     @property
     def is_running(self) -> bool:
@@ -184,11 +403,18 @@ class AudioRuntime:
         enable_agc: bool,
     ) -> None:
         for frame in pipeline.slice_pcm_frames(raw_pcm):
-            frame = pipeline.process_frame(frame, enable_agc=enable_agc)
-            for channel in SUPPORTED_CHANNELS:
-                self.manager.route_audio_frame(channel, frame)
+            try:
+                frame = pipeline.process_frame(frame, enable_agc=enable_agc)
+            except Exception as error:
+                self.flow_diagnostics.record_capture_error(
+                    error,
+                    error_code="frame_processing_error",
+                )
+                continue
+            self._route_frame(frame)
 
     def _on_audio(self, raw_pcm: bytes) -> None:
+        self.flow_diagnostics.record_callback(len(raw_pcm))
         self._emit_frames(
             self.pipeline,
             raw_pcm,
@@ -201,25 +427,43 @@ class AudioRuntime:
     def _on_system_audio(self, raw_pcm: bytes) -> None:
         self._emit_frames(self.system_pipeline, raw_pcm, enable_agc=False)
 
-    def _route_mixed(self, frame: bytes) -> None:
+    def _route_frame(self, frame: bytes) -> None:
+        accepted = False
         for channel in SUPPORTED_CHANNELS:
-            self.manager.route_audio_frame(channel, frame)
+            try:
+                if self.manager.route_audio_frame(channel, frame):
+                    accepted = True
+            except Exception as error:
+                self.flow_diagnostics.record_capture_error(
+                    error,
+                    error_code="route_dispatch_error",
+                )
+        self.flow_diagnostics.record_routed_frame(accepted=accepted)
+
+    def _route_mixed(self, frame: bytes) -> None:
+        self._route_frame(frame)
 
     def _on_mix_microphone(self, raw_pcm: bytes) -> None:
+        self.flow_diagnostics.record_callback(len(raw_pcm))
         mixer = self.mixer
         if mixer is None:
             self._on_microphone_audio(raw_pcm)
             return
         processed = self.pipeline.process_frame(raw_pcm, enable_agc=True)
-        for frame in mixer.push("microphone", processed):
+        frames = mixer.push("microphone", processed)
+        self.flow_diagnostics.record_generated_frames(frames)
+        for frame in frames:
             self._route_mixed(frame)
 
     def _on_mix_system(self, raw_pcm: bytes) -> None:
+        self.flow_diagnostics.record_callback(len(raw_pcm))
         mixer = self.mixer
         if mixer is None:
             self._on_system_audio(raw_pcm)
             return
-        for frame in mixer.push("system", raw_pcm):
+        frames = mixer.push("system", raw_pcm)
+        self.flow_diagnostics.record_generated_frames(frames)
+        for frame in frames:
             self._route_mixed(frame)
 
     def _load_settings(self) -> dict[str, Any]:
@@ -335,6 +579,40 @@ class AudioRuntime:
                 else None
             ),
         }
+
+    def diagnostics_snapshot(self) -> dict[str, Any]:
+        """Return privacy-safe per-frame diagnostics for the debug panel."""
+
+        with self._lock:
+            running = self._running
+            phase = self._session_phase
+            generation = self._generation
+            backend_name = self._backend_name
+            backends = list(self.backends)
+        if not backend_name:
+            names = sorted(
+                {
+                    type(backend).__name__.casefold()
+                    for backend in backends
+                    if backend is not None
+                }
+            )
+            backend_name = ",".join(names)
+        snapshot = self.flow_diagnostics.snapshot()
+        snapshot.update(
+            {
+                "available": True,
+                "status": "running" if running else phase,
+                "running": running,
+                "session_generation": generation,
+                "session_phase": phase,
+                "backend": backend_name,
+                "audio_source": str(self.manager.audio_source),
+                "stream_active": running,
+                "backend_details": self.diagnostics(),
+            }
+        )
+        return snapshot
 
     def _windows_plans(
         self, mode: str
@@ -892,6 +1170,12 @@ class AudioRuntime:
         with self._lock:
             if self._running:
                 return True
+            self._generation += 1
+            self._session_phase = "starting"
+            self._backend_name = ""
+            self.flow_diagnostics = AudioFlowDiagnostics()
+            self.pipeline.diagnostics = self.flow_diagnostics
+            self.system_pipeline.diagnostics = self.flow_diagnostics
             self.last_system_error = None
             self.last_microphone_error = None
             self._refresh_error = None
@@ -908,7 +1192,21 @@ class AudioRuntime:
                     self.backend = backend
                     self.backends = [backend]
                     self._running = True
+                self._backend_name = ",".join(
+                    sorted(
+                        {
+                            type(backend).__name__.casefold()
+                            for backend in self.backends
+                            if backend is not None
+                        }
+                    )
+                )
+                self._session_phase = "running"
             except Exception:
+                self._session_phase = "error"
+                self.flow_diagnostics.record_capture_error(
+                    error_code="audio_start_failed",
+                )
                 backends, self.backends = self.backends, []
                 self.backend = None
                 self.mixer = None
@@ -927,6 +1225,7 @@ class AudioRuntime:
     def stop(self) -> None:
         with self._lock:
             self._running = False
+            self._session_phase = "idle"
             self._session_microphone_name = ""
             self._session_microphone_selector = None
         self._stop_refresh_worker()
@@ -1991,7 +2290,7 @@ def create_app(
         api_key_provider=lambda: store().get_api_key(),
     )
     manager = SessionManager(
-        needs_setup=lambda: store().needs_setup,
+        needs_setup=lambda: config_bootstrap.runtime_needs_setup,
         glossary_engine=glossary_store.engine,
         patch_worker=patch_worker,
         summary_worker=summary_worker,
@@ -2165,7 +2464,7 @@ def create_app(
             await summary_worker.stop()
             await patch_worker.stop()
             if runtime is not None:
-                await asyncio.to_thread(runtime.stop)
+                application.state.audio_stop_error = await _stop_audio_runtime(runtime)
             await asyncio.to_thread(_stop_overlay_process, application)
             glossary().stop_background_load()
             await manager.stop_all()
@@ -2204,9 +2503,11 @@ def create_app(
     application.state.overlay_gate_active = False
     application.state.realtime_enabled = False
     application.state.overlay_stop_error = None
+    application.state.audio_stop_error = None
     application.state.overlay_process = None
     application.state.overlay_process_lock = threading.RLock()
     application.state.overlay_launch_lock = asyncio.Lock()
+    application.state.provider_test_lock = asyncio.Lock()
     application.state.last_connection_test = None
     application.state.runtime_state_path = None
     application.state.runtime_state_lock = threading.RLock()
@@ -2217,6 +2518,83 @@ def create_app(
     lifecycle_lock = asyncio.Lock()
     patch_worker.bind_publisher(manager.publish_patch_event)
     summary_worker.bind_publisher(manager.publish_summary_event)
+    last_config_engine_states: dict[str, str] = {}
+
+    async def _broadcast_passive_config_event(event: dict[str, Any]) -> None:
+        async with config_socket_lock:
+            for config_socket in tuple(passive_config_sockets):
+                try:
+                    await asyncio.wait_for(
+                        config_socket.send_json(event),
+                        timeout=0.25,
+                    )
+                except Exception:
+                    passive_config_sockets.discard(config_socket)
+                    try:
+                        await asyncio.wait_for(config_socket.close(), timeout=0.1)
+                    except Exception:
+                        pass
+
+    def _engine_generation(channel: str) -> int:
+        controller = manager.controller(channel)
+        generation = getattr(controller, "generation", None)
+        if isinstance(generation, int) and not isinstance(generation, bool):
+            return max(0, generation)
+        return manager.channel_generation(channel)
+
+    def _safe_engine_states_snapshot() -> dict[str, dict[str, Any]]:
+        states: dict[str, dict[str, Any]] = {}
+        for channel in SUPPORTED_CHANNELS:
+            raw = dict(manager.current_state_event(channel))
+            if "session_generation" not in raw:
+                raw["session_generation"] = _engine_generation(channel)
+            states[channel] = _safe_engine_state_payload(channel, raw)
+        return states
+
+    async def _broadcast_config_engine_state(
+        channel: str,
+        event: dict[str, Any],
+    ) -> None:
+        if event.get("type") != "engine_state":
+            return
+        snapshot = dict(event)
+        if "session_generation" not in snapshot:
+            snapshot["session_generation"] = _engine_generation(channel)
+        safe_event = _safe_engine_state_payload(channel, snapshot)
+        signature = json.dumps(
+            safe_event,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        if last_config_engine_states.get(channel) == signature:
+            return
+        last_config_engine_states[channel] = signature
+        await _broadcast_passive_config_event(safe_event)
+
+    async def _emit_main_engine_state(
+        state: str,
+        reason: str,
+        *,
+        close_pending: bool = False,
+    ) -> None:
+        event: dict[str, Any] = {
+            "type": "engine_state",
+            "state": state,
+            "health_status": state,
+            "reason": reason,
+            "channel": "main",
+            "session_generation": _engine_generation("main"),
+            "phase": state,
+        }
+        if close_pending:
+            event["close_pending"] = True
+        try:
+            await manager.publish_event("main", event)
+        except Exception:
+            return
+
+    manager.add_event_listener(_broadcast_config_engine_state)
 
     def _overlay_status_snapshot() -> dict[str, Any]:
         control_url = application.state.overlay_control_url
@@ -2242,38 +2620,17 @@ def create_app(
         }
 
     async def _broadcast_overlay_status() -> None:
-        event = _overlay_status_event()
-        async with config_socket_lock:
-            for config_socket in tuple(passive_config_sockets):
-                try:
-                    await asyncio.wait_for(
-                        config_socket.send_json(event),
-                        timeout=0.25,
-                    )
-                except Exception:
-                    passive_config_sockets.discard(config_socket)
-                    try:
-                        await asyncio.wait_for(config_socket.close(), timeout=0.1)
-                    except Exception:
-                        pass
+        await _broadcast_passive_config_event(_overlay_status_event())
 
     async def _close_main_clients(reason: str) -> None:
         clients = tuple(manager.connected_clients.get("main", ()))
         if not clients:
             return
-        idle_event = {
-            "type": "engine_state",
-            "state": "idle",
-            "reason": reason,
-        }
+        del reason
 
         async def close_client(client: Any) -> None:
             manager.disconnect_client("main", client)
             active_sockets.discard(client)
-            try:
-                await asyncio.wait_for(client.send_json(idle_event), timeout=0.25)
-            except Exception:
-                pass
             try:
                 await asyncio.wait_for(client.close(code=1000), timeout=0.25)
             except Exception:
@@ -2285,30 +2642,50 @@ def create_app(
         )
 
     async def _stop_main_realtime(reason: str) -> bool:
-        application.state.realtime_enabled = False
-        application.state.overlay_stop_error = None
-        manager.paused = True
-        await _close_main_clients(reason)
         errors: list[str] = []
         async with lifecycle_lock:
+            application.state.realtime_enabled = False
+            application.state.overlay_stop_error = None
+            manager.paused = True
             controller = manager.controller("main")
+            prepare_stop = getattr(controller, "prepare_stop", None)
+            if callable(prepare_stop):
+                prepare_stop(reason)
+            await _emit_main_engine_state("stopping", reason)
+            await _close_main_clients(reason)
             if controller is not None:
                 try:
-                    await asyncio.wait_for(controller.stop(), timeout=1.0)
-                except Exception as error:
-                    errors.append(f"controller:{type(error).__name__}")
-            if runtime is not None:
-                try:
                     await asyncio.wait_for(
-                        asyncio.to_thread(runtime.stop),
-                        timeout=1.0,
+                        controller.stop(),
+                        timeout=ENGINE_CLOSE_TIMEOUT_SECONDS + 0.25,
+                    )
+                except asyncio.TimeoutError:
+                    errors.append("controller:TimeoutError")
+                    mark_timeout = getattr(controller, "mark_close_timeout", None)
+                    if callable(mark_timeout):
+                        mark_timeout()
+                    await _emit_main_engine_state(
+                        "error",
+                        "engine_close_timeout",
+                        close_pending=True,
                     )
                 except Exception as error:
-                    errors.append(f"audio:{type(error).__name__}")
+                    errors.append(f"controller:{type(error).__name__}")
+                    await _emit_main_engine_state(
+                        "error",
+                        "engine_close_failed",
+                    )
+            if runtime is not None:
+                stop_error = await _stop_audio_runtime(runtime)
+                application.state.audio_stop_error = stop_error
+                if stop_error is not None:
+                    errors.append(stop_error)
             try:
                 await manager.deactivate_channel_if_idle("main")
             except Exception as error:
                 errors.append(f"manager:{type(error).__name__}")
+            if not errors:
+                await _emit_main_engine_state("idle", "session_stopped")
         if errors:
             application.state.overlay_stop_error = ",".join(errors)
         return not errors
@@ -2426,6 +2803,7 @@ def create_app(
             channel=channel,
             manager=manager,
             engine_factory=lambda channel_name=channel: engine_factory(channel_name),
+            close_timeout_seconds=ENGINE_CLOSE_TIMEOUT_SECONDS,
         )
         manager.register_controller(channel, controller)
     manager.set_channel_languages(
@@ -2474,6 +2852,12 @@ def create_app(
         engine_states = {
             channel: manager.current_state_event(channel) for channel in SUPPORTED_CHANNELS
         }
+        audio_diagnostics = _audio_diagnostics_snapshot(runtime)
+        correction_diagnostics = _correction_diagnostics_snapshot(patch_worker)
+        engine_diagnostics = {
+            channel: manager.engine_diagnostics_snapshot(channel)
+            for channel in SUPPORTED_CHANNELS
+        }
         return {
             "status": "ok",
             "service": SERVICE_ID,
@@ -2488,6 +2872,10 @@ def create_app(
             "audio_devices": devices,
             "audio_error": audio_error,
             "audio_runtime": runtime_diagnostics,
+            "audio_diagnostics": audio_diagnostics,
+            "correction_diagnostics": correction_diagnostics,
+            "engine_diagnostics": engine_diagnostics,
+            "audio_stop_error": application.state.audio_stop_error,
             "env_exists": config.env_path.is_file(),
             "needs_setup": config.needs_setup,
             "key_mask": config.key_mask,
@@ -3297,23 +3685,12 @@ def create_app(
             "aidge_credentials": store().alibaba_credentials_status(),
             "account_managed": account_sessions.is_authenticated(),
             "account": account_sessions.public_session(),
+            "engine_states": _safe_engine_states_snapshot(),
         }
 
     async def _broadcast_config_update(settings: dict[str, Any]) -> None:
         event = _config_event(settings)
-        async with config_socket_lock:
-            for config_socket in tuple(passive_config_sockets):
-                try:
-                    await asyncio.wait_for(
-                        config_socket.send_json(event),
-                        timeout=0.25,
-                    )
-                except Exception:
-                    passive_config_sockets.discard(config_socket)
-                    try:
-                        await asyncio.wait_for(config_socket.close(), timeout=0.1)
-                    except Exception:
-                        pass
+        await _broadcast_passive_config_event(event)
         for channel in SUPPORTED_CHANNELS:
             await manager.broadcast_to_channel(channel, event)
 
@@ -4003,10 +4380,11 @@ def create_app(
     async def websocket_config(websocket: WebSocket) -> None:
         await websocket.accept()
         active_sockets.add(websocket)
-        passive_config_sockets.add(websocket)
         try:
-            await websocket.send_json(_config_event(store().load_settings()))
-            await websocket.send_json(_overlay_status_event())
+            async with config_socket_lock:
+                passive_config_sockets.add(websocket)
+                await websocket.send_json(_config_event(store().load_settings()))
+                await websocket.send_json(_overlay_status_event())
             while True:
                 message = await websocket.receive_text()
                 try:
@@ -4053,8 +4431,23 @@ def create_app(
         await websocket.accept()
         active_sockets.add(websocket)
         controller = manager.controller(resolved_channel)
+        skip_idle_stop = False
         try:
             async with lifecycle_lock:
+                if (
+                    resolved_channel == "main"
+                    and application.state.overlay_gate_active
+                    and not application.state.realtime_enabled
+                ):
+                    await websocket.send_json(
+                        {
+                            "type": "engine_state",
+                            "state": "idle",
+                            "reason": "realtime_disabled",
+                        }
+                    )
+                    await websocket.close(code=1000)
+                    return
                 await manager.activate_channel(resolved_channel)
                 manager.add_client(resolved_channel, websocket)
                 await websocket.send_json(manager.current_state_event(resolved_channel))
@@ -4084,7 +4477,41 @@ def create_app(
                                     "hint": warning["hint"],
                                 }
                             )
-                    started = await controller.start()
+                    try:
+                        started = await controller.start()
+                    except TimeoutError:
+                        mark_timeout = getattr(
+                            controller,
+                            "mark_close_timeout",
+                            None,
+                        )
+                        if callable(mark_timeout):
+                            mark_timeout()
+                        if not callable(
+                            getattr(controller, "current_state_event", None)
+                        ):
+                            await _emit_main_engine_state(
+                                "error",
+                                "engine_close_timeout",
+                                close_pending=True,
+                            )
+                        if getattr(controller, "close_pending", False):
+                            skip_idle_stop = True
+                        try:
+                            await websocket.close(code=1011)
+                        except Exception:
+                            pass
+                        return
+                    except Exception:
+                        await _emit_main_engine_state(
+                            "error",
+                            "session_start_failed",
+                        )
+                        try:
+                            await websocket.close(code=1011)
+                        except Exception:
+                            pass
+                        return
                     if not started:
                         await websocket.send_json(manager.current_state_event(resolved_channel))
 
@@ -4101,14 +4528,40 @@ def create_app(
         except Exception:
             pass
         finally:
-            async with lifecycle_lock:
-                manager.disconnect_client(resolved_channel, websocket)
-                if controller is not None:
-                    await controller.stop_if_idle()
-                await manager.deactivate_channel_if_idle(resolved_channel)
-                if manager.total_active_clients() == 0 and runtime is not None:
-                    await asyncio.to_thread(runtime.stop)
-            active_sockets.discard(websocket)
+            try:
+                async with lifecycle_lock:
+                    manager.disconnect_client(resolved_channel, websocket)
+                    if controller is not None and not skip_idle_stop:
+                        try:
+                            await asyncio.wait_for(
+                                controller.stop_if_idle(),
+                                timeout=ENGINE_CLOSE_TIMEOUT_SECONDS + 0.25,
+                            )
+                        except asyncio.TimeoutError:
+                            mark_timeout = getattr(
+                                controller,
+                                "mark_close_timeout",
+                                None,
+                            )
+                            if callable(mark_timeout):
+                                mark_timeout()
+                            await _emit_main_engine_state(
+                                "error",
+                                "engine_close_timeout",
+                                close_pending=True,
+                            )
+                        except Exception:
+                            await _emit_main_engine_state(
+                                "error",
+                                "engine_close_failed",
+                            )
+                    await manager.deactivate_channel_if_idle(resolved_channel)
+                    if manager.total_active_clients() == 0 and runtime is not None:
+                        application.state.audio_stop_error = await _stop_audio_runtime(
+                            runtime
+                        )
+            finally:
+                active_sockets.discard(websocket)
 
     def page_handler(page_path: Path) -> Any:
         async def page() -> Any:

@@ -139,6 +139,8 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertEqual(self.git("check-ignore", "-q", ".agents/workflow.config").returncode, 0)
 
     def test_workflow_config_uses_real_commands(self) -> None:
+        if not CONFIG.is_file():
+            self.skipTest("legacy workflow config removed")
         text = CONFIG.read_text(encoding="utf-8")
         for expected in [
             'BASE_BRANCH="main"',
