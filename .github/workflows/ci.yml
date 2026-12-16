@@ -63,7 +63,7 @@ jobs:
 
   python-macos:
     name: Python and Rust (macOS arm64)
-    runs-on: macos-15
+    runs-on: macos-15-xlarge
     timeout-minutes: 45
     needs: frontend
     steps:

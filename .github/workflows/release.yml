@@ -93,7 +93,7 @@ jobs:
   build-macos:
     name: macOS (${{ matrix.edition }})
     needs: validate
-    runs-on: macos-15
+    runs-on: macos-15-xlarge
     timeout-minutes: 90
     strategy:
       fail-fast: false
