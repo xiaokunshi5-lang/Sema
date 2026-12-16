@@ -27,6 +27,49 @@
   display: none;
 }
 
+.overlay-timeline--projection {
+  display: flex;
+  align-items: center;
+  padding: clamp(24px, 7vh, 88px) clamp(28px, 8vw, 144px);
+  overflow: hidden;
+  scrollbar-width: none;
+}
+
+.overlay-timeline--projection .overlay-timeline__content {
+  width: 100%;
+  justify-content: center;
+  gap: clamp(24px, 5vh, 64px);
+}
+
+.overlay-timeline--projection .overlay-timeline-entry {
+  width: min(100%, 1600px);
+  align-self: center;
+  gap: 0.45em;
+  text-align: center;
+}
+
+.overlay-projection-direction {
+  display: block;
+  margin-bottom: 0.25em;
+  color: rgba(240, 242, 246, 0.68);
+  font-size: clamp(12px, 1.2vw, 20px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+
+.overlay-projection-empty {
+  align-self: center;
+  margin: 0;
+  color: rgba(240, 242, 246, 0.58);
+  font-size: clamp(20px, 2.4vw, 40px);
+  text-align: center;
+}
+
+.overlay-timeline--projection .overlay-subtitle-line {
+  text-align: center !important;
+}
+
 .overlay-timeline__content {
   display: flex;
   min-width: 0;

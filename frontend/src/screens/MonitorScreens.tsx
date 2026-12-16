@@ -40,6 +40,9 @@ interface ChannelState {
   reason: string;
   source: string;
   target: string;
+  sourceLang: string;
+  targetLang: string;
+  direction: string;
   final: boolean;
   sentId: number | null;
   sourceHash: string;
@@ -57,6 +60,9 @@ const INITIAL_CHANNEL: ChannelState = {
   reason: "",
   source: "",
   target: "",
+  sourceLang: "",
+  targetLang: "",
+  direction: "",
   final: false,
   sentId: null,
   sourceHash: "",
@@ -151,6 +157,9 @@ function useChannel(
                 source,
                 targetLangRef.current,
               ),
+              sourceLang: event.source_lang ?? event.source_language ?? current.sourceLang,
+              targetLang: event.target_lang ?? event.target_language ?? current.targetLang,
+              direction: event.direction ?? current.direction,
               sourceHash: event.new_source_hash as string,
               patchVersion: current.patchVersion + 1,
             };
@@ -167,6 +176,9 @@ function useChannel(
             ...current,
             source: "",
             target: "",
+            sourceLang: "",
+            targetLang: "",
+            direction: "",
             final: false,
             sentId: null,
             sourceHash: "",
@@ -205,6 +217,9 @@ function useChannel(
               ...current,
               source: nextSource,
               target: nextTarget,
+              sourceLang: event.source_lang ?? event.source_language ?? current.sourceLang,
+              targetLang: event.target_lang ?? event.target_language ?? current.targetLang,
+              direction: event.direction ?? current.direction,
               final,
               sentId:
                 idValue === undefined || !Number.isFinite(Number(idValue))
@@ -250,6 +265,18 @@ const MONITOR_BACKDROPS = [
 
 type MonitorBackdrop = (typeof MONITOR_BACKDROPS)[number]["id"];
 
+function languageName(code: string): string {
+  const normalized = code.toLowerCase().split(/[-_]/, 1)[0];
+  if (normalized === "en") return "英语";
+  if (normalized === "zh") return "中文";
+  return code;
+}
+
+function directionLabel(state: ChannelState): string {
+  if (!state.sourceLang || !state.targetLang) return "";
+  return `${languageName(state.sourceLang)} → ${languageName(state.targetLang)}`;
+}
+
 function SubtitleRows({
   settings,
   state,
@@ -257,6 +284,7 @@ function SubtitleRows({
   settings: UserSettings;
   state: ChannelState;
 }) {
+  const direction = directionLabel(state);
   const showSource = settings.subtitle_display_mode !== "translation";
   const showTarget = settings.subtitle_display_mode !== "original";
   const sourceEmphasis = emphasisWeight("source", settings.subtitle_emphasis);
@@ -300,6 +328,7 @@ function SubtitleRows({
         textAlign: settings.subtitle_alignment,
       }}
     >
+      {direction ? <small className="monitor-caption-direction">{direction}</small> : null}
       {rows.length === 0 ? <p className="monitor-caption-empty">等待字幕</p> : null}
       {rows.map((row) => (
         <div

@@ -81,6 +81,24 @@ body:has(.overlay-stage:not(.overlay-stage--browser)),
   border-color: transparent;
 }
 
+.overlay-window--projection,
+.overlay-window--projection:hover {
+  border: 0;
+  border-radius: 0;
+  background: #111317;
+}
+
+.overlay-projection-exit-hint {
+  position: absolute;
+  right: 0;
+  bottom: 12px;
+  left: 0;
+  color: rgba(240, 242, 246, 0.38);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
 .overlay-window--collapsed {
   border-radius: 10px;
 }

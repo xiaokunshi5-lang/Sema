@@ -18,7 +18,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { AppearanceButton, BrandMark, WindowsTitlebarControls, useWorkspaceAppearance } from "../components/WorkspaceChrome";
 import { AudioLanguagePanel } from "../components/settings/AudioLanguagePanel";
-import { Toggle } from "../components/settings/Controls";
+import {
+  Select,
+  SettingsField,
+  SettingsSection,
+  Toggle,
+} from "../components/settings/Controls";
 import { GeneralDiagnosticsPanel } from "../components/settings/GeneralDiagnosticsPanel";
 import { GlossaryInsightsPanel } from "../components/settings/GlossaryInsightsPanel";
 import { PreviewStage } from "../components/settings/PreviewStage";
@@ -27,6 +32,7 @@ import { SubtitlePanel } from "../components/settings/SubtitlePanel";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
 import {
   isTauriRuntime,
+  listenTauriEvent,
   tauriInvoke,
 } from "../lib/backendBridge";
 import {
@@ -50,6 +56,41 @@ import {
 import { useSettingsStore } from "../store/settingsStore";
 
 type TabId = "providers" | "audio" | "subtitles" | "glossary" | "general";
+
+interface ProjectionMonitor {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  scaleFactor: number;
+  primary: boolean;
+}
+
+interface ProjectionStatus {
+  active: boolean;
+  monitorId: string | null;
+  fontScale: number;
+}
+
+const PROJECTION_SCALES = [1, 1.25, 1.5, 2, 2.5] as const;
+
+function storedProjectionScale(): number {
+  try {
+    const stored = Number(localStorage.getItem("harry.projection.fontScale"));
+    if ((PROJECTION_SCALES as readonly number[]).includes(stored)) return stored;
+  } catch {
+    // Keep the default when browser storage is unavailable.
+  }
+  return 1;
+}
+
+function storedProjectionMonitor(): string {
+  try {
+    return localStorage.getItem("harry.projection.monitorId") || "";
+  } catch {
+    return "";
+  }
+}
 
 const TABS: Array<{
   id: TabId;
@@ -135,6 +176,12 @@ const SIDEBAR_MIN_WIDTH = 152;
 const SIDEBAR_MAX_WIDTH = 264;
 const SIDEBAR_WIDTH_PARAMETER = "sidebarWidth";
 
+function projectionMessage(message: string, ...values: Array<string | number>) {
+  return message.replace(/\{(\d+)\}/g, (token, index: string) =>
+    values[Number(index)] === undefined ? token : String(values[Number(index)]),
+  );
+}
+
 function clampSidebarWidth(width: number) {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
 }
@@ -202,6 +249,8 @@ export function SettingsView() {
   }
 
   const [activeTab, setActiveTab] = useState<TabId>("providers");
+  const nativeRuntime = isTauriRuntime();
+  const t = projectionMessage;
   const [overlayStatus, setOverlayStatus] = useState<OverlayStatus>(
     INITIAL_OVERLAY_STATUS,
   );
@@ -210,6 +259,12 @@ export function SettingsView() {
   );
   const [overlayError, setOverlayError] = useState("");
   const [auxiliaryError, setAuxiliaryError] = useState("");
+  const [projectionMonitors, setProjectionMonitors] = useState<ProjectionMonitor[]>([]);
+  const [projectionMonitorId, setProjectionMonitorId] = useState(storedProjectionMonitor);
+  const [projectionFontScale, setProjectionFontScale] = useState(storedProjectionScale);
+  const [projectionActive, setProjectionActive] = useState(false);
+  const [projectionBusy, setProjectionBusy] = useState(false);
+  const [projectionError, setProjectionError] = useState("");
   const [appQuitBusy, setAppQuitBusy] = useState(false);
   const [appQuitError, setAppQuitError] = useState("");
   const [configSocketPhase, setConfigSocketPhase] =
@@ -269,6 +324,64 @@ export function SettingsView() {
       mountedRef.current = false;
     };
   }, [refreshOverlayStatus]);
+
+  const refreshProjectionState = useCallback(async () => {
+    if (!nativeRuntime) return;
+    try {
+      const [monitors, projection] = await Promise.all([
+        tauriInvoke<ProjectionMonitor[]>("overlay_list_projection_monitors"),
+        tauriInvoke<ProjectionStatus>("overlay_get_projection_state"),
+      ]);
+      setProjectionMonitors(monitors);
+      setProjectionActive(projection.active);
+      if (projection.active) setProjectionFontScale(projection.fontScale);
+      if (
+        projection.active &&
+        projection.monitorId &&
+        monitors.some((monitor) => monitor.id === projection.monitorId)
+      ) {
+        setProjectionMonitorId(projection.monitorId);
+      } else {
+        setProjectionMonitorId((current) =>
+          monitors.some((monitor) => monitor.id === current)
+            ? current
+            : monitors.find((monitor) => monitor.primary)?.id || monitors[0]?.id || "",
+        );
+      }
+      setProjectionError("");
+    } catch (requestError) {
+      setProjectionError(
+        requestError instanceof Error
+          ? requestError.message
+          : t("无法读取显示器信息"),
+      );
+    }
+  }, [nativeRuntime, t]);
+
+  useEffect(() => {
+    if (!nativeRuntime) return;
+    void refreshProjectionState();
+    let active = true;
+    let dispose: () => void = () => undefined;
+    void listenTauriEvent<ProjectionStatus>("overlay-projection-changed", (projection) => {
+      if (!active) return;
+      setProjectionActive(projection.active);
+      setProjectionFontScale(projection.fontScale);
+      if (projection.monitorId) setProjectionMonitorId(projection.monitorId);
+    })
+      .then((off) => {
+        if (!active) off();
+        else dispose = off;
+      })
+      .catch(() => undefined);
+    const refreshOnFocus = () => void refreshProjectionState();
+    window.addEventListener("focus", refreshOnFocus);
+    return () => {
+      active = false;
+      dispose();
+      window.removeEventListener("focus", refreshOnFocus);
+    };
+  }, [nativeRuntime, refreshProjectionState]);
 
   useEffect(() => {
     const refreshWhenActive = () => {
@@ -346,7 +459,6 @@ export function SettingsView() {
   }
 
   const needsSetup = config?.needs_setup ?? true;
-  const nativeRuntime = isTauriRuntime();
   const apiKeyMask = config?.api_key_masked || config?.key_mask || "";
   const activeLabel = TABS.find((tab) => tab.id === activeTab)?.label || "";
   const mainEngine = config?.engine_states?.main;
@@ -538,6 +650,85 @@ export function SettingsView() {
           ? requestError.message
           : "无法打开浏览器辅助大屏",
       );
+    }
+  };
+
+  const updateProjectionFontScale = async (value: string) => {
+    const scale = Number(value);
+    if (!(PROJECTION_SCALES as readonly number[]).includes(scale)) return;
+    setProjectionFontScale(scale);
+    try {
+      localStorage.setItem("harry.projection.fontScale", String(scale));
+    } catch {
+      // The active projection can still use this value for the current run.
+    }
+    if (!nativeRuntime) return;
+    try {
+      const projection = await tauriInvoke<ProjectionStatus>(
+        "overlay_set_projection_font_scale",
+        { scale },
+      );
+      setProjectionActive(projection.active);
+    } catch (requestError) {
+      setProjectionError(
+        requestError instanceof Error
+          ? requestError.message
+          : t("无法更新投屏字号"),
+      );
+    }
+  };
+
+  const updateProjectionMonitor = async (monitorId: string) => {
+    setProjectionMonitorId(monitorId);
+    try {
+      localStorage.setItem("harry.projection.monitorId", monitorId);
+    } catch {
+      // The selection remains active for the current settings window.
+    }
+    if (!projectionActive || projectionBusy) return;
+    setProjectionBusy(true);
+    setProjectionError("");
+    try {
+      const projection = await tauriInvoke<ProjectionStatus>(
+        "overlay_enter_projection",
+        { monitorId, fontScale: projectionFontScale },
+      );
+      setProjectionActive(projection.active);
+    } catch (requestError) {
+      setProjectionError(
+        requestError instanceof Error
+          ? requestError.message
+          : t("投屏模式切换失败"),
+      );
+      void refreshProjectionState();
+    } finally {
+      setProjectionBusy(false);
+    }
+  };
+
+  const toggleProjection = async () => {
+    if (projectionBusy) return;
+    setProjectionBusy(true);
+    setProjectionError("");
+    try {
+      const projection = projectionActive
+        ? await tauriInvoke<ProjectionStatus>("overlay_exit_projection")
+        : await tauriInvoke<ProjectionStatus>("overlay_enter_projection", {
+            monitorId: projectionMonitorId,
+            fontScale: projectionFontScale,
+          });
+      setProjectionActive(projection.active);
+      setProjectionFontScale(projection.fontScale);
+      if (projection.monitorId) setProjectionMonitorId(projection.monitorId);
+    } catch (requestError) {
+      setProjectionError(
+        requestError instanceof Error
+          ? requestError.message
+          : t("投屏模式切换失败"),
+      );
+      void refreshProjectionState();
+    } finally {
+      setProjectionBusy(false);
     }
   };
 
@@ -773,7 +964,68 @@ export function SettingsView() {
                   />
                 ) : null}
                 {activeTab === "subtitles" ? (
-                  <SubtitlePanel headerAction={syncStatus} draft={draft} onImmediate={applyImmediate} />
+                  <>
+                    <SubtitlePanel headerAction={syncStatus} draft={draft} onImmediate={applyImmediate} />
+                    {nativeRuntime ? (
+                      <SettingsSection title={t("原生全屏投屏")}>
+                        <SettingsField label={t("投屏屏幕")} help={t("显示器分辨率与系统缩放") }>
+                          <Select
+                            value={projectionMonitorId}
+                            onChange={(value) => void updateProjectionMonitor(value)}
+                            disabled={projectionBusy || projectionMonitors.length === 0}
+                            ariaLabel={t("投屏屏幕")}
+                          >
+                            {projectionMonitors.length === 0 ? (
+                              <option value="">{t("没有可用显示器")}</option>
+                            ) : projectionMonitors.map((monitor) => (
+                              <option key={monitor.id} value={monitor.id}>
+                                {t("显示器 {0} · {1} × {2} · {3}%", monitor.name, monitor.width, monitor.height, Math.round(monitor.scaleFactor * 100))}
+                                {monitor.primary ? ` · ${t("主显示器")}` : ""}
+                              </option>
+                            ))}
+                          </Select>
+                        </SettingsField>
+                        <SettingsField label={t("投屏字号倍率")} help={t("按显示距离调整字幕大小") }>
+                          <Select
+                            value={projectionFontScale}
+                            onChange={(value) => void updateProjectionFontScale(value)}
+                            disabled={projectionBusy}
+                            ariaLabel={t("投屏字号倍率")}
+                          >
+                            {PROJECTION_SCALES.map((scale) => (
+                              <option key={scale} value={scale}>
+                                {t("{0} 倍", scale)}
+                              </option>
+                            ))}
+                          </Select>
+                        </SettingsField>
+                        <div className="settings-field">
+                          <span className="settings-field__copy">
+                            <strong>{t("投屏控制")}</strong>
+                          </span>
+                          <span className="settings-field__control">
+                            <button
+                              type="button"
+                              className="settings-button settings-button--quiet"
+                              disabled={projectionBusy || (!projectionActive && !projectionMonitorId)}
+                              onClick={() => void toggleProjection()}
+                            >
+                              {projectionBusy
+                                ? t("正在切换…")
+                                : projectionActive
+                                  ? t("退出投屏")
+                                  : t("开始投屏")}
+                            </button>
+                          </span>
+                        </div>
+                        {projectionError ? (
+                          <small role="alert" className="settings-action-feedback settings-action-feedback--error">
+                            {projectionError}
+                          </small>
+                        ) : null}
+                      </SettingsSection>
+                    ) : null}
+                  </>
                 ) : null}
                 {activeTab === "glossary" ? (
                   <GlossaryInsightsPanel
