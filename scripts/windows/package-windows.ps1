@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $false
 $ProgressPreference = "SilentlyContinue"
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -75,19 +76,9 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host ">> Building Windows installer"
-$CargoCommand = Get-Command cargo -ErrorAction SilentlyContinue
-$UseCargoTauri = $false
-if ($CargoCommand) {
-    & cargo tauri --version *> $null
-    $UseCargoTauri = ($LASTEXITCODE -eq 0)
-}
 Push-Location -LiteralPath (Join-Path $Root "src-tauri")
 try {
-    if ($UseCargoTauri) {
-        & cargo tauri build --target x86_64-pc-windows-msvc --config tauri.windows.conf.json
-    } else {
-        & npx --yes "@tauri-apps/cli@2.9.4" build --target x86_64-pc-windows-msvc --config tauri.windows.conf.json
-    }
+    & npx --yes "@tauri-apps/cli@2.9.4" build --target x86_64-pc-windows-msvc --config tauri.windows.conf.json
     if ($LASTEXITCODE -ne 0) {
         throw "Tauri Windows build failed."
     }

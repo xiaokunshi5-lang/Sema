@@ -3,9 +3,9 @@ title = "HARRY Translate V2 secret scanning"
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "Exact dummy API keys used by unit tests; never add real credentials here."
 regexTarget = "match"
 regexes = [
-  '''sk-(?:test1234567890abcd|ws-private123|your-dashscope-api-key-here|existing987654321|preloaded-secret-1234|bom-valid-123456)''',
+  '''sk-(?:test1234567890abcd|ws-private123|your-dashscope-api-key-here|existing987654321|preloaded-secret-1234|bom-valid-123456|MASK-CANARY-1234|API-CANARY-5678)''',
 ]
