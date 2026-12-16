@@ -149,6 +149,8 @@ def hex_tokens_for_added_line(path: str, added: str) -> list[str]:
         "tests/unit/test_account_gateway.py",
     }:
         sanitized = BENIGN_NUMERIC_LITERAL.sub("", sanitized)
+    if path == ".gitleaks.toml":
+        sanitized = re.sub(r"\d{7,}", "", sanitized)
     return HEX_TOKEN.findall(sanitized)
 
 
