@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -92,9 +93,9 @@ def pyinstaller_command(target: str = "macos") -> list[str]:
         "--collect-submodules",
         "sounddevice",
         "--add-data",
-        f"{GLOSSARY_DIR}:glossary_bank",
+        f"{GLOSSARY_DIR}{os.pathsep}glossary_bank",
         "--add-data",
-        f"{ROOT / 'config' / 'provider_catalog.json'}:config",
+        f"{ROOT / 'config' / 'provider_catalog.json'}{os.pathsep}config",
         "--distpath",
         str(ROOT / ".tmp" / f"{build_prefix}-dist"),
         "--workpath",
@@ -106,7 +107,12 @@ def pyinstaller_command(target: str = "macos") -> list[str]:
         command.extend(["--collect-all", "pyaudiowpatch"])
     frontend_dist = ROOT / "frontend" / "dist"
     if frontend_dist.is_dir():
-        command.extend(["--add-data", f"{frontend_dist}:frontend/dist"])
+        command.extend(
+            ["--add-data", f"{frontend_dist}{os.pathsep}frontend/dist"]
+        )
+    notice_path = ROOT / "AI_USAGE_NOTICE.txt"
+    if notice_path.is_file():
+        command.extend(["--add-data", f"{notice_path}{os.pathsep}."])
     command.append(str(ROOT / "app" / "main.py"))
     return command
 

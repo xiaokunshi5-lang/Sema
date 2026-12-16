@@ -62,6 +62,7 @@ config/user_settings.json
 config/user_settings.*.json
 config/user_settings.corrupt-*.json
 config/account_session.json
+ai_usage/
 config/*.local.json
 config/*.lock
 config/.*.tmp

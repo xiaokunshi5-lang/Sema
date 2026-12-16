@@ -42,6 +42,7 @@ from app.bypass.patch_worker import (
     PatchWorker,
 )
 from app.bypass.summary_worker import SummaryWorker
+from app.ai_usage_guard import install_ai_usage_guard
 from app.account_client import (
     SESSION_FILENAME,
     AccountGatewayClient,
@@ -2475,6 +2476,7 @@ def create_app(
         redoc_url=None,
         lifespan=lifespan,
     )
+    install_ai_usage_guard(application, root)
     application.add_middleware(
         CORSMiddleware,
         allow_origin_regex=(
@@ -4186,7 +4188,18 @@ def create_app(
                             )
                         finally:
                             if controller.engine is engine:
-                                await controller.stop()
+                                try:
+                                    await controller.stop()
+                                except TimeoutError:
+                                    mark_timeout = getattr(
+                                        controller,
+                                        "mark_close_timeout",
+                                        None,
+                                    )
+                                    if callable(mark_timeout):
+                                        mark_timeout()
+                                except Exception:
+                                    pass
                         if controller.close_incomplete:
                             result = _provider_test_payload(
                                 provider,
