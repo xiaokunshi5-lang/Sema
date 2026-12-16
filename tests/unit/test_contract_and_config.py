@@ -200,7 +200,7 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertIn("prerelease:", release)
         self.assertIn("inputs.publish_release == true", release)
         self.assertIn("edition: [account, local_key]", release)
-        self.assertIn("runs-on: macos-15", release)
+        self.assertIn("runs-on: macos-26", release)
         self.assertIn("prepare-macos-release.sh --edition", release)
         self.assertNotIn("gh release download", release)
         self.assertIn("gh release view", release)

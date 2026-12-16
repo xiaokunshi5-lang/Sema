@@ -115,7 +115,7 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
         self.assertIn("type: boolean", dispatch)
         self.assertIn("default: false", dispatch)
         mac_job = workflow.split("  python-macos:\n", 1)[1].split("  python-windows:\n", 1)[0]
-        self.assertIn("runs-on: macos-15", mac_job)
+        self.assertIn("runs-on: macos-26", mac_job)
         self.assertIn('test "$(uname -m)" = arm64', mac_job)
         self.assertIn("rustup target add aarch64-apple-darwin", mac_job)
         self.assertIn("frontend-dist-account", mac_job)
