@@ -73,6 +73,7 @@ export function ProvidersPanel({
   const [alibabaSecret, setAlibabaSecret] = useState("");
   const [revealAlibabaSecret, setRevealAlibabaSecret] = useState(false);
   const isAlibaba = draft.active_provider === "aidge_bidirectional";
+  const isLowCostRoute = draft.active_provider === "paraformer_qwen_mt";
   const manualAlibaba = isAlibaba && !accountManaged;
   const providers = Object.values(catalog?.providers || {});
   const activeProvider =
@@ -269,7 +270,7 @@ export function ProvidersPanel({
                 provider: providerId,
                 active_model: provider?.model || draft.active_model,
                 model: provider?.model || draft.model,
-                ...(providerId === "aidge_bidirectional"
+                ...(provider?.source_detection === "automatic_bidirectional"
                   ? { source_lang: "auto" as const, target_lang: "zh" as const }
                   : {}),
               });
@@ -280,7 +281,14 @@ export function ProvidersPanel({
           </Select>
         </SettingsField>
 
-        <SettingsField label={t("服务提供商")} help={t("当前使用的翻译引擎")}>
+        <SettingsField
+          label={t("服务提供商")}
+          help={
+            isLowCostRoute
+              ? t("低成本路线：Paraformer 按音频时长识别，Qwen-MT-Flash 按文本量翻译；流式延迟可能略高。")
+              : t("当前使用的翻译引擎")
+          }
+        >
           <Select
             ariaLabel={t("服务提供商")}
             value={draft.active_provider}
@@ -296,7 +304,7 @@ export function ProvidersPanel({
                     : "single",
                 active_model: provider?.model || draft.active_model,
                 model: provider?.model || draft.model,
-                ...(providerId === "aidge_bidirectional"
+                ...(provider?.source_detection === "automatic_bidirectional"
                   ? { source_lang: "auto" as const, target_lang: "zh" as const }
                   : {}),
               });

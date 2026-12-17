@@ -28,6 +28,7 @@ import {
   useWorkspaceAppearance,
 } from "../components/WorkspaceChrome";
 import { useLocale, type Message, type Translate } from "../i18n/Locale";
+import { formatTranslationError } from "../lib/translationError";
 import { sanitizeTargetForLang } from "../lib/subtitles/languagePurity";
 import {
   applySubtitleEvent,
@@ -59,6 +60,7 @@ interface ChannelState {
   reason: string;
   source: string;
   target: string;
+  translationError: string;
   sourceLang: string;
   targetLang: string;
   direction: string;
@@ -79,6 +81,7 @@ const INITIAL_CHANNEL: ChannelState = {
   reason: "",
   source: "",
   target: "",
+  translationError: "",
   sourceLang: "",
   targetLang: "",
   direction: "",
@@ -189,7 +192,10 @@ function useChannel(
   onSummaryUpdate?: (snapshot: SummarySnapshot) => void,
   onConfigUpdate?: (settings: UserSettings) => void,
 ): ChannelState & { pipeline: SubtitlePipelineState } {
+  const { t } = useLocale();
   const [state, setState] = useState<ChannelState>(INITIAL_CHANNEL);
+  const translateRef = useRef(t);
+  translateRef.current = t;
   const [pipeline, setPipeline] = useState<SubtitlePipelineState>(
     createSubtitlePipelineState,
   );
@@ -296,6 +302,7 @@ function useChannel(
             ...current,
             source: "",
             target: "",
+            translationError: "",
             sourceLang: "",
             targetLang: "",
             direction: "",
@@ -305,6 +312,11 @@ function useChannel(
             paraId: "",
             patchVersion: 0,
           }));
+          return;
+        }
+        if (event.type === "engine_error") {
+          const translationError = formatTranslationError(event, translateRef.current);
+          setState((current) => ({ ...current, translationError }));
           return;
         }
         if (event.type === "engine_state") {
@@ -327,6 +339,7 @@ function useChannel(
               ? {
                   source: "",
                   target: "",
+                  translationError: "",
                   sourceLang: "",
                   targetLang: "",
                   direction: "",
@@ -400,6 +413,7 @@ function useChannel(
               ...current,
               source: nextSource,
               target: nextTarget,
+              translationError: nextTarget.trim() ? "" : current.translationError,
               sourceLang:
                 event.source_lang ?? event.source_language ?? current.sourceLang,
               targetLang:
@@ -1015,6 +1029,11 @@ export function MonitorScreens() {
             {switchError ? (
               <p className="broadcast-switch-error" role="alert">
                 {switchError}
+              </p>
+            ) : null}
+            {channelState.translationError ? (
+              <p className="monitor-translation-error" role="alert">
+                {channelState.translationError}
               </p>
             ) : null}
             {channelState.reason &&

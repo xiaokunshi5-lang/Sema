@@ -11,6 +11,7 @@ import os
 import re
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,12 @@ from app.account_client import (
 from app.config_store import ConfigStore
 from app.engines.aidge_bidirectional import AidgeBidirectionalAdapter
 from app.engines.base import EngineState
+from app.engines.paraformer_qwen_mt import (
+    DashScopeParaformerCodec,
+    DashScopeQwenMTFlashTranslator,
+    ParaformerQwenMTAdapter,
+    WebSocketClientAsrTransport,
+)
 from app.engines import (
     EngineRegistry,
     OpenAICompatibleAdapter,
@@ -1706,6 +1713,39 @@ def probe_provider_endpoint(
 ) -> dict[str, Any]:
     """Perform a bounded authenticated handshake without sending audio."""
 
+    if provider == "paraformer_qwen_mt":
+        host = f"{str(workspace_id or '').strip()}.cn-beijing.maas.aliyuncs.com"
+        if not str(workspace_id or "").strip():
+            return {
+                "ok": False,
+                "provider": provider,
+                "routed_endpoint": "",
+                "latency_ms": None,
+                "error_code": "workspace_id_required",
+            }
+        try:
+            started = time.perf_counter()
+            context = ssl.create_default_context()
+            with socket.create_connection((host, 443), timeout=timeout) as raw:
+                with context.wrap_socket(raw, server_hostname=host) as tls:
+                    tls.getpeercert()
+            return {
+                "ok": True,
+                "provider": provider,
+                "routed_endpoint": "DashScope Paraformer + Qwen-MT HTTPS/WSS",
+                "latency_ms": round((time.perf_counter() - started) * 1_000, 2),
+                "error_code": None,
+                "source_lang": source_lang,
+                "target_lang": target_lang,
+            }
+        except Exception as error:
+            return {
+                "ok": False,
+                "provider": provider,
+                "routed_endpoint": "",
+                "latency_ms": None,
+                "error_code": getattr(error, "code", None) or "tls_probe_failed",
+            }
     if provider != "qwen":
         return {
             "ok": False,
@@ -2801,9 +2841,56 @@ def create_app(
             channel_id=channel_id,
         )
 
+    def paraformer_qwen_mt_factory(
+        *,
+        source_lang: str,
+        target_lang: str,
+        model: str,
+        event_callback: Any,
+        window_id: str = "main",
+        channel_id: str = "main",
+        **_kwargs: Any,
+    ) -> ParaformerQwenMTAdapter:
+        api_key = store().get_api_key()
+        settings = store().load_settings()
+        workspace_id = (
+            str(settings.get("workspace_id") or "").strip()
+            or store().get_env_value("WORKSPACE_ID").strip()
+            or store().get_env_value("DASHSCOPE_WORKSPACE_ID").strip()
+        )
+        host = f"{workspace_id}.cn-beijing.maas.aliyuncs.com"
+        transport = WebSocketClientAsrTransport(
+            url=f"wss://{host}/api-ws/v1/inference",
+            codec=DashScopeParaformerCodec(),
+        )
+        phrase_map = dict(
+            glossary().get_budgeted_corpus_phrases(source_lang="zh", target_lang="en")
+        )
+        phrase_map.update(
+            glossary().get_budgeted_corpus_phrases(source_lang="en", target_lang="zh")
+        )
+        return ParaformerQwenMTAdapter(
+            asr_transport=transport,
+            translator=DashScopeQwenMTFlashTranslator(
+                api_key=api_key,
+                workspace_id=workspace_id,
+            ),
+            api_key=api_key,
+            workspace_id=workspace_id,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            model=model,
+            event_callback=event_callback,
+            window_id=window_id,
+            channel_id=channel_id,
+            corpus_phrases=phrase_map,
+            hotwords=[],
+        )
+
     engine_registry.register("qwen", qwen_factory)
     engine_registry.register("openai_compatible", openai_factory)
     engine_registry.register("aidge_bidirectional", aidge_bidirectional_factory)
+    engine_registry.register("paraformer_qwen_mt", paraformer_qwen_mt_factory)
 
     def engine_factory(channel: str) -> Any:
         settings = store().load_settings()

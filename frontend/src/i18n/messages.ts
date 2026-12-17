@@ -536,5 +536,9 @@ export const english = {
   "投屏控制": "Projection controls",
   "退出投屏": "Exit projection",
   "开始投屏": "Start projection",
-  "按 Esc 退出投屏": "Press Esc to exit projection"
+  "按 Esc 退出投屏": "Press Esc to exit projection",
+  "实时翻译遇到问题，请查看连接详情。": "Live interpretation encountered an error. See connection details.",
+  "百炼仅分配了免费额度，免费额度已用完。请为 Qwen-MT 配置按量付费额度或可用的 Workspace 资源。错误码：{0}": "Bailian is restricted to free quota, which has been exhausted. Configure pay-as-you-go quota or an available Workspace allocation for Qwen-MT. Error code: {0}",
+  "翻译服务返回 HTTP {0}。请检查模型额度分配、API Key 和 Workspace 配置。": "The translation service returned HTTP {0}. Check model quota allocation, API key, and Workspace settings.",
+  "低成本路线：Paraformer 按音频时长识别，Qwen-MT-Flash 按文本量翻译；流式延迟可能略高。": "Low-cost route: Paraformer bills recognition by audio duration and Qwen-MT-Flash translates by text volume; streaming latency may be slightly higher."
 } as const;

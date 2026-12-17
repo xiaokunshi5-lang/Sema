@@ -366,6 +366,9 @@ export interface SessionSwitchResponse {
 
 export interface EngineEvent {
   type: string;
+  code?: string;
+  message?: string;
+  recoverable?: boolean;
   settings?: UserSettings;
   overlay?: OverlayStatus;
   needs_setup?: boolean;

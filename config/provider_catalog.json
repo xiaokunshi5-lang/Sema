@@ -103,6 +103,34 @@
         "requires_alibaba_cloud_access_key",
         "single_upstream_session"
       ]
+    },
+    "paraformer_qwen_mt": {
+      "id": "paraformer_qwen_mt",
+      "label": "Paraformer + Qwen-MT-Flash · 低成本实验",
+      "engine": "paraformer_qwen_mt",
+      "model": "qwen-mt-flash",
+      "default": false,
+      "connection_rpm": 10,
+      "source_detection": "automatic_bidirectional",
+      "source_languages": [
+        "auto",
+        "zh",
+        "en"
+      ],
+      "target_languages": [
+        "zh",
+        "en"
+      ],
+      "output_modalities": [
+        "text"
+      ],
+      "limitations": [
+        "experimental",
+        "chinese_english_only",
+        "requires_dashscope_api_key",
+        "separate_asr_and_text_translation",
+        "single_active_asr_websocket"
+      ]
     }
   }
 }

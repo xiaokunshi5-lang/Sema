@@ -1333,6 +1333,15 @@ button.monitor-display-control:not(:disabled) { cursor: pointer; }
 .monitor-caption-frame:is(:fullscreen, [data-expanded="true"]) .monitor-caption-frame__header { min-height: 44px; padding-block: 4px; }
 .monitor-caption-frame:is(:fullscreen, [data-expanded="true"]) .monitor-focus__subtitle { min-height: 0; }
 .monitor-switch-feedback { margin: 0; padding: 8px 14px; color: var(--stage-ink); }
+.monitor-translation-error {
+  margin: 0;
+  padding: 9px 14px;
+  border-top: 1px solid color-mix(in srgb, #a66d18 24%, transparent);
+  background: color-mix(in srgb, #f3c66e 13%, transparent);
+  color: var(--stage-ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
 .monitor-shell .monitor-focus__footer { align-items: start; flex-direction: row; gap: 6px 12px; }
 .monitor-shell .monitor-route-links a { border-color: transparent; background: transparent; }
 .monitor-connection-details { color: var(--muted); font-size: 13px; }
