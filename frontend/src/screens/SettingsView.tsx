@@ -215,6 +215,12 @@ export function SettingsView() {
   const accountKeyLabel = useAccountStore(
     (state) => state.session?.credential?.label || "",
   );
+  const accountKeyMask = useAccountStore(
+    (state) => state.session?.credential?.key_mask || "",
+  );
+  const accountCredentialProvider = useAccountStore(
+    (state) => state.session?.credential?.provider || "",
+  );
   const preferences = useWorkspaceAppearance();
   const { appearance, theme, workspaceHref } = preferences;
   const sidebar = useSettingsSplit("sidebar");
@@ -435,7 +441,10 @@ export function SettingsView() {
   }
 
   const needsSetup = config?.needs_setup ?? true;
-  const apiKeyMask = config?.api_key_masked || config?.key_mask || "";
+  const apiKeyMask =
+    config?.account_managed && accountKeyMask
+      ? accountKeyMask
+      : config?.api_key_masked || config?.key_mask || "";
   const activeLabel = t((TABS.find((tab) => tab.id === activeTab) ?? TABS[0]).label);
   const mainEngine = config?.engine_states?.main;
   const overlayBusy = overlayAction !== null;
@@ -918,6 +927,7 @@ export function SettingsView() {
                       IS_ACCOUNT_EDITION && config?.account_managed === true
                     }
                     accountKeyLabel={accountKeyLabel}
+                    accountCredentialProvider={accountCredentialProvider}
                   />
                 ) : null}
                 {activeTab === "audio" ? (

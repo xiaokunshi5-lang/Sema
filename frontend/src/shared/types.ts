@@ -116,6 +116,8 @@ export interface AccountPublicInfo {
   credential_version?: string;
   key_mask?: string;
   key_label?: string;
+  credential_provider?: string;
+  credential_model?: string;
   active_key_id?: number | null;
   offline_usable?: boolean;
 }
@@ -144,6 +146,8 @@ export interface AccountSessionResponse {
     key_id?: number | null;
     label?: string;
     key_mask: string;
+    provider?: string;
+    model?: string;
     credential_version: string;
   };
   keys?: AccountManagedKey[];

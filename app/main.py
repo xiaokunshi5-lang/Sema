@@ -96,6 +96,7 @@ AUDIO_INPUT_MODES = frozenset({"microphone", "system", "both"})
 AUDIO_DEVICE_PROBE_TIMEOUT_SECONDS = 7.0
 AUDIO_RUNTIME_STOP_TIMEOUT_SECONDS = DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS + 0.5
 ENGINE_CLOSE_TIMEOUT_SECONDS = DEFAULT_ENGINE_CLOSE_TIMEOUT_SECONDS
+ACCOUNT_BACKGROUND_SYNC_SECONDS = 20.0
 WINDOWS_REFRESH_MAX_ATTEMPTS = 3
 WINDOWS_REFRESH_BACKOFF_SECONDS = 0.2
 WINDOWS_REFRESH_RECHECK_SECONDS = 10.0
@@ -2383,6 +2384,24 @@ def create_app(
         message: str = "",
     ) -> dict[str, Any]:
         account = cached.get("account") if isinstance(cached.get("account"), dict) else {}
+        active_provider = str(
+            cached.get("credential_provider")
+            or (
+                store().load_settings().get("active_provider")
+                if store().managed_credential_active
+                else ""
+            )
+            or ""
+        )
+        active_model = str(
+            cached.get("credential_model")
+            or (
+                store().load_settings().get("active_model")
+                if store().managed_credential_active
+                else ""
+            )
+            or ""
+        )
         return {
             "authenticated": True,
             "account": {
@@ -2397,6 +2416,8 @@ def create_app(
                 "key_id": normalize_key_id(cached.get("active_key_id")),
                 "label": str(cached.get("key_label") or ""),
                 "key_mask": str(cached.get("key_mask") or store().key_mask),
+                "provider": active_provider,
+                "model": active_model,
                 "credential_version": str(cached.get("credential_version") or ""),
             },
             "keys": public_key_entries(cached.get("keys")),
@@ -2419,48 +2440,84 @@ def create_app(
         }
 
     async def _apply_account_credential(credential: dict[str, Any]) -> dict[str, Any]:
-        if str(credential.get("provider") or "").strip() != "qwen":
+        provider = str(credential.get("provider") or "").strip().casefold()
+        if provider not in {"qwen", "aidge_bidirectional"}:
             raise AccountGatewayError(
                 "unsupported_credential_provider",
                 "测试账号返回了不支持的翻译服务",
                 status=502,
             )
-        api_key = str(credential.get("api_key") or "").strip()
-        workspace_id = str(credential.get("workspace_id") or "").strip()
-        realtime_ws_url = str(credential.get("realtime_ws_url") or "").strip()
-        model = str(
-            credential.get("model") or "qwen3.8-livetranslate-flash-realtime"
-        ).strip()
-        try:
-            key_mask = store().set_managed_credential(
-                api_key,
-                workspace_id=workspace_id,
-                realtime_ws_url=realtime_ws_url,
-            )
-        except ValueError as error:
-            raise AccountGatewayError(
-                "invalid_assigned_credential",
-                f"账号分配的翻译凭据无效：{error}",
-                status=502,
-            ) from error
-
+        if provider == "aidge_bidirectional":
+            access_key_id = str(credential.get("access_key_id") or "").strip()
+            access_key_secret = str(
+                credential.get("access_key_secret") or ""
+            ).strip()
+            model = str(
+                credential.get("model") or "RealtimeSpeechTranslation"
+            ).strip()
+            try:
+                key_mask = store().set_managed_alibaba_credentials(
+                    access_key_id,
+                    access_key_secret,
+                )
+            except ValueError as error:
+                raise AccountGatewayError(
+                    "invalid_assigned_credential",
+                    f"账号分配的翻译凭据无效：{error}",
+                    status=502,
+                ) from error
+            required_settings = {
+                "active_provider": "aidge_bidirectional",
+                "provider": "aidge_bidirectional",
+                "translation_mode": "bidirectional",
+                "active_model": model,
+                "model": model,
+                "source_lang": "auto",
+                "target_lang": "zh",
+            }
+        else:
+            api_key = str(credential.get("api_key") or "").strip()
+            workspace_id = str(credential.get("workspace_id") or "").strip()
+            realtime_ws_url = str(
+                credential.get("realtime_ws_url") or ""
+            ).strip()
+            model = str(
+                credential.get("model")
+                or "qwen3.8-livetranslate-flash-realtime"
+            ).strip()
+            try:
+                key_mask = store().set_managed_credential(
+                    api_key,
+                    workspace_id=workspace_id,
+                    realtime_ws_url=realtime_ws_url,
+                )
+            except ValueError as error:
+                raise AccountGatewayError(
+                    "invalid_assigned_credential",
+                    f"账号分配的翻译凭据无效：{error}",
+                    status=502,
+                ) from error
+            required_settings = {
+                "active_provider": "qwen",
+                "provider": "qwen",
+                "translation_mode": "single",
+                "active_model": model,
+                "model": model,
+            }
         settings = store().load_settings()
-        if (
-            settings.get("active_provider") != "qwen"
-            or settings.get("provider") != "qwen"
-            or settings.get("translation_mode") != "single"
-            or settings.get("active_model") != model
-            or settings.get("model") != model
-        ):
-            store().update_settings(
-                {
-                    "active_provider": "qwen",
-                    "provider": "qwen",
-                    "translation_mode": "single",
-                    "active_model": model,
-                    "model": model,
-                }
-            )
+        if any(settings.get(key) != value for key, value in required_settings.items()):
+            settings = store().update_settings(required_settings)
+        glossary_store.set_corpus_policy(
+            enabled=bool(settings.get("glossary_enabled", True)),
+            wire_budget_bytes=int(settings.get("glossary_wire_budget_bytes", 4096)),
+        )
+        manager.set_channel_languages(
+            "main",
+            str(settings.get("source_lang") or "auto"),
+            str(settings.get("target_lang") or "zh"),
+        )
+        await patch_worker.apply_settings(settings)
+        await manager.apply_summary_settings(summary_worker, settings)
         effective_workspace = (
             store().get_env_value("WORKSPACE_ID")
             or store().get_env_value("DASHSCOPE_WORKSPACE_ID")
@@ -2469,17 +2526,31 @@ def create_app(
             controller = manager.controller(channel)
             engine = controller.engine if controller is not None else None
             if engine is not None:
+                clear_credentials = getattr(engine, "clear_credentials", None)
+                if callable(clear_credentials):
+                    clear_credentials()
                 await asyncio.to_thread(
                     engine.update_api_key,
                     store().get_api_key(),
                     effective_workspace,
                 )
+        if manager.total_active_clients() > 0:
+            async with lifecycle_lock:
+                for channel in SUPPORTED_CHANNELS:
+                    controller = manager.controller(channel)
+                    if (
+                        controller is not None
+                        and manager.active_client_count(channel) > 0
+                    ):
+                        await controller.reload_session()
         await _broadcast_config_update(store().load_settings())
         return {
             "assigned": True,
             "key_id": normalize_key_id(credential.get("key_id")),
             "label": str(credential.get("label") or ""),
             "key_mask": key_mask,
+            "provider": provider,
+            "model": model,
             "credential_version": str(
                 credential.get("credential_version") or ""
             ),
@@ -2487,12 +2558,315 @@ def create_app(
 
     async def _clear_account_credential() -> None:
         store().clear_managed_credential()
-        for channel in SUPPORTED_CHANNELS:
-            controller = manager.controller(channel)
-            engine = controller.engine if controller is not None else None
-            if engine is not None:
+        async with lifecycle_lock:
+            for channel in SUPPORTED_CHANNELS:
+                controller = manager.controller(channel)
+                engine = controller.engine if controller is not None else None
+                if controller is None or engine is None:
+                    continue
                 await asyncio.to_thread(engine.update_api_key, "", "")
+                clear_credentials = getattr(engine, "clear_credentials", None)
+                if callable(clear_credentials):
+                    clear_credentials()
+                if engine.current_state not in {
+                    EngineState.IDLE,
+                    EngineState.CLOSED,
+                }:
+                    try:
+                        await controller.stop()
+                    except Exception:
+                        # Credential fields and managed memory are already cleared;
+                        # shutdown continues even if an upstream close times out.
+                        pass
         await _broadcast_config_update(store().load_settings())
+
+    account_sync_lock = asyncio.Lock()
+
+    def _local_credential_matches(
+        cached: dict[str, Any],
+        *,
+        key_mask: str = "",
+        provider: str = "",
+    ) -> bool:
+        expected_mask = key_mask or str(cached.get("key_mask") or "")
+        expected_provider = provider or str(
+            cached.get("credential_provider") or ""
+        )
+        current_provider = str(
+            store().load_settings().get("active_provider") or "qwen"
+        )
+        return bool(
+            expected_mask
+            and store().key_mask == expected_mask
+            and (
+                not expected_provider
+                or current_provider == expected_provider
+            )
+            and not store().needs_setup
+        )
+
+    async def _refresh_account_session(
+        cached: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Refresh one authenticated account session for both HTTP and background sync."""
+
+        async with account_sync_lock:
+            latest = account_sessions.load()
+            if latest is None:
+                return {
+                    "authenticated": False,
+                    "code": "login_required",
+                    "message": "",
+                }
+            cached = latest
+            local_credential_matches = _local_credential_matches(cached)
+            token = str(cached.get("access_token") or "")
+            client = get_account_client()
+            try:
+                profile = await asyncio.to_thread(client.me, token)
+            except AccountGatewayError as error:
+                invalid_session_codes = {
+                    "session_expired",
+                    "invalid_token",
+                    "missing_token",
+                    "account_disabled",
+                }
+                if error.status in {401, 403} or error.code in invalid_session_codes:
+                    await _invalidate_account_session()
+                    return {
+                        "authenticated": False,
+                        "code": error.code,
+                        "message": error.message,
+                    }
+                if local_credential_matches:
+                    return {
+                        "authenticated": True,
+                        "cached": cached,
+                        "offline": True,
+                        "warning": error.code,
+                        "message": "账号服务暂时不可达，已使用本机有效会话继续直连翻译。",
+                    }
+                return {
+                    "authenticated": False,
+                    "code": error.code,
+                    "message": error.message,
+                }
+
+            credential_meta = (
+                profile.get("credential")
+                if isinstance(profile.get("credential"), dict)
+                else {}
+            )
+            server_key_mask = str(credential_meta.get("key_mask") or "")
+            server_version = str(
+                credential_meta.get("credential_version") or ""
+            )
+            server_provider = str(credential_meta.get("provider") or "")
+            server_model = str(credential_meta.get("model") or "")
+            credential_status = str(credential_meta.get("status") or "")
+            assigned = bool(credential_meta.get("assigned"))
+            if credential_status == "disabled" or (
+                bool(credential_meta.get("bound")) and not assigned
+            ):
+                await _invalidate_account_session()
+                return {
+                    "authenticated": False,
+                    "code": "key_disabled",
+                    "message": "测试账号绑定的翻译密钥已停用，请联系管理员。",
+                }
+            if not assigned:
+                await _invalidate_account_session()
+                return {
+                    "authenticated": False,
+                    "code": "no_assigned_key",
+                    "message": "测试账号尚未分配翻译密钥，请联系管理员。",
+                }
+
+            local_credential_matches = _local_credential_matches(
+                cached,
+                key_mask=server_key_mask,
+                provider=server_provider,
+            )
+            cached_version = str(cached.get("credential_version") or "")
+            cached_provider = str(cached.get("credential_provider") or "")
+            cached_model = str(cached.get("credential_model") or "")
+            needs_credential_fetch = (
+                not local_credential_matches
+                or cached_version != server_version
+                or (
+                    bool(server_provider)
+                    and cached_provider != server_provider
+                )
+                or (bool(server_model) and cached_model != server_model)
+            )
+            effective_key_mask = (
+                server_key_mask or str(cached.get("key_mask") or "")
+            )
+            effective_version = server_version or cached_version
+            effective_key_id = (
+                normalize_key_id(credential_meta.get("key_id"))
+                or normalize_key_id(cached.get("active_key_id"))
+            )
+            effective_label = str(
+                credential_meta.get("label")
+                or cached.get("key_label")
+                or ""
+            )
+            effective_provider = server_provider or cached_provider
+            effective_model = server_model or cached_model
+            effective_keys = public_key_entries(
+                profile.get("keys") or cached.get("keys")
+            )
+            account_data = (
+                profile.get("account")
+                if isinstance(profile.get("account"), dict)
+                else cached.get("account", {})
+            )
+
+            if needs_credential_fetch:
+                try:
+                    credential_payload = await asyncio.to_thread(
+                        client.fetch_credential,
+                        token,
+                    )
+                except AccountGatewayError as error:
+                    invalid_credential_codes = {
+                        "session_expired",
+                        "account_disabled",
+                        "key_disabled",
+                        "no_assigned_key",
+                    }
+                    if (
+                        error.status in {401, 403}
+                        or error.code in invalid_credential_codes
+                    ):
+                        await _invalidate_account_session()
+                        return {
+                            "authenticated": False,
+                            "code": error.code,
+                            "message": error.message,
+                        }
+                    if (
+                        local_credential_matches
+                        and cached_version == server_version
+                    ):
+                        return {
+                            "authenticated": True,
+                            "cached": cached,
+                            "offline": True,
+                            "warning": error.code,
+                            "message": "凭据刷新暂时失败，已使用本机有效会话继续直连翻译。",
+                        }
+                    return {
+                        "authenticated": False,
+                        "code": error.code,
+                        "message": f"无法同步账号翻译凭据：{error.message}",
+                    }
+                credential = (
+                    credential_payload.get("credential")
+                    if isinstance(credential_payload.get("credential"), dict)
+                    else {}
+                )
+                if not credential:
+                    return {
+                        "authenticated": False,
+                        "code": "account_gateway_invalid_response",
+                        "message": "账号服务未返回有效翻译凭据。",
+                    }
+                try:
+                    applied = await _apply_account_credential(credential)
+                except AccountGatewayError as error:
+                    if error.code == "invalid_assigned_credential":
+                        await _invalidate_account_session()
+                    return {
+                        "authenticated": False,
+                        "code": error.code,
+                        "message": error.message,
+                    }
+                effective_key_mask = str(
+                    applied.get("key_mask")
+                    or credential.get("key_mask")
+                    or effective_key_mask
+                )
+                effective_version = str(
+                    applied.get("credential_version")
+                    or credential.get("credential_version")
+                    or effective_version
+                )
+                effective_key_id = (
+                    normalize_key_id(applied.get("key_id"))
+                    or normalize_key_id(credential.get("key_id"))
+                    or effective_key_id
+                )
+                effective_label = str(
+                    applied.get("label")
+                    or credential.get("label")
+                    or effective_label
+                )
+                effective_provider = str(
+                    applied.get("provider")
+                    or credential.get("provider")
+                    or effective_provider
+                )
+                effective_model = str(
+                    applied.get("model")
+                    or credential.get("model")
+                    or effective_model
+                )
+                if isinstance(credential_payload.get("keys"), list):
+                    effective_keys = public_key_entries(
+                        credential_payload.get("keys")
+                    )
+                if isinstance(credential_payload.get("account"), dict):
+                    account_data = credential_payload["account"]
+
+            for key_entry in effective_keys:
+                key_entry["selected"] = (
+                    effective_key_id is not None
+                    and int(key_entry["id"]) == int(effective_key_id)
+                )
+            updated = dict(cached)
+            updated.update(
+                {
+                    "account": account_data,
+                    "credential_version": effective_version,
+                    "key_mask": effective_key_mask,
+                    "active_key_id": effective_key_id,
+                    "key_label": effective_label,
+                    "credential_provider": effective_provider,
+                    "credential_model": effective_model,
+                    "keys": effective_keys,
+                    "expires_at": str(
+                        profile.get("session_expires_at")
+                        or cached.get("expires_at")
+                        or ""
+                    ),
+                    "offline_usable": True,
+                }
+            )
+            saved = account_sessions.save(updated)
+            return {"authenticated": True, "cached": saved}
+
+    async def _account_sync_loop() -> None:
+        while True:
+            try:
+                cached = account_sessions.load()
+                if cached is not None:
+                    await _refresh_account_session(cached)
+                else:
+                    async with account_sync_lock:
+                        if (
+                            account_sessions.load() is None
+                            and store().managed_credential_active
+                        ):
+                            await _invalidate_account_session()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Background sync retries on the next interval and never affects
+                # the active direct translation path.
+                pass
+            await asyncio.sleep(ACCOUNT_BACKGROUND_SYNC_SECONDS)
 
     active_sockets: set[WebSocket] = set()
     passive_config_sockets: set[WebSocket] = set()
@@ -2530,9 +2904,20 @@ def create_app(
             summary_worker,
             store().load_settings(),
         )
+        account_sync_task = (
+            asyncio.create_task(_account_sync_loop())
+            if account_edition_enabled()
+            else None
+        )
         try:
             yield
         finally:
+            if account_sync_task is not None:
+                account_sync_task.cancel()
+                try:
+                    await account_sync_task
+                except asyncio.CancelledError:
+                    pass
             await shutdown_active_sockets()
             await summary_worker.stop()
             await patch_worker.stop()
@@ -2557,6 +2942,21 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["*"],
     )
+
+    @application.middleware("http")
+    async def serialize_account_session_mutations(
+        request: Request,
+        call_next: Any,
+    ) -> Response:
+        path = request.url.path.rstrip("/") or "/"
+        if request.method == "POST" and path in {
+            "/api/account/login",
+            "/api/account/logout",
+        }:
+            async with account_sync_lock:
+                return await call_next(request)
+        return await call_next(request)
+
     application.state.project_root = root
     application.state.port = 0
     application.state.request_shutdown = None
@@ -3412,206 +3812,37 @@ def create_app(
             )
         cached = account_sessions.load()
         if cached is None:
+            if store().managed_credential_active:
+                async with account_sync_lock:
+                    if (
+                        account_sessions.load() is None
+                        and store().managed_credential_active
+                    ):
+                        await _invalidate_account_session()
             return JSONResponse(
                 content=_account_unauthenticated_response("login_required")
             )
         refresh_value = str(request.query_params.get("refresh", "1")).strip().casefold()
         should_refresh = refresh_value not in {"0", "false", "no"}
-        cached_key_mask = str(cached.get("key_mask") or "")
-        local_credential_matches = bool(
-            cached_key_mask
-            and store().key_mask == cached_key_mask
-            and not store().needs_setup
-        )
         if not should_refresh:
-            if local_credential_matches:
+            if _local_credential_matches(cached):
                 return JSONResponse(content=_account_session_response(cached))
-            should_refresh = True
-
-        token = str(cached.get("access_token") or "")
-        client = get_account_client()
-        try:
-            profile = await asyncio.to_thread(client.me, token)
-        except AccountGatewayError as error:
-            invalid_session_codes = {
-                "session_expired",
-                "invalid_token",
-                "missing_token",
-                "account_disabled",
-            }
-            if error.status in {401, 403} or error.code in invalid_session_codes:
-                await _invalidate_account_session()
-                return JSONResponse(
-                    content=_account_unauthenticated_response(error.code, error.message)
-                )
-            if local_credential_matches:
-                return JSONResponse(
-                    content=_account_session_response(
-                        cached,
-                        offline=True,
-                        warning=error.code,
-                        message="账号服务暂时不可达，已使用本机有效会话继续直连翻译。",
-                    )
-                )
-            return JSONResponse(
-                content=_account_unauthenticated_response(error.code, error.message)
-            )
-
-        credential_meta = (
-            profile.get("credential")
-            if isinstance(profile.get("credential"), dict)
-            else {}
-        )
-        server_key_mask = str(credential_meta.get("key_mask") or "")
-        server_version = str(credential_meta.get("credential_version") or "")
-        if not bool(credential_meta.get("assigned")):
-            await _invalidate_account_session()
+        synced = await _refresh_account_session(cached)
+        if not synced.get("authenticated"):
             return JSONResponse(
                 content=_account_unauthenticated_response(
-                    "no_assigned_key",
-                    "测试账号尚未分配翻译密钥，请联系管理员。",
+                    str(synced.get("code") or "account_gateway_error"),
+                    str(synced.get("message") or ""),
                 )
             )
-
-        local_credential_matches = bool(
-            server_key_mask
-            and store().key_mask == server_key_mask
-            and not store().needs_setup
-        )
-        cached_version = str(cached.get("credential_version") or "")
-        needs_credential_fetch = (
-            not local_credential_matches or cached_version != server_version
-        )
-        effective_key_mask = server_key_mask or cached_key_mask
-        effective_version = server_version or cached_version
-        effective_key_id = (
-            normalize_key_id(credential_meta.get("key_id"))
-            or normalize_key_id(cached.get("active_key_id"))
-        )
-        effective_label = str(
-            credential_meta.get("label")
-            or cached.get("key_label")
-            or ""
-        )
-        effective_keys = public_key_entries(
-            profile.get("keys") or cached.get("keys")
-        )
-        account_data = (
-            profile.get("account")
-            if isinstance(profile.get("account"), dict)
-            else cached.get("account", {})
-        )
-
-        if needs_credential_fetch:
-            try:
-                credential_payload = await asyncio.to_thread(
-                    client.fetch_credential,
-                    token,
-                )
-            except AccountGatewayError as error:
-                invalid_credential_codes = {
-                    "session_expired",
-                    "account_disabled",
-                    "key_disabled",
-                    "no_assigned_key",
-                }
-                if error.status in {401, 403} or error.code in invalid_credential_codes:
-                    await _invalidate_account_session()
-                    return JSONResponse(
-                        content=_account_unauthenticated_response(
-                            error.code,
-                            error.message,
-                        )
-                    )
-                if local_credential_matches and cached_version == server_version:
-                    return JSONResponse(
-                        content=_account_session_response(
-                            cached,
-                            offline=True,
-                            warning=error.code,
-                            message="凭据刷新暂时失败，已使用本机有效会话继续直连翻译。",
-                        )
-                    )
-                return JSONResponse(
-                    content=_account_unauthenticated_response(
-                        error.code,
-                        f"无法同步账号翻译凭据：{error.message}",
-                    )
-                )
-            credential = (
-                credential_payload.get("credential")
-                if isinstance(credential_payload.get("credential"), dict)
-                else {}
+        return JSONResponse(
+            content=_account_session_response(
+                synced["cached"],
+                offline=bool(synced.get("offline")),
+                warning=str(synced.get("warning") or ""),
+                message=str(synced.get("message") or ""),
             )
-            if not credential:
-                return JSONResponse(
-                    content=_account_unauthenticated_response(
-                        "account_gateway_invalid_response",
-                        "账号服务未返回有效翻译凭据。",
-                    )
-                )
-            try:
-                applied = await _apply_account_credential(credential)
-            except AccountGatewayError as error:
-                if error.code == "invalid_assigned_credential":
-                    await _invalidate_account_session()
-                return JSONResponse(
-                    content=_account_unauthenticated_response(
-                        error.code,
-                        error.message,
-                    )
-                )
-            effective_key_mask = str(
-                applied.get("key_mask")
-                or credential.get("key_mask")
-                or effective_key_mask
-            )
-            effective_version = str(
-                applied.get("credential_version")
-                or credential.get("credential_version")
-                or effective_version
-            )
-            effective_key_id = (
-                normalize_key_id(applied.get("key_id"))
-                or normalize_key_id(credential.get("key_id"))
-                or effective_key_id
-            )
-            effective_label = str(
-                applied.get("label")
-                or credential.get("label")
-                or effective_label
-            )
-            if isinstance(credential_payload.get("keys"), list):
-                effective_keys = public_key_entries(
-                    credential_payload.get("keys")
-                )
-            if isinstance(credential_payload.get("account"), dict):
-                account_data = credential_payload["account"]
-
-        for key_entry in effective_keys:
-            key_entry["selected"] = (
-                effective_key_id is not None
-                and int(key_entry["id"]) == int(effective_key_id)
-            )
-        updated = dict(cached)
-        updated.update(
-            {
-                "account": account_data,
-                "credential_version": effective_version,
-                "key_mask": effective_key_mask,
-                "active_key_id": effective_key_id,
-                "key_label": effective_label,
-                "keys": effective_keys,
-                "expires_at": str(
-                    profile.get("session_expires_at")
-                    or cached.get("expires_at")
-                    or ""
-                ),
-                "offline_usable": True,
-            }
         )
-        saved = account_sessions.save(updated)
-        return JSONResponse(content=_account_session_response(saved))
 
     @application.post("/api/account/login")
     async def login_account(request: Request) -> JSONResponse:
@@ -3705,6 +3936,16 @@ def create_app(
                     "key_mask": str(
                         applied.get("key_mask")
                         or credential.get("key_mask")
+                        or ""
+                    ),
+                    "credential_provider": str(
+                        applied.get("provider")
+                        or credential.get("provider")
+                        or ""
+                    ),
+                    "credential_model": str(
+                        applied.get("model")
+                        or credential.get("model")
                         or ""
                     ),
                     "keys": public_key_entries(

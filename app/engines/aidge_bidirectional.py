@@ -1848,6 +1848,13 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
         del api_key, workspace_id
         return None
 
+    def clear_credentials(self) -> None:
+        """Drop managed AccessKey material before closing a revoked session."""
+
+        with self._lock:
+            self.access_key_id = ""
+            self.access_key_secret = ""
+
     def close(self) -> None:
         with self._close_lock:
             with self._lock:

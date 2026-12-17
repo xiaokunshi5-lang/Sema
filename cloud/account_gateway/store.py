@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import sqlite3
@@ -17,6 +18,12 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 DEFAULT_MODEL = "qwen3.8-livetranslate-flash-realtime"
 DEFAULT_PROVIDER = "qwen"
+AIDGE_PROVIDER = "aidge_bidirectional"
+AIDGE_MODEL = "RealtimeSpeechTranslation"
+SUPPORTED_PROVIDERS = {
+    DEFAULT_PROVIDER: DEFAULT_MODEL,
+    AIDGE_PROVIDER: AIDGE_MODEL,
+}
 DEFAULT_SESSION_TTL_SECONDS = 12 * 60 * 60
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 WORKSPACE_PATTERN = re.compile(r"^[A-Za-z0-9-]{1,128}$")
@@ -81,6 +88,60 @@ def validate_api_key(value: str) -> str:
 def mask_api_key(value: str) -> str:
     key = validate_api_key(value)
     return f"{key[:3]}****{key[-4:]}"
+
+
+def _validate_alibaba_credential(value: str, label: str) -> str:
+    candidate = (value or "").strip()
+    if len(candidate) < 8 or len(candidate) > 256:
+        raise ValueError(f"{label} 长度必须在 8 到 256 个字符之间")
+    if not candidate.isascii() or any(
+        ord(char) < 32 or ord(char) == 127 or char.isspace()
+        for char in candidate
+    ):
+        raise ValueError(f"{label} 必须是连续 ASCII 字符，且不得包含空白或控制字符")
+    lowered = candidate.casefold()
+    if any(
+        marker in lowered
+        for marker in (
+            "your-access-key",
+            "your_access_key",
+            "replace-me",
+            "changeme",
+            "example-secret",
+        )
+    ):
+        raise ValueError(f"不能导入示例 {label}")
+    return candidate
+
+
+def validate_access_key_id(value: str) -> str:
+    return _validate_alibaba_credential(value, "AccessKey ID")
+
+
+def validate_access_key_secret(value: str) -> str:
+    return _validate_alibaba_credential(value, "AccessKey Secret")
+
+
+def mask_access_key_id(value: str) -> str:
+    candidate = validate_access_key_id(value)
+    if len(candidate) >= 10:
+        return f"{candidate[:4]}****{candidate[-4:]}"
+    return f"{candidate[:2]}****{candidate[-2:]}"
+
+
+def normalize_provider(value: str) -> str:
+    provider = (value or DEFAULT_PROVIDER).strip().casefold()
+    if provider not in SUPPORTED_PROVIDERS:
+        raise ValueError("当前仅支持 qwen 与 aidge_bidirectional 两类翻译服务")
+    return provider
+
+
+def normalize_provider_model(provider: str, value: str = "") -> str:
+    expected = SUPPORTED_PROVIDERS[provider]
+    model = (value or "").strip() or expected
+    if model != expected:
+        raise ValueError(f"{provider} 当前仅支持 {expected}")
+    return model
 
 
 def validate_username(value: str) -> str:
@@ -440,26 +501,39 @@ class AccountStore:
         self,
         *,
         label: str,
-        api_key: str,
+        api_key: str = "",
         provider: str = DEFAULT_PROVIDER,
-        model: str = DEFAULT_MODEL,
+        model: str = "",
         workspace_id: str = "",
         realtime_ws_url: str = "",
+        access_key_id: str = "",
+        access_key_secret: str = "",
     ) -> dict[str, Any]:
         normalized_label = (label or "").strip()
         if not normalized_label or len(normalized_label) > 80:
             raise ValueError("密钥标签长度须为 1-80 个字符")
-        normalized_provider = (provider or DEFAULT_PROVIDER).strip()
-        if normalized_provider != DEFAULT_PROVIDER:
-            raise ValueError("当前仅支持 qwen 直连密钥")
-        normalized_model = (model or DEFAULT_MODEL).strip()
-        if normalized_model != DEFAULT_MODEL:
-            raise ValueError("当前仅支持 qwen3.8-livetranslate-flash-realtime")
-        workspace = validate_workspace_id(workspace_id)
-        realtime_url = validate_realtime_ws_url(realtime_ws_url)
-        key = validate_api_key(api_key)
+        normalized_provider = normalize_provider(provider)
+        normalized_model = normalize_provider_model(normalized_provider, model)
+        if normalized_provider == AIDGE_PROVIDER:
+            workspace = ""
+            realtime_url = ""
+            credential_bundle = {
+                "access_key_id": validate_access_key_id(access_key_id),
+                "access_key_secret": validate_access_key_secret(access_key_secret),
+            }
+            key_mask = mask_access_key_id(str(credential_bundle["access_key_id"]))
+        else:
+            workspace = validate_workspace_id(workspace_id)
+            realtime_url = validate_realtime_ws_url(realtime_ws_url)
+            credential_bundle = {"api_key": validate_api_key(api_key)}
+            key_mask = mask_api_key(str(credential_bundle["api_key"]))
         nonce = secrets.token_bytes(12)
-        ciphertext = self._aead.encrypt(nonce, key.encode("utf-8"), KEY_AAD)
+        serialized = json.dumps(
+            credential_bundle,
+            ensure_ascii=True,
+            separators=(",", ":"),
+        )
+        ciphertext = self._aead.encrypt(nonce, serialized.encode("utf-8"), KEY_AAD)
         now = iso_time()
         with self._connect() as connection:
             cursor = connection.execute(
@@ -478,7 +552,7 @@ class AccountStore:
                     realtime_url,
                     ciphertext,
                     nonce,
-                    mask_api_key(key),
+                    key_mask,
                     now,
                     now,
                 ),
@@ -492,25 +566,49 @@ class AccountStore:
         self,
         key_id: int,
         *,
-        api_key: str,
+        api_key: str = "",
         workspace_id: str | None = None,
         realtime_ws_url: str | None = None,
+        access_key_id: str = "",
+        access_key_secret: str = "",
     ) -> dict[str, Any]:
-        key = validate_api_key(api_key)
-        nonce = secrets.token_bytes(12)
-        ciphertext = self._aead.encrypt(nonce, key.encode("utf-8"), KEY_AAD)
         now = iso_time()
         with self._connect() as connection:
             current = self._require_key(connection, key_id)
-            next_workspace = (
-                validate_workspace_id(workspace_id)
-                if workspace_id is not None
-                else str(current["workspace_id"])
+            current_provider = normalize_provider(str(current["provider"]))
+            if current_provider == AIDGE_PROVIDER:
+                credential_bundle = {
+                    "access_key_id": validate_access_key_id(access_key_id),
+                    "access_key_secret": validate_access_key_secret(access_key_secret),
+                }
+                key_mask = mask_access_key_id(
+                    str(credential_bundle["access_key_id"])
+                )
+                next_workspace = ""
+                next_url = ""
+            else:
+                credential_bundle = {"api_key": validate_api_key(api_key)}
+                key_mask = mask_api_key(str(credential_bundle["api_key"]))
+                next_workspace = (
+                    validate_workspace_id(workspace_id)
+                    if workspace_id is not None
+                    else str(current["workspace_id"])
+                )
+                next_url = (
+                    validate_realtime_ws_url(realtime_ws_url)
+                    if realtime_ws_url is not None
+                    else str(current["realtime_ws_url"])
+                )
+            nonce = secrets.token_bytes(12)
+            serialized = json.dumps(
+                credential_bundle,
+                ensure_ascii=True,
+                separators=(",", ":"),
             )
-            next_url = (
-                validate_realtime_ws_url(realtime_ws_url)
-                if realtime_ws_url is not None
-                else str(current["realtime_ws_url"])
+            ciphertext = self._aead.encrypt(
+                nonce,
+                serialized.encode("utf-8"),
+                KEY_AAD,
             )
             connection.execute(
                 """
@@ -523,7 +621,7 @@ class AccountStore:
                 (
                     ciphertext,
                     nonce,
-                    mask_api_key(key),
+                    key_mask,
                     next_workspace,
                     next_url,
                     now,
@@ -875,9 +973,19 @@ class AccountStore:
         key_row: sqlite3.Row | None,
     ) -> dict[str, Any]:
         active_key_id = int(key_row["id"]) if key_row is not None else None
-        key_assigned = bool(key_row is not None and bool(key_row["active"]))
+        key_bound = key_row is not None
+        key_enabled = bool(key_bound and bool(key_row["active"]))
         credential = {
-            "assigned": key_assigned,
+            "assigned": key_enabled,
+            "bound": key_bound,
+            "enabled": key_enabled,
+            "status": (
+                "active"
+                if key_enabled
+                else "disabled"
+                if key_bound
+                else "unassigned"
+            ),
             "key_id": active_key_id,
             "label": str(key_row["label"]) if key_row is not None else "",
             "key_mask": str(key_row["key_mask"]) if key_row is not None else "",
@@ -936,6 +1044,35 @@ class AccountStore:
                 ).decode("utf-8")
             except Exception as error:
                 raise StoreError("credential_decryption_failed", "密钥解密失败", 500) from error
+            provider = normalize_provider(str(key_row["provider"]))
+            try:
+                bundle = json.loads(plaintext)
+            except json.JSONDecodeError:
+                bundle = {"api_key": plaintext} if provider == DEFAULT_PROVIDER else {}
+            if not isinstance(bundle, dict):
+                bundle = {"api_key": plaintext} if provider == DEFAULT_PROVIDER else {}
+            try:
+                if provider == AIDGE_PROVIDER:
+                    identity_fields = {
+                        "access_key_id": validate_access_key_id(
+                            str(bundle.get("access_key_id") or "")
+                        ),
+                        "access_key_secret": validate_access_key_secret(
+                            str(bundle.get("access_key_secret") or "")
+                        ),
+                    }
+                else:
+                    identity_fields = {
+                        "api_key": validate_api_key(
+                            str(bundle.get("api_key") or "")
+                        )
+                    }
+            except ValueError as error:
+                raise StoreError(
+                    "credential_decryption_failed",
+                    "密钥内容无效，请管理员重新录入",
+                    500,
+                ) from error
             self._audit(
                 connection,
                 "credential_issued",
@@ -944,10 +1081,10 @@ class AccountStore:
                 detail=f"version={int(key_row['version'])}",
             )
             return {
-                "api_key": plaintext,
+                **identity_fields,
                 "key_id": int(key_row["id"]),
                 "label": str(key_row["label"]),
-                "provider": str(key_row["provider"]),
+                "provider": provider,
                 "model": str(key_row["model"]),
                 "workspace_id": str(key_row["workspace_id"]),
                 "realtime_ws_url": str(key_row["realtime_ws_url"]),

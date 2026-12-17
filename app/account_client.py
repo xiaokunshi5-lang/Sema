@@ -378,6 +378,10 @@ class AccountSessionStore:
             "key_mask": str(payload.get("key_mask") or ""),
             "active_key_id": normalize_key_id(payload.get("active_key_id")),
             "key_label": str(payload.get("key_label") or "")[:80],
+            "credential_provider": str(
+                payload.get("credential_provider") or ""
+            )[:40],
+            "credential_model": str(payload.get("credential_model") or "")[:120],
             "keys": public_key_entries(payload.get("keys")),
             "validated_at": iso_time(),
             "offline_usable": bool(payload.get("offline_usable", False)),
@@ -437,6 +441,10 @@ class AccountSessionStore:
             "key_mask": payload.get("key_mask", ""),
             "active_key_id": normalize_key_id(payload.get("active_key_id")),
             "key_label": str(payload.get("key_label") or ""),
+            "credential_provider": str(
+                payload.get("credential_provider") or ""
+            ),
+            "credential_model": str(payload.get("credential_model") or ""),
             "keys": public_key_entries(payload.get("keys")),
             "offline_usable": bool(payload.get("offline_usable", False)),
         }

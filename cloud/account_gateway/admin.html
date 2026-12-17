@@ -174,34 +174,49 @@
     <section class="card section">
       <div class="section-head">
         <div>
-          <h2>新增 Key 来源</h2>
-          <p>按来源标签分别加密保存。可同时直接绑定到测试账号；首次绑定会自动成为当前来源。</p>
+          <h2>新增凭据来源</h2>
+          <p>支持 DashScope API Key 与阿里云双向同传 AccessKey。每项凭据独立加密保存，可同时直接绑定到测试账号。</p>
         </div>
       </div>
       <form id="addKeyForm">
         <div class="form-grid">
           <div class="field">
-            <label for="keyLabel">来源名称</label>
-            <input id="keyLabel" required maxlength="80" placeholder="例如：备用来源 A">
-          </div>
-          <div class="field wide">
-            <label for="keyValue">DashScope API Key</label>
-            <input id="keyValue" type="password" required autocomplete="new-password" spellcheck="false" placeholder="仅提交到账号服务并加密保存">
+            <label for="keyProvider">来源类型</label>
+            <select id="keyProvider">
+              <option value="qwen">DashScope API Key</option>
+              <option value="aidge_bidirectional">阿里云双向同传 AccessKey</option>
+            </select>
           </div>
           <div class="field">
-            <label for="keyWorkspace">Workspace ID（可选）</label>
-            <input id="keyWorkspace" autocomplete="off" spellcheck="false" placeholder="私有 MaaS 需要">
-          </div>
-          <div class="field wide">
-            <label for="keyWsUrl">实时地址（可选）</label>
-            <input id="keyWsUrl" autocomplete="off" spellcheck="false" placeholder="wss://dashscope.aliyuncs.com/...">
+            <label for="keyLabel">来源名称</label>
+            <input id="keyLabel" required maxlength="80" placeholder="例如：备用来源 A">
           </div>
           <div class="field">
             <label for="keyBindAccount">同时绑定到账号</label>
             <select id="keyBindAccount"></select>
           </div>
+          <div id="keyApiField" class="field wide qwen-only">
+            <label for="keyValue">DashScope API Key</label>
+            <input id="keyValue" type="password" required autocomplete="new-password" spellcheck="false" placeholder="仅提交到账号服务并加密保存">
+          </div>
+          <div id="keyWorkspaceField" class="field qwen-only">
+            <label for="keyWorkspace">Workspace ID（可选）</label>
+            <input id="keyWorkspace" autocomplete="off" spellcheck="false" placeholder="私有 MaaS 需要">
+          </div>
+          <div id="keyWsUrlField" class="field wide qwen-only">
+            <label for="keyWsUrl">实时地址（可选）</label>
+            <input id="keyWsUrl" autocomplete="off" spellcheck="false" placeholder="wss://dashscope.aliyuncs.com/...">
+          </div>
+          <div id="keyAccessIdField" class="field hidden">
+            <label for="keyAccessId">阿里云 AccessKey ID</label>
+            <input id="keyAccessId" autocomplete="off" spellcheck="false" placeholder="例如：LTAI...">
+          </div>
+          <div id="keyAccessSecretField" class="field wide hidden">
+            <label for="keyAccessSecret">阿里云 AccessKey Secret</label>
+            <input id="keyAccessSecret" type="password" autocomplete="new-password" spellcheck="false" placeholder="仅提交到账号服务并加密保存">
+          </div>
         </div>
-        <div class="form-actions"><button class="btn primary" type="submit">加密新增并绑定</button></div>
+        <div class="form-actions"><button class="btn primary" type="submit">加密新增</button></div>
       </form>
     </section>
 
@@ -225,12 +240,23 @@
 
   <dialog id="rotateDialog">
     <form id="rotateForm" class="dialog-body">
-      <h2>轮换 Key</h2>
+      <h2>轮换凭据</h2>
       <p id="rotateHint"></p>
       <input id="rotateKeyId" type="hidden">
-      <div class="field">
+      <input id="rotateProvider" type="hidden">
+      <div id="rotateQwenField" class="field">
         <label for="rotateValue">新的 DashScope API Key</label>
-        <input id="rotateValue" type="password" required autocomplete="new-password" spellcheck="false" placeholder="输入新的 Key">
+        <input id="rotateValue" type="password" autocomplete="new-password" spellcheck="false" placeholder="输入新的 Key">
+      </div>
+      <div id="rotateAidgeFields" class="hidden">
+        <div class="field">
+          <label for="rotateAccessId">新的阿里云 AccessKey ID</label>
+          <input id="rotateAccessId" autocomplete="off" spellcheck="false" placeholder="输入新的 AccessKey ID">
+        </div>
+        <div class="field">
+          <label for="rotateAccessSecret">新的阿里云 AccessKey Secret</label>
+          <input id="rotateAccessSecret" type="password" autocomplete="new-password" spellcheck="false" placeholder="输入新的 AccessKey Secret">
+        </div>
       </div>
       <div class="form-actions row">
         <button id="rotateCancel" class="btn" type="button">取消</button>
@@ -252,6 +278,31 @@
       const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
       })[char]);
+      const providerLabel = (provider) => ({
+        qwen: "DashScope API Key",
+        aidge_bidirectional: "阿里云双向 AccessKey",
+      })[provider] || provider || "未知来源";
+
+      function syncAddProviderFields() {
+        const isAlibaba = $("#keyProvider").value === "aidge_bidirectional";
+        document.querySelectorAll(".qwen-only").forEach((node) => {
+          node.classList.toggle("hidden", isAlibaba);
+        });
+        $("#keyAccessIdField").classList.toggle("hidden", !isAlibaba);
+        $("#keyAccessSecretField").classList.toggle("hidden", !isAlibaba);
+        $("#keyValue").required = !isAlibaba;
+        $("#keyAccessId").required = isAlibaba;
+        $("#keyAccessSecret").required = isAlibaba;
+      }
+
+      function syncRotateProviderFields(provider) {
+        const isAlibaba = provider === "aidge_bidirectional";
+        $("#rotateQwenField").classList.toggle("hidden", isAlibaba);
+        $("#rotateAidgeFields").classList.toggle("hidden", !isAlibaba);
+        $("#rotateValue").required = !isAlibaba;
+        $("#rotateAccessId").required = isAlibaba;
+        $("#rotateAccessSecret").required = isAlibaba;
+      }
 
       function toast(message, tone = "ok") {
         const node = $("#toast");
@@ -302,7 +353,7 @@
         const keys = account.bound_keys || [];
         const active = keys.find((key) => key.selected);
         if (!active) return "尚未绑定可用来源";
-        return `${active.label} · ${active.key_mask}`;
+        return `${providerLabel(active.provider)} · ${active.label} · ${active.key_mask}`;
       }
 
       function renderAccounts() {
@@ -319,7 +370,7 @@
             <div class="binding ${key.selected ? "selected" : ""}">
               <div>
                 <strong>${escapeHtml(key.label)}</strong>
-                <small> · ${escapeHtml(key.key_mask)}${key.selected ? " · 当前使用" : ""}${key.enabled ? "" : " · 已停用"}</small>
+                <small> · ${escapeHtml(providerLabel(key.provider))} · ${escapeHtml(key.key_mask)}${key.selected ? " · 当前使用" : ""}${key.enabled ? "" : " · 已停用"}</small>
               </div>
               <div class="row">
                 ${key.selected ? '<span class="pill">当前使用</span>' : `<button class="btn small good" data-action="select-key" data-account="${account.id}" data-key="${key.id}" ${key.enabled ? "" : "disabled"}>设为当前</button>`}
@@ -363,18 +414,20 @@
           return `
             <article class="key-card">
               <div class="item-head">
-                <div><strong>#${key.id} · ${escapeHtml(key.label)}</strong><small>${escapeHtml(key.provider)} · ${escapeHtml(key.model)}</small></div>
+                <div><strong>#${key.id} · ${escapeHtml(key.label)}</strong><small>${escapeHtml(providerLabel(key.provider))} · ${escapeHtml(key.model)}</small></div>
                 <span class="pill ${key.active ? "" : "off"}">${key.active ? "来源启用" : "来源停用"}</span>
               </div>
               <div class="key-meta">
-                <span>脱敏 Key：<code>${escapeHtml(key.key_mask)}</code></span>
+                <span>脱敏凭据：<code>${escapeHtml(key.key_mask)}</code></span>
                 <span>版本：v${key.version}</span>
-                <span>Workspace：${key.workspace_id ? "已配置" : "默认"}</span>
-                <span>私有地址：${key.realtime_ws_url ? "已配置" : "默认"}</span>
+                ${key.provider === "aidge_bidirectional"
+                  ? "<span>内容：AccessKey ID + Secret</span>"
+                  : `<span>Workspace：${key.workspace_id ? "已配置" : "默认"}</span>
+                     <span>私有地址：${key.realtime_ws_url ? "已配置" : "默认"}</span>`}
                 <span>绑定账号：${escapeHtml(boundNames.join("、") || "未绑定")}</span>
               </div>
               <div class="key-actions">
-                <button class="btn small" data-action="rotate-key" data-key="${key.id}" data-label="${escapeHtml(key.label)}">轮换 Key</button>
+                <button class="btn small" data-action="rotate-key" data-key="${key.id}" data-provider="${escapeHtml(key.provider)}" data-label="${escapeHtml(key.label)}">轮换凭据</button>
                 <button class="btn small ${key.active ? "danger" : "good"}" data-action="toggle-key" data-key="${key.id}" data-active="${key.active}">${key.active ? "停用来源" : "启用来源"}</button>
               </div>
             </article>`;
@@ -437,21 +490,33 @@
         void refresh().catch((error) => toast(error.message, "error"));
       });
 
+      $("#keyProvider").addEventListener("change", syncAddProviderFields);
+      syncAddProviderFields();
+
       $("#addKeyForm").addEventListener("submit", async (event) => {
         event.preventDefault();
         const button = event.submitter;
         if (button) button.disabled = true;
         try {
+          const provider = $("#keyProvider").value;
+          const body = {
+            label: $("#keyLabel").value.trim(),
+            provider,
+            model: provider === "aidge_bidirectional"
+              ? "RealtimeSpeechTranslation"
+              : "qwen3.8-livetranslate-flash-realtime",
+          };
+          if (provider === "aidge_bidirectional") {
+            body.access_key_id = $("#keyAccessId").value.trim();
+            body.access_key_secret = $("#keyAccessSecret").value.trim();
+          } else {
+            body.api_key = $("#keyValue").value.trim();
+            body.workspace_id = $("#keyWorkspace").value.trim();
+            body.realtime_ws_url = $("#keyWsUrl").value.trim();
+          }
           const created = await api("/keys", {
             method: "POST",
-            body: {
-              label: $("#keyLabel").value.trim(),
-              api_key: $("#keyValue").value.trim(),
-              workspace_id: $("#keyWorkspace").value.trim(),
-              realtime_ws_url: $("#keyWsUrl").value.trim(),
-              provider: "qwen",
-              model: "qwen3.8-livetranslate-flash-realtime",
-            },
+            body,
           });
           const accountId = $("#keyBindAccount").value;
           if (accountId) {
@@ -461,8 +526,12 @@
             });
           }
           event.target.reset();
+          $("#keyProvider").value = provider;
           $("#keyValue").value = "";
-          toast(accountId ? "已新增 Key 来源并绑定到账号" : "已新增 Key 来源");
+          $("#keyAccessId").value = "";
+          $("#keyAccessSecret").value = "";
+          syncAddProviderFields();
+          toast(accountId ? "已新增凭据来源并绑定到账号" : "已新增凭据来源");
           await refresh();
         } catch (error) {
           toast(error instanceof Error ? error.message : "新增失败", "error");
@@ -515,10 +584,19 @@
           );
         } else if (target.dataset.action === "rotate-key") {
           $("#rotateKeyId").value = keyId;
-          $("#rotateHint").textContent = `来源 #${keyId} · ${target.dataset.label}。轮换后旧 Key 失效，客户端会自动拉取新值。`;
+          $("#rotateProvider").value = target.dataset.provider;
+          syncRotateProviderFields(target.dataset.provider);
+          $("#rotateHint").textContent = `来源 #${keyId} · ${providerLabel(target.dataset.provider)} · ${target.dataset.label}。轮换后旧凭据失效，客户端会自动拉取新值。`;
           $("#rotateValue").value = "";
+          $("#rotateAccessId").value = "";
+          $("#rotateAccessSecret").value = "";
           $("#rotateDialog").showModal();
-          window.setTimeout(() => $("#rotateValue").focus(), 0);
+          window.setTimeout(
+            () => $("#rotateProvider").value === "aidge_bidirectional"
+              ? $("#rotateAccessId").focus()
+              : $("#rotateValue").focus(),
+            0,
+          );
         }
       });
 
@@ -526,13 +604,25 @@
       $("#rotateForm").addEventListener("submit", async (event) => {
         event.preventDefault();
         const keyId = $("#rotateKeyId").value;
-        const value = $("#rotateValue").value.trim();
-        if (!value) return;
+        const provider = $("#rotateProvider").value;
+        const body = provider === "aidge_bidirectional"
+          ? {
+              access_key_id: $("#rotateAccessId").value.trim(),
+              access_key_secret: $("#rotateAccessSecret").value.trim(),
+            }
+          : { api_key: $("#rotateValue").value.trim() };
+        if (provider === "aidge_bidirectional") {
+          if (!body.access_key_id || !body.access_key_secret) return;
+        } else if (!body.api_key) {
+          return;
+        }
         try {
-          await api(`/keys/${keyId}/rotate`, { method: "POST", body: { api_key: value } });
+          await api(`/keys/${keyId}/rotate`, { method: "POST", body });
           $("#rotateValue").value = "";
+          $("#rotateAccessId").value = "";
+          $("#rotateAccessSecret").value = "";
           $("#rotateDialog").close();
-          toast("Key 已轮换，客户端会自动同步");
+          toast("凭据已轮换，客户端会自动同步");
           await refresh();
         } catch (error) {
           toast(error instanceof Error ? error.message : "轮换失败", "error");

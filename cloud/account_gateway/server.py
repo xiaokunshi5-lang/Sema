@@ -19,7 +19,6 @@ from urllib.parse import urlsplit
 
 try:
     from .store import (
-        DEFAULT_MODEL,
         DEFAULT_PROVIDER,
         DEFAULT_SESSION_TTL_SECONDS,
         AccountStore,
@@ -27,7 +26,6 @@ try:
     )
 except ImportError:
     from store import (
-        DEFAULT_MODEL,
         DEFAULT_PROVIDER,
         DEFAULT_SESSION_TTL_SECONDS,
         AccountStore,
@@ -36,7 +34,7 @@ except ImportError:
 
 LOGGER = logging.getLogger("harry-account-gateway")
 SERVICE_NAME = "harry-account-gateway"
-SERVICE_VERSION = "1.0.0"
+SERVICE_VERSION = "1.1.0"
 MAX_BODY_BYTES = 64 * 1024
 ADMIN_HTML_PATH = Path(__file__).with_name("admin.html")
 
@@ -276,9 +274,11 @@ class AccountRequestHandler(BaseHTTPRequestHandler):
                     label=str(payload.get("label") or ""),
                     api_key=str(payload.get("api_key") or ""),
                     provider=str(payload.get("provider") or DEFAULT_PROVIDER),
-                    model=str(payload.get("model") or DEFAULT_MODEL),
+                    model=str(payload.get("model") or ""),
                     workspace_id=str(payload.get("workspace_id") or ""),
                     realtime_ws_url=str(payload.get("realtime_ws_url") or ""),
+                    access_key_id=str(payload.get("access_key_id") or ""),
+                    access_key_secret=str(payload.get("access_key_secret") or ""),
                 )
                 self._send_json(201, {"key": key})
                 return
@@ -366,6 +366,8 @@ class AccountRequestHandler(BaseHTTPRequestHandler):
                 key = self.app.store.rotate_key(
                     int(key_rotate_match.group(1)),
                     api_key=str(payload.get("api_key") or ""),
+                    access_key_id=str(payload.get("access_key_id") or ""),
+                    access_key_secret=str(payload.get("access_key_secret") or ""),
                     workspace_id=(
                         str(payload.get("workspace_id"))
                         if "workspace_id" in payload

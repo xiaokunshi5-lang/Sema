@@ -10,7 +10,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from app.account_client import (
     AccountGatewayError,
@@ -18,9 +18,10 @@ from app.account_client import (
     direct_connect_host,
 )
 from app.config_store import ConfigStore
+from app.engines.base import EngineState
 from app.main import create_app, probe_provider_endpoint
 from cloud.account_gateway.server import AccountHTTPServer, LoginRateLimiter
-from cloud.account_gateway.store import AccountStore
+from cloud.account_gateway.store import KEY_AAD, AccountStore
 from tests.unit.test_bootstrap_config import PLACEHOLDER, VALID_KEY, asgi_request
 
 
@@ -405,12 +406,264 @@ class AccountGatewayHTTPTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(disabled["error"], "account_disabled")
 
+    def test_bidirectional_alibaba_source_coexists_switches_and_rotates(self) -> None:
+        account_id, primary_key_id = self._create_bound_account()
+        sentinel_key = "sk-test1234567890abcd"
+        access_key_id = "LTAI5tSyntheticMeetingKey01"
+        access_key_secret = "syntheticSecretValueForTests-1234567890"
+        status, created = http_json(
+            self.base_url,
+            "/v1/admin/keys",
+            method="POST",
+            payload={
+                "label": "双向实验",
+                "provider": "aidge_bidirectional",
+                "access_key_id": access_key_id,
+                "access_key_secret": access_key_secret,
+            },
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 201)
+        aidge_key = created["key"]
+        aidge_key_id = aidge_key["id"]
+        self.assertEqual(aidge_key["provider"], "aidge_bidirectional")
+        self.assertEqual(aidge_key["model"], "RealtimeSpeechTranslation")
+        self.assertEqual(aidge_key["key_mask"], "LTAI****ey01")
+        self.assertNotIn(access_key_id, json.dumps(created))
+        self.assertNotIn(access_key_secret, json.dumps(created))
+
+        raw_database = (self.root / "accounts.db").read_bytes()
+        self.assertNotIn(access_key_id.encode("utf-8"), raw_database)
+        self.assertNotIn(access_key_secret.encode("utf-8"), raw_database)
+
+        status, bound = http_json(
+            self.base_url,
+            f"/v1/admin/accounts/{account_id}/bind-key",
+            method="POST",
+            payload={"key_id": aidge_key_id},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            bound["account"]["bound_key_ids"],
+            [primary_key_id, aidge_key_id],
+        )
+
+        status, overview = http_json(
+            self.base_url,
+            "/admin-api/overview",
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertNotIn(access_key_id, json.dumps(overview))
+        self.assertNotIn(access_key_secret, json.dumps(overview))
+
+        status, login = http_json(
+            self.base_url,
+            "/v1/auth/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(status, 200)
+        bearer = {"Authorization": f"Bearer {login['access_token']}"}
+        status, selected = http_json(
+            self.base_url,
+            f"/v1/admin/accounts/{account_id}/select-key",
+            method="POST",
+            payload={"key_id": aidge_key_id},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(selected["account"]["active_key_id"], aidge_key_id)
+
+        status, me = http_json(self.base_url, "/v1/account/me", headers=bearer)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            me["credential"]["provider"],
+            "aidge_bidirectional",
+        )
+        self.assertEqual(me["credential"]["model"], "RealtimeSpeechTranslation")
+        self.assertNotIn(access_key_id, json.dumps(me))
+        self.assertNotIn(access_key_secret, json.dumps(me))
+
+        status, credential = http_json(
+            self.base_url,
+            "/v1/account/credential",
+            method="POST",
+            payload={},
+            headers=bearer,
+        )
+        self.assertEqual(status, 200)
+        aidge_credential = credential["credential"]
+        self.assertEqual(aidge_credential["provider"], "aidge_bidirectional")
+        self.assertEqual(aidge_credential["access_key_id"], access_key_id)
+        self.assertEqual(aidge_credential["access_key_secret"], access_key_secret)
+        self.assertNotIn("api_key", aidge_credential)
+
+        rotated_id = "LTAI5tRotatedMeetingKey88"
+        rotated_secret = "rotatedSecretValueForTests-9876543210"
+        status, rotated = http_json(
+            self.base_url,
+            f"/v1/admin/keys/{aidge_key_id}/rotate",
+            method="POST",
+            payload={
+                "access_key_id": rotated_id,
+                "access_key_secret": rotated_secret,
+            },
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(rotated["key"]["version"], 2)
+        self.assertEqual(rotated["key"]["key_mask"], "LTAI****ey88")
+        self.assertNotIn(rotated_id, json.dumps(rotated))
+        self.assertNotIn(rotated_secret, json.dumps(rotated))
+        status, refreshed = http_json(
+            self.base_url,
+            "/v1/account/credential",
+            method="POST",
+            payload={},
+            headers=bearer,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(refreshed["credential"]["access_key_id"], rotated_id)
+        self.assertEqual(
+            refreshed["credential"]["access_key_secret"],
+            rotated_secret,
+        )
+        self.assertEqual(refreshed["credential"]["credential_version"], f"{aidge_key_id}:2")
+        raw_database = (self.root / "accounts.db").read_bytes()
+        self.assertNotIn(rotated_id.encode("utf-8"), raw_database)
+        self.assertNotIn(rotated_secret.encode("utf-8"), raw_database)
+
+        status, selected = http_json(
+            self.base_url,
+            f"/v1/admin/accounts/{account_id}/select-key",
+            method="POST",
+            payload={"key_id": primary_key_id},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+        status, qwen_credential = http_json(
+            self.base_url,
+            "/v1/account/credential",
+            method="POST",
+            payload={},
+            headers=bearer,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(qwen_credential["credential"]["provider"], "qwen")
+        self.assertEqual(qwen_credential["credential"]["api_key"], sentinel_key)
+        self.assertNotIn("access_key_secret", qwen_credential["credential"])
+
+    def test_alibaba_source_requires_both_fields_and_legacy_qwen_key_stays_readable(self) -> None:
+        status, invalid = http_json(
+            self.base_url,
+            "/v1/admin/keys",
+            method="POST",
+            payload={
+                "label": "不完整的双向来源",
+                "provider": "aidge_bidirectional",
+                "access_key_id": "LTAI5tIncompleteKey01",
+            },
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(invalid["error"], "invalid_request")
+
+        _account_id, key_id = self._create_bound_account()
+        legacy_key = "sk-legacy-raw-ciphertext-1234"
+        nonce = b"L" * 12
+        ciphertext = self.store._aead.encrypt(
+            nonce,
+            legacy_key.encode("utf-8"),
+            KEY_AAD,
+        )
+        with self.store._connect() as connection:
+            connection.execute(
+                """
+                UPDATE api_keys
+                SET key_ciphertext = ?, key_nonce = ?, key_mask = ?
+                WHERE id = ?
+                """,
+                (ciphertext, nonce, "sk-****1234", key_id),
+            )
+
+        status, login = http_json(
+            self.base_url,
+            "/v1/auth/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(status, 200)
+        status, credential = http_json(
+            self.base_url,
+            "/v1/account/credential",
+            method="POST",
+            payload={},
+            headers={"Authorization": f"Bearer {login['access_token']}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(credential["credential"]["api_key"], legacy_key)
+
+    def test_disabled_current_source_reports_key_disabled_not_unassigned(self) -> None:
+        _account_id, key_id = self._create_bound_account()
+        status, login = http_json(
+            self.base_url,
+            "/v1/auth/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(status, 200)
+        bearer = {"Authorization": f"Bearer {login['access_token']}"}
+        status, disabled = http_json(
+            self.base_url,
+            f"/v1/admin/keys/{key_id}/active",
+            method="POST",
+            payload={"active": False},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(status, 200)
+
+        status, me = http_json(self.base_url, "/v1/account/me", headers=bearer)
+        self.assertEqual(status, 200)
+        self.assertFalse(me["credential"]["assigned"])
+        self.assertTrue(me["credential"]["bound"])
+        self.assertFalse(me["credential"]["enabled"])
+        self.assertEqual(me["credential"]["status"], "disabled")
+
+        status, credential = http_json(
+            self.base_url,
+            "/v1/account/credential",
+            method="POST",
+            payload={},
+            headers=bearer,
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(credential["error"], "key_disabled")
+
 
 class FakeAccountClient:
     def __init__(self) -> None:
         self.available = True
         self.logged_out: list[str] = []
+        self.credential_provider = "qwen"
+        self.credential_model = "qwen3.8-livetranslate-flash-realtime"
         self.credential_key = "sk-test1234567890abcd"
+        self.access_key_id = ""
+        self.access_key_secret = ""
+        self.key_mask = "sk-****abcd"
+        self.credential_assigned = True
+        self.credential_bound = True
+        self.credential_status = "active"
         self.workspace_id = ""
         self.version = 1
         self.key_id = 3
@@ -451,12 +704,15 @@ class FakeAccountClient:
                 "display_name": "正式会议测试账号",
             },
             "credential": {
-                "assigned": True,
+                "assigned": self.credential_assigned,
+                "bound": self.credential_bound,
+                "enabled": self.credential_assigned,
+                "status": self.credential_status,
                 "key_id": self.key_id,
                 "label": self.key_label,
-                "key_mask": "sk-****abcd",
-                "provider": "qwen",
-                "model": "qwen3.8-livetranslate-flash-realtime",
+                "key_mask": self.key_mask,
+                "provider": self.credential_provider,
+                "model": self.credential_model,
                 "version": self.version,
                 "credential_version": f"{self.key_id}:{self.version}",
             },
@@ -468,20 +724,33 @@ class FakeAccountClient:
         del timeout
         if token != "session-token-sentinel":
             raise AccountGatewayError("session_expired", "登录已失效", status=401)
+        credential = {
+            "key_id": self.key_id,
+            "label": self.key_label,
+            "provider": self.credential_provider,
+            "model": self.credential_model,
+            "key_mask": self.key_mask,
+            "version": self.version,
+            "credential_version": f"{self.key_id}:{self.version}",
+            "issued_at": "2026-12-17T00:00:00Z",
+        }
+        if self.credential_provider == "aidge_bidirectional":
+            credential.update(
+                {
+                    "access_key_id": self.access_key_id,
+                    "access_key_secret": self.access_key_secret,
+                }
+            )
+        else:
+            credential.update(
+                {
+                    "api_key": self.credential_key,
+                    "workspace_id": self.workspace_id,
+                    "realtime_ws_url": "",
+                }
+            )
         return {
-            "credential": {
-                "api_key": self.credential_key,
-                "key_id": self.key_id,
-                "label": self.key_label,
-                "provider": "qwen",
-                "model": "qwen3.8-livetranslate-flash-realtime",
-                "workspace_id": self.workspace_id,
-                "realtime_ws_url": "",
-                "key_mask": "sk-****abcd",
-                "version": self.version,
-                "credential_version": f"{self.key_id}:{self.version}",
-                "issued_at": "2026-12-17T00:00:00Z",
-            },
+            "credential": credential,
             "account": {
                 "id": 7,
                 "username": "meeting-demo",
@@ -496,9 +765,9 @@ class FakeAccountClient:
             {
                 "id": 3,
                 "label": self.key_label,
-                "provider": "qwen",
-                "model": "qwen3.8-livetranslate-flash-realtime",
-                "key_mask": "sk-****abcd",
+                "provider": self.credential_provider,
+                "model": self.credential_model,
+                "key_mask": self.key_mask,
                 "version": self.version,
                 "credential_version": f"{self.key_id}:{self.version}",
                 "enabled": True,
@@ -651,6 +920,326 @@ class LocalAccountSessionTests(unittest.TestCase):
         self.assertIn("备用来源", session_text)
         self.assertNotIn("sk-synthetic-123456", session_text)
 
+    def test_auto_sync_switches_between_dashscope_and_bidirectional_access_keys(self) -> None:
+        login = self._request(
+            "/api/account/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(login.status, 200)
+        first = json.loads(login.body)
+        self.assertEqual(first["credential"]["provider"], "qwen")
+
+        access_key_id = "LTAI5tSyntheticMeetingKey01"
+        access_key_secret = "syntheticSecretValueForTests-1234567890"
+        self.fake_client.credential_provider = "aidge_bidirectional"
+        self.fake_client.credential_model = "RealtimeSpeechTranslation"
+        self.fake_client.credential_key = ""
+        self.fake_client.access_key_id = access_key_id
+        self.fake_client.access_key_secret = access_key_secret
+        self.fake_client.key_mask = "LTAI****ey01"
+        self.fake_client.key_id = 8
+        self.fake_client.key_label = "双向实验来源"
+        self.fake_client.version = 2
+
+        manager = self.application.state.session_manager
+        controller = manager.controller("main")
+        self.assertIsNotNone(controller)
+        controller.reload_session = AsyncMock(return_value=True)
+        connected_marker = object()
+        manager.connected_clients["main"].add(connected_marker)
+        try:
+            synced = self._request("/api/account/session", query=b"refresh=1")
+        finally:
+            manager.connected_clients["main"].discard(connected_marker)
+        self.assertEqual(synced.status, 200)
+        body = json.loads(synced.body)
+        self.assertTrue(body["authenticated"])
+        self.assertEqual(body["credential"]["provider"], "aidge_bidirectional")
+        self.assertEqual(body["credential"]["model"], "RealtimeSpeechTranslation")
+        self.assertEqual(body["credential"]["label"], "双向实验来源")
+        self.assertEqual(body["credential"]["key_mask"], "LTAI****ey01")
+        self.assertEqual(body["credential"]["credential_version"], "8:2")
+        self.assertNotIn(access_key_id.encode("utf-8"), synced.body)
+        self.assertNotIn(access_key_secret.encode("utf-8"), synced.body)
+        controller.reload_session.assert_awaited_once()
+
+        config_response = self._request("/api/config")
+        config = json.loads(config_response.body)
+        self.assertTrue(config["account_managed"])
+        self.assertFalse(config["needs_setup"])
+        self.assertEqual(config["settings"]["active_provider"], "aidge_bidirectional")
+        self.assertEqual(config["settings"]["translation_mode"], "bidirectional")
+        self.assertEqual(config["settings"]["active_model"], "RealtimeSpeechTranslation")
+        self.assertEqual(config["api_key_masked"], "LTAI****ey01")
+        self.assertTrue(config["aidge_credentials"]["ready"])
+        self.assertEqual(
+            config["account"]["credential_provider"],
+            "aidge_bidirectional",
+        )
+        self.assertNotIn(access_key_id.encode("utf-8"), config_response.body)
+        self.assertNotIn(access_key_secret.encode("utf-8"), config_response.body)
+
+        config_store = self.application.state.config_store
+        self.assertEqual(
+            config_store.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID"),
+            access_key_id,
+        )
+        self.assertEqual(
+            config_store.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET"),
+            access_key_secret,
+        )
+        self.assertEqual(config_store.get_api_key(), "")
+        env_text = (self.root / ".env").read_text(encoding="utf-8")
+        self.assertNotIn(access_key_id, env_text)
+        self.assertNotIn(access_key_secret, env_text)
+        session_text = self.session_store.path.read_text(encoding="utf-8")
+        self.assertNotIn(access_key_id, session_text)
+        self.assertNotIn(access_key_secret, session_text)
+
+        engine = self.application.state.engine_registry.create_engine(
+            "aidge_bidirectional",
+            source_lang="auto",
+            target_lang="zh",
+            event_callback=lambda _event: None,
+        )
+        self.assertEqual(engine.access_key_id, access_key_id)
+        self.assertEqual(engine.access_key_secret, access_key_secret)
+
+        self.fake_client.credential_provider = "qwen"
+        self.fake_client.credential_model = "qwen3.8-livetranslate-flash-realtime"
+        self.fake_client.credential_key = "sk-returned-12345678"
+        self.fake_client.access_key_id = ""
+        self.fake_client.access_key_secret = ""
+        self.fake_client.key_mask = "sk-****5678"
+        self.fake_client.key_id = 3
+        self.fake_client.key_label = "DashScope 主来源"
+        self.fake_client.version = 3
+        switched_back = self._request("/api/account/session", query=b"refresh=1")
+        self.assertEqual(switched_back.status, 200)
+        back_body = json.loads(switched_back.body)
+        self.assertEqual(back_body["credential"]["provider"], "qwen")
+        self.assertEqual(back_body["credential"]["key_mask"], "sk-****5678")
+        config_after = json.loads(self._request("/api/config").body)
+        self.assertEqual(config_after["settings"]["active_provider"], "qwen")
+        self.assertEqual(config_after["settings"]["translation_mode"], "single")
+        self.assertEqual(config_store.get_api_key(), "sk-returned-12345678")
+        self.assertEqual(
+            config_store.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID"),
+            "",
+        )
+
+    def test_revoked_bidirectional_session_clears_active_engine_credentials(self) -> None:
+        login = self._request(
+            "/api/account/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(login.status, 200)
+        access_key_id = "LTAI5tSyntheticMeetingKey01"
+        access_key_secret = "syntheticSecretValueForTests-1234567890"
+        self.fake_client.credential_provider = "aidge_bidirectional"
+        self.fake_client.credential_model = "RealtimeSpeechTranslation"
+        self.fake_client.credential_key = ""
+        self.fake_client.access_key_id = access_key_id
+        self.fake_client.access_key_secret = access_key_secret
+        self.fake_client.key_mask = "LTAI****ey01"
+        self.fake_client.key_id = 8
+        self.fake_client.version = 2
+        synced = self._request("/api/account/session", query=b"refresh=1")
+        self.assertEqual(synced.status, 200)
+        self.assertTrue(json.loads(synced.body)["authenticated"])
+
+        engine = self.application.state.engine_registry.create_engine(
+            "aidge_bidirectional",
+            source_lang="auto",
+            target_lang="zh",
+            event_callback=lambda _event: None,
+        )
+        engine._set_state(EngineState.READY, "test_live_session")
+        manager = self.application.state.session_manager
+        controller = manager.controller("main")
+        controller.engine = engine
+        manager.register_engine("main", engine)
+
+        self.fake_client.credential_assigned = False
+        self.fake_client.credential_bound = True
+        self.fake_client.credential_status = "disabled"
+        self.fake_client.version = 3
+        revoked = self._request("/api/account/session", query=b"refresh=1")
+        self.assertEqual(revoked.status, 200)
+        body = json.loads(revoked.body)
+        self.assertFalse(body["authenticated"])
+        self.assertEqual(body["error"], "key_disabled")
+        self.assertEqual(engine.access_key_id, "")
+        self.assertEqual(engine.access_key_secret, "")
+        self.assertEqual(engine.current_state, EngineState.CLOSED)
+        self.assertFalse(self.session_store.is_authenticated())
+        self.assertFalse(self.application.state.config_store.managed_credential_active)
+
+    def test_background_sync_updates_credentials_without_frontend_requests(self) -> None:
+        login = self._request(
+            "/api/account/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(login.status, 200)
+        self.fake_client.credential_key = "sk-background-12345678"
+        self.fake_client.key_mask = "sk-****5678"
+        self.fake_client.key_id = 9
+        self.fake_client.key_label = "后台自动切换来源"
+        self.fake_client.version = 2
+
+        async def wait_for_background_sync() -> None:
+            async with self.application.router.lifespan_context(self.application):
+                for _ in range(100):
+                    if (
+                        self.application.state.config_store.get_api_key()
+                        == "sk-background-12345678"
+                    ):
+                        return
+                    await asyncio.sleep(0.02)
+                raise AssertionError("background account sync did not apply new credential")
+
+        asyncio.run(wait_for_background_sync())
+        config_store = self.application.state.config_store
+        self.assertEqual(config_store.get_api_key(), "sk-background-12345678")
+        cached = self.session_store.load()
+        self.assertEqual(cached["credential_version"], "9:2")
+        self.assertEqual(cached["key_label"], "后台自动切换来源")
+        self.assertEqual(cached["key_mask"], "sk-****5678")
+
+    def test_logout_waits_for_inflight_background_sync_and_stays_logged_out(self) -> None:
+        login = self._request(
+            "/api/account/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(login.status, 200)
+        self.fake_client.credential_key = "sk-raced-rotated-12345678"
+        self.fake_client.key_mask = "sk-****5678"
+        self.fake_client.key_id = 9
+        self.fake_client.key_label = "并发刷新来源"
+        self.fake_client.version = 2
+
+        started = threading.Event()
+        release = threading.Event()
+        original_fetch = self.fake_client.fetch_credential
+
+        def delayed_fetch(token: str, *, timeout: float = 8.0) -> dict:
+            started.set()
+            if not release.wait(timeout=3):
+                raise AssertionError("test did not release delayed credential fetch")
+            return original_fetch(token, timeout=timeout)
+
+        self.fake_client.fetch_credential = delayed_fetch
+
+        async def logout_during_background_sync():
+            async with self.application.router.lifespan_context(self.application):
+                self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                logout_task = asyncio.create_task(
+                    asgi_request(
+                        self.application,
+                        "/api/account/logout",
+                        method="POST",
+                        payload={},
+                    )
+                )
+                await asyncio.sleep(0.05)
+                release.set()
+                return await logout_task
+
+        logged_out = asyncio.run(logout_during_background_sync())
+        self.assertEqual(logged_out.status, 200)
+        self.assertFalse(json.loads(logged_out.body)["authenticated"])
+        self.assertFalse(self.session_store.is_authenticated())
+        self.assertFalse(self.application.state.config_store.managed_credential_active)
+        self.assertNotEqual(
+            self.application.state.config_store.get_api_key(),
+            "sk-raced-rotated-12345678",
+        )
+
+    def test_background_cleanup_cannot_clear_a_login_in_progress(self) -> None:
+        manager = self.application.state.session_manager
+        controller = manager.controller("main")
+        self.assertIsNotNone(controller)
+        connected_marker = object()
+        manager.connected_clients["main"].add(connected_marker)
+
+        async def login_while_background_checks_missing_session():
+            reload_started = asyncio.Event()
+            release_reload = asyncio.Event()
+
+            async def slow_reload() -> bool:
+                reload_started.set()
+                await release_reload.wait()
+                return True
+
+            controller.reload_session = slow_reload
+            with patch("app.main.ACCOUNT_BACKGROUND_SYNC_SECONDS", 0.01):
+                async with self.application.router.lifespan_context(self.application):
+                    login_task = asyncio.create_task(
+                        asgi_request(
+                            self.application,
+                            "/api/account/login",
+                            method="POST",
+                            payload={
+                                "username": "meeting-demo",
+                                "password": "StrongMeetingPass!42",
+                            },
+                        )
+                    )
+                    await asyncio.wait_for(reload_started.wait(), timeout=2)
+                    self.assertTrue(
+                        self.application.state.config_store.managed_credential_active
+                    )
+                    self.assertFalse(self.session_store.is_authenticated())
+                    await asyncio.sleep(0.06)
+                    release_reload.set()
+                    return await login_task
+
+        try:
+            login = asyncio.run(login_while_background_checks_missing_session())
+        finally:
+            manager.connected_clients["main"].discard(connected_marker)
+        self.assertEqual(login.status, 200)
+        body = json.loads(login.body)
+        self.assertTrue(body["authenticated"])
+        self.assertFalse(body["needs_setup"])
+        self.assertTrue(self.session_store.is_authenticated())
+        self.assertTrue(self.application.state.config_store.managed_credential_active)
+
+    def test_missing_local_session_clears_managed_credentials(self) -> None:
+        login = self._request(
+            "/api/account/login",
+            method="POST",
+            payload={
+                "username": "meeting-demo",
+                "password": "StrongMeetingPass!42",
+            },
+        )
+        self.assertEqual(login.status, 200)
+        self.assertTrue(self.application.state.config_store.managed_credential_active)
+        self.session_store.clear()
+        expired = self._request("/api/account/session", query=b"refresh=1")
+        self.assertEqual(expired.status, 200)
+        body = json.loads(expired.body)
+        self.assertFalse(body["authenticated"])
+        self.assertEqual(body["error"], "login_required")
+        self.assertFalse(self.application.state.config_store.managed_credential_active)
+
     def test_private_maas_key_uses_private_endpoint_when_url_is_empty(self) -> None:
         self.fake_client.credential_key = "sk-ws-private123"
         self.fake_client.workspace_id = "ws-meeting-01"
@@ -699,6 +1288,62 @@ class ManagedCredentialStoreTests(unittest.TestCase):
                 self.assertNotIn("sk-synthetic", (root / ".env").read_text(encoding="utf-8"))
                 store.clear_managed_credential()
                 self.assertEqual(store.get_api_key(), manual_before)
+
+    def test_managed_alibaba_pair_stays_in_memory_and_blocks_dashscope_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "config").mkdir()
+            (root / ".env.example").write_text(
+                f"DASHSCOPE_API_KEY={PLACEHOLDER}\n"
+                "ALIBABA_CLOUD_ACCESS_KEY_ID=\n"
+                "ALIBABA_CLOUD_ACCESS_KEY_SECRET=\n",
+                encoding="utf-8",
+            )
+            with patch.dict(
+                os.environ,
+                {
+                    "DASHSCOPE_API_KEY": "",
+                    "ALIBABA_CLOUD_ACCESS_KEY_ID": "",
+                    "ALIBABA_CLOUD_ACCESS_KEY_SECRET": "",
+                },
+            ):
+                store = ConfigStore(root)
+                store.set_api_key("sk-manual987654321")
+                access_key_id = "LTAI5tManagedOnlyMeeting01"
+                access_key_secret = "managedOnlySecretValue-1234567890"
+                masked = store.set_managed_alibaba_credentials(
+                    access_key_id,
+                    access_key_secret,
+                )
+                store.update_settings(
+                    {
+                        "active_provider": "aidge_bidirectional",
+                        "provider": "aidge_bidirectional",
+                        "translation_mode": "bidirectional",
+                        "active_model": "RealtimeSpeechTranslation",
+                        "model": "RealtimeSpeechTranslation",
+                    }
+                )
+                self.assertEqual(masked, "LTAI****ng01")
+                self.assertEqual(
+                    store.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID"),
+                    access_key_id,
+                )
+                self.assertEqual(
+                    store.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_SECRET"),
+                    access_key_secret,
+                )
+                self.assertEqual(store.get_api_key(), "")
+                self.assertTrue(store.alibaba_credentials_status()["ready"])
+                self.assertFalse(store.needs_setup)
+                self.assertEqual(store.key_mask, masked)
+                env_text = (root / ".env").read_text(encoding="utf-8")
+                self.assertIn("sk-manual987654321", env_text)
+                self.assertNotIn(access_key_id, env_text)
+                self.assertNotIn(access_key_secret, env_text)
+                store.clear_managed_credential()
+                self.assertEqual(store.get_api_key(), "sk-manual987654321")
+                self.assertTrue(store.needs_setup)
 
 
 class ProviderProbeTests(unittest.TestCase):

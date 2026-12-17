@@ -20,6 +20,13 @@ function AccountEditionControl() {
   const username = session?.account?.username || "";
   const keyMask = session?.credential?.key_mask || "";
   const keyLabel = session?.credential?.label || "";
+  const credentialProvider = session?.credential?.provider || "";
+  const credentialType =
+    credentialProvider === "aidge_bidirectional"
+      ? "双向 AccessKey"
+      : credentialProvider === "qwen"
+        ? "DashScope Key"
+        : "";
 
   const performSwitch = async () => {
     if (busy) return;
@@ -38,6 +45,7 @@ function AccountEditionControl() {
           <strong title={displayName}>{displayName}</strong>
           <small>
             {username}
+            {credentialType ? ` · ${credentialType}` : ""}
             {keyLabel ? ` · ${keyLabel}` : keyMask ? ` · ${keyMask}` : ""}
           </small>
         </span>

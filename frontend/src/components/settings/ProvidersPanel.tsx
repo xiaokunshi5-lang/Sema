@@ -44,6 +44,7 @@ export function ProvidersPanel({
   onTest,
   accountManaged = false,
   accountKeyLabel = "",
+  accountCredentialProvider = "",
 }: {
   headerAction?: ReactNode;
   draft: UserSettings;
@@ -64,6 +65,7 @@ export function ProvidersPanel({
   onTest: () => Promise<void>;
   accountManaged?: boolean;
   accountKeyLabel?: string;
+  accountCredentialProvider?: string;
 }) {
   const { t } = useLocale();
   const [apiKey, setApiKey] = useState("");
@@ -75,6 +77,12 @@ export function ProvidersPanel({
   const isAlibaba = draft.active_provider === "aidge_bidirectional";
   const isLowCostRoute = draft.active_provider === "paraformer_qwen_mt";
   const manualAlibaba = isAlibaba && !accountManaged;
+  const accountProvider = accountCredentialProvider || draft.active_provider;
+  const accountUsesAlibaba =
+    accountManaged && accountProvider === "aidge_bidirectional";
+  const accountCredentialLabel = accountUsesAlibaba
+    ? t("阿里云双向 AccessKey")
+    : t("DashScope API Key");
   const providers = Object.values(catalog?.providers || {});
   const activeProvider =
     catalog?.providers[draft.active_provider] || providers[0] || null;
@@ -224,7 +232,10 @@ export function ProvidersPanel({
           <span>
             <strong>{t("翻译凭据由测试账号统一托管")}</strong>
             <small>
-              {t("登录后已自动载入管理员分配的 DashScope Key；音频由本机直连阿里云。")}
+              {t(
+                "登录后已自动载入管理员分配的 {0}；音频由本机直连阿里云。",
+                accountCredentialLabel,
+              )}
             </small>
           </span>
         </div>
@@ -361,12 +372,18 @@ export function ProvidersPanel({
             </div>
             <p className="settings-managed-credentials__hint">
               <ShieldCheck size={14} aria-hidden="true" />
-              {t("管理员在云端切换来源后，客户端会自动拉取当前启用的 Key。")}
+              {t("管理员在云端切换来源后，客户端会自动拉取当前启用的凭据。")}
             </p>
             <div className="settings-managed-credentials__row">
               <span>
-                <strong>Workspace ID</strong>
-                <small>{t("密钥需要私有 MaaS 时，由测试账号自动下发")}</small>
+                <strong>
+                  {accountUsesAlibaba ? "AccessKey ID / Secret" : "Workspace ID"}
+                </strong>
+                <small>
+                  {accountUsesAlibaba
+                    ? t("由管理员加密托管，本机仅在内存中持有")
+                    : t("密钥需要私有 MaaS 时，由测试账号自动下发")}
+                </small>
               </span>
               <span className="settings-managed-key-pill">
                 <ShieldCheck size={15} aria-hidden="true" />

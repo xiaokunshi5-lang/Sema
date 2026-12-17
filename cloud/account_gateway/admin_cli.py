@@ -102,20 +102,28 @@ def build_parser() -> argparse.ArgumentParser:
     import_key = subparsers.add_parser(
         "import-key",
         aliases=["add-key"],
-        help="加密导入一组新的 DashScope Key 来源",
+        help="加密导入一组 DashScope Key 或阿里云双向 AccessKey 来源",
     )
     import_key.add_argument("--label", required=True)
-    import_key.add_argument("--provider", default="qwen")
-    import_key.add_argument("--model", default="qwen3.8-livetranslate-flash-realtime")
+    import_key.add_argument(
+        "--provider",
+        choices=("qwen", "aidge_bidirectional"),
+        default="qwen",
+    )
+    import_key.add_argument("--model", default="")
     import_key.add_argument("--workspace-id", default="")
     import_key.add_argument("--realtime-ws-url", default="")
     import_key.add_argument("--api-key-stdin", action="store_true")
+    import_key.add_argument("--access-key-id", default="")
+    import_key.add_argument("--access-key-secret-stdin", action="store_true")
 
-    rotate_key = subparsers.add_parser("rotate-key", help="原地轮换密钥并递增版本")
+    rotate_key = subparsers.add_parser("rotate-key", help="原地轮换凭据并递增版本")
     rotate_key.add_argument("key_id", type=int)
     rotate_key.add_argument("--workspace-id", default=None)
     rotate_key.add_argument("--realtime-ws-url", default=None)
     rotate_key.add_argument("--api-key-stdin", action="store_true")
+    rotate_key.add_argument("--access-key-id", default="")
+    rotate_key.add_argument("--access-key-secret-stdin", action="store_true")
 
     bind = subparsers.add_parser("bind", help="为账号追加绑定一组密钥来源")
     bind.add_argument("account_id", type=int)
@@ -167,26 +175,68 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             {"password": password},
         )
     if args.command in {"import-key", "add-key"}:
-        api_key = read_secret(args.api_key_stdin, "DashScope API Key: ")
-        return client.request(
-            "POST",
-            "/v1/admin/keys",
-            {
-                "label": args.label,
-                "api_key": api_key,
-                "provider": args.provider,
-                "model": args.model,
-                "workspace_id": args.workspace_id,
-                "realtime_ws_url": args.realtime_ws_url,
-            },
-        )
-    if args.command == "rotate-key":
-        api_key = read_secret(args.api_key_stdin, "新的 DashScope API Key: ")
-        payload: dict[str, Any] = {"api_key": api_key}
-        if args.workspace_id is not None:
+        payload: dict[str, Any] = {
+            "label": args.label,
+            "provider": args.provider,
+            "model": args.model,
+        }
+        if args.provider == "aidge_bidirectional":
+            access_key_id = args.access_key_id.strip()
+            if not access_key_id:
+                if not sys.stdin.isatty():
+                    raise ValueError(
+                        "阿里云双向来源需要通过 --access-key-id 提供 AccessKey ID"
+                    )
+                access_key_id = input("阿里云 AccessKey ID: ").strip()
+            payload["access_key_id"] = access_key_id
+            payload["access_key_secret"] = read_secret(
+                args.access_key_secret_stdin,
+                "阿里云 AccessKey Secret: ",
+            )
+        else:
+            payload["api_key"] = read_secret(
+                args.api_key_stdin,
+                "DashScope API Key: ",
+            )
             payload["workspace_id"] = args.workspace_id
-        if args.realtime_ws_url is not None:
             payload["realtime_ws_url"] = args.realtime_ws_url
+        return client.request("POST", "/v1/admin/keys", payload)
+    if args.command == "rotate-key":
+        overview = client.request("GET", "/v1/admin/overview")
+        key_meta = next(
+            (
+                item
+                for item in overview.get("keys", [])
+                if int(item.get("id") or 0) == args.key_id
+            ),
+            None,
+        )
+        if key_meta is None:
+            raise ValueError(f"找不到来源 #{args.key_id}")
+        provider = str(key_meta.get("provider") or "qwen")
+        payload = {}
+        if provider == "aidge_bidirectional":
+            access_key_id = args.access_key_id.strip()
+            if not access_key_id:
+                if not sys.stdin.isatty():
+                    raise ValueError(
+                        "轮换双向来源需要通过 --access-key-id 提供新 AccessKey ID"
+                    )
+                access_key_id = input("新的阿里云 AccessKey ID: ").strip()
+            payload["access_key_id"] = access_key_id
+            payload["access_key_secret"] = read_secret(
+                args.access_key_secret_stdin,
+                "新的阿里云 AccessKey Secret: ",
+            )
+        else:
+            payload["api_key"] = read_secret(
+                args.api_key_stdin,
+                "新的 DashScope API Key: ",
+            )
+            if args.workspace_id is not None:
+                payload["workspace_id"] = args.workspace_id
+            if args.realtime_ws_url is not None:
+                payload["realtime_ws_url"] = args.realtime_ws_url
         return client.request(
             "POST",
             f"/v1/admin/keys/{args.key_id}/rotate",

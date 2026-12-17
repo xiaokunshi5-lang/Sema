@@ -38,6 +38,8 @@ const AUTHENTICATED: AccountSessionResponse = {
     key_id: 1,
     label: "主来源",
     key_mask: "sk-****3456",
+    provider: "qwen",
+    model: "qwen3.8-livetranslate-flash-realtime",
     credential_version: "1:1",
   },
   session_expires_at: "2099-01-01T00:00:00Z",
@@ -128,7 +130,9 @@ describe("accountStore", () => {
         assigned: true,
         key_id: 2,
         label: "备用来源",
-        key_mask: "sk-****7890",
+        key_mask: "LTAI****7890",
+        provider: "aidge_bidirectional",
+        model: "RealtimeSpeechTranslation",
         credential_version: "2:1",
       },
     });
@@ -136,7 +140,8 @@ describe("accountStore", () => {
     const state = useAccountStore.getState();
     expect(state.phase).toBe("authenticated");
     expect(state.session?.credential?.label).toBe("备用来源");
-    expect(state.session?.credential?.key_mask).toBe("sk-****7890");
+    expect(state.session?.credential?.key_mask).toBe("LTAI****7890");
+    expect(state.session?.credential?.provider).toBe("aidge_bidirectional");
     expect(api.getAccountSession).toHaveBeenCalledWith(true);
   });
 

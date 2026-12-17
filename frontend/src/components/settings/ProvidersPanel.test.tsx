@@ -107,6 +107,7 @@ async function renderPanel(
     needsSetup?: boolean;
     accountManaged?: boolean;
     accountKeyLabel?: string;
+    accountCredentialProvider?: string;
     testState?: "idle" | "testing" | "success" | "error";
     testResult?: ProviderTestResult | null;
     onSaveAlibabaSecret?: (
@@ -136,6 +137,7 @@ async function renderPanel(
     onTest: overrides.onTest ?? vi.fn().mockResolvedValue(undefined),
     accountManaged: overrides.accountManaged ?? false,
     accountKeyLabel: overrides.accountKeyLabel ?? "",
+    accountCredentialProvider: overrides.accountCredentialProvider ?? "",
   };
   await act(async () => {
     root?.render(<ProvidersPanel {...props} />);
@@ -250,5 +252,19 @@ describe("ProvidersPanel experimental bidirectional guidance", () => {
     expect(view.textContent).toContain("备用来源");
     expect(view.textContent).toContain("自动同步");
     expect(view.textContent).not.toContain("双向实验还差");
+  });
+
+  it("labels an account-managed bidirectional AccessKey source", async () => {
+    const view = await renderPanel({
+      accountManaged: true,
+      accountCredentialProvider: "aidge_bidirectional",
+      accountKeyLabel: "双向实验来源",
+      needsSetup: false,
+    });
+    expect(view.textContent).toContain("阿里云双向 AccessKey");
+    expect(view.textContent).toContain("AccessKey ID / Secret");
+    expect(view.textContent).toContain("双向实验来源");
+    expect(view.textContent).toContain("自动同步");
+    expect(view.textContent).not.toContain("DashScope Key");
   });
 });

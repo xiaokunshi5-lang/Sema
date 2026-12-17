@@ -259,6 +259,13 @@ class ConfigStore:
 
     @property
     def key_mask(self) -> str:
+        provider = str(
+            self.load_settings().get("active_provider") or "qwen"
+        ).strip()
+        if provider == "aidge_bidirectional":
+            return self._mask_access_key_id(
+                self.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID")
+            )
         return KeyValidator.mask_api_key(self.get_api_key())
 
     @property
@@ -390,9 +397,59 @@ class ConfigStore:
                 "WORKSPACE_ID": workspace,
                 "DASHSCOPE_WORKSPACE_ID": workspace,
                 "QWEN_REALTIME_WS_URL": realtime_url,
+                "ALIBABA_CLOUD_ACCESS_KEY_ID": "",
+                "ALIBABA_CLOUD_ACCESS_KEY_SECRET": "",
             }
             self.refresh_runtime_readiness()
         return KeyValidator.mask_api_key(candidate)
+
+    def set_managed_alibaba_credentials(
+        self,
+        access_key_id: str,
+        access_key_secret: str,
+    ) -> str:
+        """Hold an account-assigned Alibaba AccessKey pair in memory only."""
+
+        if self.build_edition != "account":
+            raise ValueError("本地 Key 版不启用账号托管凭据")
+        validated = {}
+        for field, label, value in (
+            ("access_key_id", "AccessKey ID", access_key_id),
+            ("access_key_secret", "AccessKey Secret", access_key_secret),
+        ):
+            candidate = (value or "").strip()
+            if len(candidate) < 8 or len(candidate) > 256:
+                raise ValueError(f"{label} 长度必须在 8 到 256 个字符之间")
+            if not candidate.isascii() or any(
+                ord(char) < 32 or ord(char) == 127 or char.isspace()
+                for char in candidate
+            ):
+                raise ValueError(f"{label} 必须是连续 ASCII 字符")
+            if any(
+                marker in candidate.casefold()
+                for marker in (
+                    "your-access-key",
+                    "your_access_key",
+                    "replace-me",
+                    "changeme",
+                    "example-secret",
+                )
+            ):
+                raise ValueError(f"不能使用示例 {label}")
+            validated[field] = candidate
+        with self._lock:
+            self._managed_env = {
+                "DASHSCOPE_API_KEY": "",
+                "WORKSPACE_ID": "",
+                "DASHSCOPE_WORKSPACE_ID": "",
+                "QWEN_REALTIME_WS_URL": "",
+                "ALIBABA_CLOUD_ACCESS_KEY_ID": validated["access_key_id"],
+                "ALIBABA_CLOUD_ACCESS_KEY_SECRET": validated[
+                    "access_key_secret"
+                ],
+            }
+            self.refresh_runtime_readiness()
+        return self._mask_access_key_id(validated["access_key_id"])
 
     def clear_managed_credential(self) -> None:
         with self._lock:
