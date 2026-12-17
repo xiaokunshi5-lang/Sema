@@ -274,6 +274,9 @@ function useChannel(
               ...current,
               source: patchedSource,
               target: patchedTarget,
+              sourceLang: event.source_lang ?? event.source_language ?? current.sourceLang,
+              targetLang: event.target_lang ?? event.target_language ?? current.targetLang,
+              direction: event.direction ?? current.direction,
               sourceHash: event.new_source_hash as string,
               patchVersion: current.patchVersion + 1,
             };

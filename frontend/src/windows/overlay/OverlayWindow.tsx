@@ -56,6 +56,12 @@ interface SubtitleStreamState {
   sourceHash: string;
 }
 
+interface ProjectionStatus {
+  active: boolean;
+  monitorId: string | null;
+  fontScale: number;
+}
+
 type ConfigUpdateEvent = EngineEvent & { needs_setup?: boolean };
 type InteractionHintMode = "instruction" | "dragging";
 
@@ -125,6 +131,12 @@ export function OverlayWindow() {
     inTauri ? null : true,
   );
   const [geometry, setGeometry] = useState<HudGeometry>(DEFAULT_GEOMETRY);
+  const [projection, setProjection] = useState<ProjectionStatus>({
+    active: false,
+    monitorId: null,
+    fontScale: 1,
+  });
+  const [projectionError, setProjectionError] = useState("");
   const [stream, setStream] = useState<SubtitleStreamState>({
     phase: "idle",
     engineState: "idle",
@@ -597,6 +609,65 @@ export function OverlayWindow() {
     if (!inTauri) return;
     let active = true;
     let dispose: () => void = () => undefined;
+    void tauriInvoke<ProjectionStatus>("overlay_get_projection_state")
+      .then((status) => {
+        if (active) setProjection(status);
+      })
+      .catch(() => undefined);
+    void listenTauriEvent<ProjectionStatus>("overlay-projection-changed", (status) => {
+      if (active) setProjection(status);
+    })
+      .then((off) => {
+        if (!active) off();
+        else dispose = off;
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      dispose();
+    };
+  }, [inTauri]);
+
+  useEffect(() => {
+    if (!projection.active) return;
+    const exitProjectionOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      void tauriInvoke<ProjectionStatus>("overlay_exit_projection")
+        .then(setProjection)
+        .catch((error: unknown) => {
+          setProjectionError(
+            error instanceof Error ? error.message : "projection_exit_failed",
+          );
+        });
+    };
+    window.addEventListener("keydown", exitProjectionOnEscape);
+    return () => window.removeEventListener("keydown", exitProjectionOnEscape);
+  }, [projection.active]);
+
+  useEffect(() => {
+    if (!projection.active || !projection.monitorId) return;
+    const checkProjectionMonitor = async () => {
+      try {
+        const monitors = await tauriInvoke<Array<{ id: string }>>(
+          "overlay_list_projection_monitors",
+        );
+        if (monitors.some((monitor) => monitor.id === projection.monitorId)) {
+          return;
+        }
+        setProjection(await tauriInvoke<ProjectionStatus>("overlay_exit_projection"));
+      } catch {
+        // A later interval retries while the projection is active.
+      }
+    };
+    const timer = window.setInterval(() => void checkProjectionMonitor(), 1500);
+    return () => window.clearInterval(timer);
+  }, [projection.active, projection.monitorId]);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let active = true;
+    let dispose: () => void = () => undefined;
     void listenOverlayPresentationChanged((snapshot) => {
       if (!active) return;
       if (snapshot.hoverUnlocked) {
@@ -732,7 +803,9 @@ export function OverlayWindow() {
     ? OVERLAY_METRICS.COLLAPSED_HEIGHT
     : geometry.height;
   const immersive =
-    !isBrowserFallback && settings.overlay_immersive === true && !needsSetup;
+    !isBrowserFallback &&
+    (projection.active || settings.overlay_immersive === true) &&
+    !needsSetup;
   const locked = settings.is_overlay_locked === true;
   const moveModifier = overlayMoveModifierLabel();
   return (
@@ -744,19 +817,23 @@ export function OverlayWindow() {
         aria-label={t("单窗悬浮字幕")}
         className={`overlay-window${locked ? " overlay-window--locked" : ""}${
           isCollapsed ? " overlay-window--collapsed" : ""
-        }${immersive ? " overlay-window--immersive" : ""}`}
-        data-presentation={immersive ? "background-blend" : "standard"}
+        }${immersive ? " overlay-window--immersive" : ""}${
+          projection.active ? " overlay-window--projection" : ""
+        }`}
+        data-presentation={projection.active ? "projection" : immersive ? "background-blend" : "standard"}
         data-display-mode={settings.subtitle_display_mode}
         style={{
           width: isBrowserFallback ? `${displayWidth}px` : "100%",
           height: isBrowserFallback ? `${displayHeight}px` : "100%",
-          background: immersive
-            ? "transparent"
+          background: projection.active
+            ? "#111317"
+            : immersive
+              ? "transparent"
             : subtitleBackgroundColor(settings.background_opacity),
           opacity: 1,
         }}
         onWheel={() => {
-          if (isCollapsed) toggleMode("expanded");
+          if (isCollapsed && !projection.active) toggleMode("expanded");
         }}
       >
         {!immersive ? (
@@ -822,6 +899,8 @@ export function OverlayWindow() {
                   settings={settings}
                   immersive={immersive}
                   browserFallback={isBrowserFallback}
+                  projection={projection.active}
+                  projectionFontScale={projection.fontScale}
                   immersiveTextShadow={IMMERSIVE_TEXT_SHADOW}
                 />
               </div>
@@ -850,6 +929,11 @@ export function OverlayWindow() {
               </>
             )}
           </div>
+        ) : null}
+        {projection.active ? (
+          <small className="overlay-projection-exit-hint" role={projectionError ? "alert" : undefined}>
+            {projectionError || t("按 Esc 退出投屏")}
+          </small>
         ) : null}
       </section>
 

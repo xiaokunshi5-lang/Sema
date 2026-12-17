@@ -43,10 +43,12 @@
 
 ## Protected Product Behavior
 
-- The current accepted baseline has one overlay window, one main session and one
-  active translation WebSocket. Moving to bilingual-mixed translation or dual
-  windows requires an explicit decision and synchronized contract update; do
-  not change the current single-window/session architecture preemptively.
+- Keep one overlay window, one main session and one active translation
+  WebSocket. Native fullscreen projection is accepted as a user-controlled
+  presentation mode of that same overlay/session/WebSocket (including Esc exit);
+  it must not create a second overlay, session or upstream connection. Any
+  independent second window or parallel session still requires a new explicit
+  decision and contract update.
 - Keep the 50 ms audio frame and bounded-queue behavior.
 - Do not add Token, `usage`, billing or cost fields to product data/events.
 - Do not add automatic subtitle red-highlighting, exception badges or UI sound.
@@ -54,6 +56,9 @@
   `qwen3.8*`.
 - User-facing MD/SRT/JSON export is not delivered; keep it described as deferred.
 - Preserve the accepted macOS window lifecycle and known platform limitations.
+- Product branding on the unified mainline is Sema; preserve legacy
+  `com.harry.translate.*` identifiers and upgrade-compatible aliases/data
+  migration without presenting the old HARRY name as the active product.
 
 ## Entry Points
 

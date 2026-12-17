@@ -1,4 +1,4 @@
-import { useLocale } from "../../../i18n/Locale";
+import { useLocale, type Translate } from "../../../i18n/Locale";
 import { ArrowDown } from "lucide-react";
 import {
   memo,
@@ -53,6 +53,8 @@ interface TimelineProps {
   immersive: boolean;
   browserFallback: boolean;
   fontScale?: number;
+  projection?: boolean;
+  projectionFontScale?: number;
   immersiveTextShadow?: string;
 }
 
@@ -162,6 +164,19 @@ function roleText(
   role: SubtitleRole,
 ): string {
   return role === "source" ? entry.source : entry.target;
+}
+
+function projectionDirection(entry: TimelineEntry, t: Translate): string {
+  const label = (code: string) => {
+    const normalized = code.toLowerCase().split(/[-_]/, 1)[0];
+    if (normalized === "en") return t("英语");
+    if (normalized === "zh") return t("中文");
+    return code;
+  };
+  if (entry.sourceLang && entry.targetLang) {
+    return `${label(entry.sourceLang)} → ${label(entry.targetLang)}`;
+  }
+  return "";
 }
 
 function measuredElementHeight(node: HTMLElement): number {
@@ -339,6 +354,8 @@ function SubtitleLane({
   role,
   settings,
   fontScale,
+  projection,
+  projectionFontScale,
   immersive,
   followLive,
   maximumLines,
@@ -351,6 +368,8 @@ function SubtitleLane({
   role: SubtitleRole;
   settings: UserSettings;
   fontScale: number;
+  projection: boolean;
+  projectionFontScale: number;
   immersive: boolean;
   followLive: boolean;
   maximumLines: number;
@@ -363,7 +382,8 @@ function SubtitleLane({
   const text = roleText(entry, role);
   const fontSize =
     (source ? settings.source_font_size : settings.target_font_size) *
-    fontScale;
+    fontScale *
+    (projection ? projectionFontScale : 1);
   const lineHeightPx = fontSize * settings.line_height_multiplier;
   const contentKey = `${entry.patchVersion}:${text}`;
   const compact = followLive && maximumLines > 0;
@@ -394,7 +414,10 @@ function SubtitleLane({
       className={`overlay-subtitle-line overlay-subtitle-line--${role} monitor-subtitle-row monitor-subtitle-row--${role}`}
       data-lane-role={role}
       style={{
-        ...emphasisStyle(role, settings.subtitle_emphasis),
+        ...emphasisStyle(
+          role,
+          projection ? "translation_primary" : settings.subtitle_emphasis,
+        ),
         color: source
           ? settings.mic_subtitle_color
           : settings.subtitle_color,
@@ -441,6 +464,9 @@ function TimelineEntryCardComponent({
   entry,
   settings,
   fontScale,
+  directionLabel,
+  projection,
+  projectionFontScale,
   immersive,
   showDivider,
   followLive,
@@ -452,6 +478,9 @@ function TimelineEntryCardComponent({
   entry: TimelineEntry;
   settings: UserSettings;
   fontScale: number;
+  directionLabel: string;
+  projection: boolean;
+  projectionFontScale: number;
   immersive: boolean;
   showDivider: boolean;
   followLive: boolean;
@@ -480,13 +509,17 @@ function TimelineEntryCardComponent({
     settings.line_height_multiplier,
     settings.subtitle_alignment,
     fontScale,
+    projection ? "projection" : "window",
+    projectionFontScale,
     followLive ? "live" : "history",
     Math.round(availableLaneHeight),
   ].join(":");
   const previousLayoutKeyRef = useRef(layoutKey);
   const showSource = settings.subtitle_display_mode !== "translation";
   const showTarget = settings.subtitle_display_mode !== "original";
-  const roles = orderedSubtitleRoles(settings.bilingual_layout_order).filter(
+  const roles = orderedSubtitleRoles(
+    projection ? "target_top" : settings.bilingual_layout_order,
+  ).filter(
     (role) =>
       ((role === "source" && showSource) ||
         (role === "target" && showTarget)) &&
@@ -497,8 +530,8 @@ function TimelineEntryCardComponent({
     entry.source.trim().length > 0,
     entry.target.trim().length > 0,
     availableLaneHeight,
-    settings.source_font_size * fontScale,
-    settings.target_font_size * fontScale,
+    settings.source_font_size * fontScale * (projection ? projectionFontScale : 1),
+    settings.target_font_size * fontScale * (projection ? projectionFontScale : 1),
     settings.line_height_multiplier,
     measuredLanes,
   );
@@ -586,6 +619,9 @@ function TimelineEntryCardComponent({
       data-para-id={entry.paraId || undefined}
       data-final={entry.final ? "true" : "false"}
     >
+      {directionLabel ? (
+        <small className="overlay-projection-direction">{directionLabel}</small>
+      ) : null}
       {roles.map((role) => (
         <SubtitleLane
           key={role}
@@ -593,6 +629,8 @@ function TimelineEntryCardComponent({
           role={role}
           settings={settings}
           fontScale={fontScale}
+          projection={projection}
+          projectionFontScale={projectionFontScale}
           immersive={immersive}
           followLive={followLive}
           maximumLines={budget[role]}
@@ -624,12 +662,16 @@ export function Timeline({
   immersive,
   browserFallback,
   fontScale = 1,
+  projection = false,
+  projectionFontScale = 1,
   immersiveTextShadow,
 }: TimelineProps) {
   const { t } = useLocale();
-  const entries = timelineEntries(pipeline, "all");
+  const allEntries = timelineEntries(pipeline, "all");
+  const entries = projection ? allEntries.slice(-1) : allEntries;
   const updateKey = `${timelineContentKey(pipeline)}:${timelineRevision(pipeline)}`;
-  const [followLive, setFollowLive] = useState(true);
+  const [followLiveState, setFollowLive] = useState(true);
+  const followLive = projection || followLiveState;
   const [returnToLive, setReturnToLive] = useState(false);
   const [laneMeasurements, setLaneMeasurements] = useState<
     Record<string, { source: number; target: number }>
@@ -749,7 +791,9 @@ export function Timeline({
     <div className="overlay-timeline-shell">
       <div
         ref={scrollRef}
-        className={`overlay-timeline${immersive ? " overlay-timeline--immersive" : ""}`}
+        className={`overlay-timeline${immersive ? " overlay-timeline--immersive" : ""}${
+          projection ? " overlay-timeline--projection" : ""
+        }`}
         tabIndex={0}
         onScroll={handleScroll}
         onWheel={handleWheel}
@@ -761,12 +805,18 @@ export function Timeline({
         aria-live="polite"
       >
         <div ref={contentRef} className="overlay-timeline__content">
+          {projection && entries.length === 0 ? (
+            <p className="overlay-projection-empty">{t("等待字幕")}</p>
+          ) : null}
           {entries.map((entry, index) => (
             <TimelineEntryCard
               key={entry.key}
               entry={entry}
               settings={settings}
               fontScale={fontScale}
+              directionLabel={projection ? projectionDirection(entry, t) : ""}
+              projection={projection}
+              projectionFontScale={projectionFontScale}
               immersive={immersive}
               showDivider={
                 settings.show_subtitle_dividers === true &&
@@ -774,7 +824,9 @@ export function Timeline({
                 index < entries.length - 1
               }
               followLive={followLive}
-              availableLaneHeight={availableLaneHeight}
+              availableLaneHeight={
+                projection ? availableLaneHeight * 0.9 : availableLaneHeight
+              }
               measuredLanes={laneMeasurements[entry.key] ?? null}
               onMeasure={
                 index === entries.length - 1

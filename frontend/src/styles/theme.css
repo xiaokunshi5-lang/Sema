@@ -1730,6 +1730,13 @@ select:focus-visible {
   box-shadow: 0 22px 60px rgba(18, 34, 29, 0.16);
 }
 
+.monitor-caption-direction {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 0.72em;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+}
+
 .monitor-subtitle-row {
   min-width: 0;
   overflow-wrap: anywhere;

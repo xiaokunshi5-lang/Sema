@@ -520,5 +520,21 @@ export const english = {
   "当前密钥来源": "Current key source",
   "测试账号默认来源": "Default test-account source",
   "自动同步": "Auto sync",
-  "管理员在云端切换来源后，客户端会自动拉取当前启用的 Key。": "After an administrator switches the source in the cloud, this client pulls the active key automatically."
+  "管理员在云端切换来源后，客户端会自动拉取当前启用的 Key。": "After an administrator switches the source in the cloud, this client pulls the active key automatically.",
+  "无法读取显示器信息": "Unable to read display information",
+  "无法更新投屏字号": "Unable to update projection text size",
+  "投屏模式切换失败": "Could not switch projection mode",
+  "原生全屏投屏": "Native fullscreen projection",
+  "投屏屏幕": "Projection display",
+  "显示器分辨率与系统缩放": "Display resolution and system scaling",
+  "没有可用显示器": "No display available",
+  "显示器 {0} · {1} × {2} · {3}%": "Display {0} · {1} × {2} · {3}%",
+  "主显示器": "Primary display",
+  "投屏字号倍率": "Projection text scale",
+  "按显示距离调整字幕大小": "Adjust caption size for viewing distance",
+  "{0} 倍": "{0}×",
+  "投屏控制": "Projection controls",
+  "退出投屏": "Exit projection",
+  "开始投屏": "Start projection",
+  "按 Esc 退出投屏": "Press Esc to exit projection"
 } as const;

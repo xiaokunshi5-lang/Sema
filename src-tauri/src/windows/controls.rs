@@ -40,6 +40,7 @@ pub struct SharedAppState {
     pub overlay: Arc<Mutex<OverlayState>>,
     pub pointer: Arc<Mutex<PointerPassThroughState>>,
     pub summary: Arc<Mutex<SummaryWindowState>>,
+    pub projection: Arc<Mutex<OverlayProjectionState>>,
     pub geometry_revision: Arc<AtomicU64>,
     pub geometry_move_guard_until: Arc<Mutex<Option<Instant>>>,
     pub quitting: Arc<AtomicBool>,
@@ -57,6 +58,43 @@ pub struct OverlayControlServer {
 pub struct OverlayNativeDiagnostics {
     overlay: NativePanelDiagnostics,
     summary: Option<NativePanelDiagnostics>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectionMonitor {
+    pub id: String,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+    pub primary: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectionStatus {
+    pub active: bool,
+    pub monitor_id: Option<String>,
+    pub font_scale: f64,
+}
+
+pub struct OverlayProjectionState {
+    pub(crate) active: bool,
+    monitor_id: Option<String>,
+    font_scale: f64,
+    pub(crate) suppress_geometry_until: Option<Instant>,
+}
+
+impl Default for OverlayProjectionState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            monitor_id: None,
+            font_scale: 1.0,
+            suppress_geometry_until: None,
+        }
+    }
 }
 
 impl OverlayControlServer {
@@ -242,6 +280,9 @@ pub(crate) fn show_primary_overlay_window(app: &tauri::AppHandle) -> Result<(), 
 }
 
 pub(crate) fn hide_primary_overlay(app: &tauri::AppHandle) -> Result<(), String> {
+    if let Some(state) = app.try_state::<SharedAppState>() {
+        exit_overlay_projection(app, &state)?;
+    }
     #[cfg(windows)]
     {
         let window = app
@@ -426,10 +467,231 @@ pub(crate) fn register_overlay_control(
 
 pub(crate) fn apply_presentation_frame(app: &tauri::AppHandle, snapshot: &OverlaySnapshot) {
     if let Some(window) = app.get_webview_window(PRIMARY_OVERLAY_LABEL) {
+        let projection_active = app
+            .try_state::<SharedAppState>()
+            .is_some_and(|state| state.projection.lock().active);
+        if projection_active || window.is_fullscreen().unwrap_or(false) {
+            return;
+        }
         let frame = snapshot.presentation_frame;
         let _ = window.set_size(Size::Logical(LogicalSize::new(frame.width, frame.height)));
         let _ = window.set_position(Position::Logical(LogicalPosition::new(frame.x, frame.y)));
     }
+}
+
+fn projection_status(state: &SharedAppState) -> ProjectionStatus {
+    let projection = state.projection.lock();
+    ProjectionStatus {
+        active: projection.active,
+        monitor_id: projection.monitor_id.clone(),
+        font_scale: projection.font_scale,
+    }
+}
+
+fn emit_projection_status(app: &tauri::AppHandle, state: &SharedAppState) {
+    let _ = app.emit("overlay-projection-changed", projection_status(state));
+}
+
+fn projection_monitor_id(monitor: &tauri::Monitor) -> String {
+    let position = monitor.position();
+    let size = monitor.size();
+    format!(
+        "{}:{}:{}:{}",
+        position.x, position.y, size.width, size.height
+    )
+}
+
+#[tauri::command]
+pub fn overlay_list_projection_monitors(
+    app: tauri::AppHandle,
+) -> Result<Vec<ProjectionMonitor>, String> {
+    let window = app
+        .get_webview_window(PRIMARY_OVERLAY_LABEL)
+        .ok_or_else(|| "overlay_window_missing".to_string())?;
+    let monitors = window
+        .available_monitors()
+        .map_err(|error| format!("projection_monitor_list_failed: {error}"))?;
+    let primary_id = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .as_ref()
+        .map(projection_monitor_id);
+    let mut options: Vec<_> = monitors
+        .iter()
+        .enumerate()
+        .map(|(index, monitor)| {
+            let id = projection_monitor_id(monitor);
+            ProjectionMonitor {
+                primary: primary_id.as_deref() == Some(id.as_str()),
+                id,
+                name: monitor
+                    .name()
+                    .cloned()
+                    .unwrap_or_else(|| format!("显示器 {}", index + 1)),
+                width: monitor.size().width,
+                height: monitor.size().height,
+                scale_factor: monitor.scale_factor(),
+            }
+        })
+        .collect();
+    options.sort_by_key(|monitor| !monitor.primary);
+    Ok(options)
+}
+
+#[tauri::command]
+pub fn overlay_get_projection_state(state: State<'_, SharedAppState>) -> ProjectionStatus {
+    projection_status(&state)
+}
+
+fn validate_projection_font_scale(scale: f64) -> Result<f64, String> {
+    const ALLOWED_SCALES: [f64; 5] = [1.0, 1.25, 1.5, 2.0, 2.5];
+    ALLOWED_SCALES
+        .into_iter()
+        .find(|allowed| (scale - allowed).abs() < 0.001)
+        .ok_or_else(|| "projection_font_scale_out_of_range".to_string())
+}
+
+#[tauri::command]
+pub fn overlay_set_projection_font_scale(
+    app: tauri::AppHandle,
+    state: State<'_, SharedAppState>,
+    scale: f64,
+) -> Result<ProjectionStatus, String> {
+    let scale = validate_projection_font_scale(scale)?;
+    state.projection.lock().font_scale = scale;
+    emit_projection_status(&app, &state);
+    Ok(projection_status(&state))
+}
+
+#[tauri::command]
+pub fn overlay_enter_projection(
+    app: tauri::AppHandle,
+    state: State<'_, SharedAppState>,
+    monitor_id: String,
+    font_scale: f64,
+) -> Result<ProjectionStatus, String> {
+    let font_scale = validate_projection_font_scale(font_scale)?;
+    let window = app
+        .get_webview_window(PRIMARY_OVERLAY_LABEL)
+        .ok_or_else(|| "overlay_window_missing".to_string())?;
+    let monitor = window
+        .available_monitors()
+        .map_err(|error| format!("projection_monitor_list_failed: {error}"))?
+        .into_iter()
+        .find(|monitor| projection_monitor_id(monitor) == monitor_id)
+        .ok_or_else(|| "projection_monitor_unavailable".to_string())?;
+
+    let was_visible = window.is_visible().unwrap_or(false);
+    {
+        let mut projection = state.projection.lock();
+        projection.active = true;
+        projection.monitor_id = Some(monitor_id.clone());
+        projection.font_scale = font_scale;
+    }
+    let snapshot = state.overlay.lock().snapshot();
+    apply_native_presentation(&app, &state, &snapshot, false);
+    emit_projection_status(&app, &state);
+    if let Err(error) = show_primary_overlay_window(&app) {
+        {
+            let mut projection = state.projection.lock();
+            projection.active = false;
+            projection.monitor_id = None;
+        }
+        apply_native_presentation(&app, &state, &snapshot, false);
+        emit_projection_status(&app, &state);
+        return Err(error);
+    }
+    let native_result = (|| {
+        window
+            .set_fullscreen(false)
+            .map_err(|error| format!("projection_prepare_failed: {error}"))?;
+        wait_for_fullscreen_state(&window, false)?;
+        window
+            .set_position(Position::Physical(monitor.position().to_owned()))
+            .map_err(|error| format!("projection_monitor_select_failed: {error}"))?;
+        window
+            .set_fullscreen(true)
+            .map_err(|error| format!("projection_enter_failed: {error}"))?;
+        wait_for_fullscreen_state(&window, true)?;
+        window
+            .set_focus()
+            .map_err(|error| format!("projection_focus_failed: {error}"))?;
+        Ok::<(), String>(())
+    })();
+    if let Err(error) = native_result {
+        if let Err(recovery_error) = exit_overlay_projection(&app, &state) {
+            return Err(format!(
+                "{error} (projection recovery failed: {recovery_error})"
+            ));
+        }
+        if !was_visible {
+            if let Err(recovery_error) = hide_primary_overlay(&app) {
+                return Err(format!(
+                    "{error} (overlay hide recovery failed: {recovery_error})"
+                ));
+            }
+        }
+        return Err(error);
+    }
+
+    emit_projection_status(&app, &state);
+    Ok(projection_status(&state))
+}
+
+fn wait_for_fullscreen_state(
+    window: &tauri::WebviewWindow,
+    expected: bool,
+) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if window
+            .is_fullscreen()
+            .map_err(|error| format!("projection_state_query_failed: {error}"))?
+            == expected
+        {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err("projection_fullscreen_transition_timeout".to_string());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn exit_overlay_projection(
+    app: &tauri::AppHandle,
+    state: &SharedAppState,
+) -> Result<ProjectionStatus, String> {
+    if !state.projection.lock().active {
+        return Ok(projection_status(state));
+    }
+    let window = app
+        .get_webview_window(PRIMARY_OVERLAY_LABEL)
+        .ok_or_else(|| "overlay_window_missing".to_string())?;
+    window
+        .set_fullscreen(false)
+        .map_err(|error| format!("projection_exit_failed: {error}"))?;
+    wait_for_fullscreen_state(&window, false)?;
+    {
+        let mut projection = state.projection.lock();
+        projection.active = false;
+        projection.monitor_id = None;
+        projection.suppress_geometry_until =
+            Some(Instant::now() + Duration::from_millis(500));
+    }
+    let snapshot = state.overlay.lock().snapshot();
+    apply_native_presentation(app, state, &snapshot, false);
+    emit_projection_status(app, state);
+    Ok(projection_status(state))
+}
+
+#[tauri::command]
+pub fn overlay_exit_projection(
+    app: tauri::AppHandle,
+    state: State<'_, SharedAppState>,
+) -> Result<ProjectionStatus, String> {
+    exit_overlay_projection(&app, &state)
 }
 
 pub(crate) fn persist_snapshot_best_effort(project_root: &PathBuf, snapshot: &OverlaySnapshot) {
@@ -444,7 +706,8 @@ pub(crate) fn apply_native_presentation(
     persist: bool,
 ) {
     apply_presentation_frame(app, snapshot);
-    let ignore_cursor_events = should_ignore_cursor_events(snapshot);
+    let projection_active = state.projection.lock().active;
+    let ignore_cursor_events = projection_active || should_ignore_cursor_events(snapshot);
     let should_apply = state.pointer.lock().apply_if_changed(ignore_cursor_events);
     if should_apply {
         if let Some(window) = app.get_webview_window(PRIMARY_OVERLAY_LABEL) {

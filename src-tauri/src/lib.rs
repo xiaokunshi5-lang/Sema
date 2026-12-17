@@ -13,7 +13,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuBuilder, MenuEvent, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
-use windows::controls::{self, persist_snapshot_best_effort, OverlayControlServer, SharedAppState};
+use windows::controls::{
+    self, persist_snapshot_best_effort, OverlayControlServer, OverlayProjectionState,
+    SharedAppState,
+};
 use windows::macos_pointer::PointerPassThroughState;
 use windows::macos_space::{install_space_observer, SpaceFollowCoordinator};
 use windows::native::{configure_macos_overlay_window, NativePanelKind};
@@ -205,6 +208,7 @@ pub fn run() {
     let overlay = Arc::new(Mutex::new(OverlayState::default()));
     let pointer = Arc::new(Mutex::new(PointerPassThroughState::default()));
     let summary = Arc::new(Mutex::new(SummaryWindowState::default()));
+    let projection = Arc::new(Mutex::new(OverlayProjectionState::default()));
     let space_coordinator = Arc::new(SpaceFollowCoordinator::new());
     let space_coordinator_for_events = Arc::clone(&space_coordinator);
     let geometry_revision = Arc::new(AtomicU64::new(0));
@@ -216,6 +220,7 @@ pub fn run() {
         overlay: Arc::clone(&overlay),
         pointer: Arc::clone(&pointer),
         summary: Arc::clone(&summary),
+        projection: Arc::clone(&projection),
         geometry_revision: Arc::clone(&geometry_revision),
         geometry_move_guard_until: Arc::clone(&geometry_move_guard_until),
         quitting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -260,6 +265,11 @@ pub fn run() {
             windows::controls::overlay_set_geometry,
             windows::controls::overlay_open_settings_in_browser,
             windows::controls::overlay_list_system_fonts,
+            windows::controls::overlay_list_projection_monitors,
+            windows::controls::overlay_get_projection_state,
+            windows::controls::overlay_set_projection_font_scale,
+            windows::controls::overlay_enter_projection,
+            windows::controls::overlay_exit_projection,
             windows::summary::summary_set_enabled,
             windows::summary::summary_set_expanded,
             windows::summary::summary_close,
@@ -307,9 +317,11 @@ pub fn run() {
 
                 let overlay_for_events = Arc::clone(&state.overlay);
                 let move_guard_for_events = Arc::clone(&state.geometry_move_guard_until);
+                let projection_for_events = Arc::clone(&state.projection);
                 let project_root_for_events = state.project_root.clone();
                 let revision_for_events = Arc::clone(&state.geometry_revision);
                 let scale_factor = overlay_window.scale_factor().unwrap_or(1.0);
+                let overlay_window_for_events = overlay_window.clone();
                 overlay_window.on_window_event(move |event| {
                     let WindowEvent::Moved(position) = event else {
                         return;
@@ -321,7 +333,18 @@ pub fn run() {
                     if programmatic_resize_move {
                         return;
                     }
-                    let logical = position.to_logical::<f64>(scale_factor);
+                    let projection_state = projection_for_events.lock();
+                    let suppress_move = projection_state.active
+                        || projection_state
+                            .suppress_geometry_until
+                            .is_some_and(|until| std::time::Instant::now() < until);
+                    drop(projection_state);
+                    if suppress_move {
+                        return;
+                    }
+                    let current_scale_factor =
+                        overlay_window_for_events.scale_factor().unwrap_or(scale_factor);
+                    let logical = position.to_logical::<f64>(current_scale_factor);
                     overlay_for_events
                         .lock()
                         .set_user_position(logical.x, logical.y);
