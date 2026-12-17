@@ -268,6 +268,33 @@ class ReproR1801QuietLaunchTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
 
+    def test_registered_native_host_is_available_and_visible_without_realtime(self) -> None:
+        application = create_app(self.root, enable_audio_capture=False)
+        control_url = "http://127.0.0.1:43210"
+        registered = asyncio.run(
+            asgi_http_request(
+                application,
+                "/api/overlay/register",
+                method="POST",
+                payload={"control_url": control_url, "visible": False},
+            )
+        )
+        self.assertEqual(registered.status, 200)
+        self.assertTrue(application.state.session_manager.paused)
+        with patch(
+            "app.main._overlay_control_health",
+            return_value={"ok": True, "visible": True},
+        ):
+            status = asyncio.run(
+                asgi_http_request(application, "/api/overlay/status")
+            )
+        payload = status.json()
+        self.assertTrue(payload["binary_available"])
+        self.assertTrue(payload["registered"])
+        self.assertTrue(payload["visible"])
+        self.assertFalse(payload["realtime_enabled"])
+        self.assertTrue(application.state.session_manager.paused)
+
     def test_hide_stops_main_flow_and_unregistered_gate_rejects_new_clients(
         self,
     ) -> None:

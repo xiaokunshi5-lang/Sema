@@ -3089,7 +3089,7 @@ def create_app(
             "stop_error": application.state.overlay_stop_error,
             "registered": bool(control_url),
             "control_url": control_url or "",
-            "binary_available": overlay_path is not None,
+            "binary_available": overlay_path is not None or bool(control_url),
             "fallback_url": "/hud?fallback=browser",
         }
 
@@ -3491,11 +3491,14 @@ def create_app(
             native_visible = bool(control_health["visible"])
             application.state.overlay_visible = native_visible
             if application.state.overlay_gate_active:
-                application.state.realtime_enabled = native_visible
-                manager.paused = not native_visible
+                # Native visibility is not consent to start metered translation.
+                # Only /api/overlay/launch may enable realtime; tray/display-only shows stay gated.
+                manager.paused = not application.state.realtime_enabled
                 runtime_active = runtime is not None and runtime.is_running
                 if not native_visible and (
-                    manager.active_client_count("main") > 0 or runtime_active
+                    application.state.realtime_enabled
+                    or manager.active_client_count("main") > 0
+                    or runtime_active
                 ):
                     await _stop_main_realtime("overlay_hidden")
         elif control_url and application.state.overlay_gate_active:
