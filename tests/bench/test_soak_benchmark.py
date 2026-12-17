@@ -210,7 +210,14 @@ def test_bounded_cleaner_matches_full_history_reference_semantics() -> None:
 
 def test_thousand_card_session_converges_with_bounded_cleaner_state() -> None:
     # Windows CPU accounting ticks can contribute more than 20% of a batch.
-    batch_clock_ns = time.perf_counter_ns if sys.platform == "win32" else time.process_time_ns
+    # macOS process_time_ns includes unrelated worker threads; measure only
+    # this benchmark thread so its 1.2x tail/head budget remains meaningful.
+    if sys.platform == "win32":
+        batch_clock_ns = time.perf_counter_ns
+    elif sys.platform == "darwin":
+        batch_clock_ns = time.thread_time_ns
+    else:
+        batch_clock_ns = time.process_time_ns
     # Repeat independent sessions so a single slow 100-item batch cannot set the ratio.
     # Time the production path without tracemalloc: tracing every allocation is a
     # measurement instrument whose overhead grows with the live card/paragraph
