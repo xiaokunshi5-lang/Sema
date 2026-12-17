@@ -45,6 +45,7 @@ dist/
 dist-ssr/
 src-tauri/target/
 src-tauri/binaries/sema-sidecar-x86_64-pc-windows-msvc.exe
+src-tauri/binaries/harry-sidecar-x86_64-pc-windows-msvc.exe
 src-tauri/gen/
 release/
 # Keep release tooling tracked; only local release artifacts are ignored.
