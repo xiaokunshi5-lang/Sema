@@ -7,7 +7,7 @@ useDefault = true
 description = "Exact dummy API keys used by unit tests; never add real credentials here."
 regexTarget = "match"
 regexes = [
-  '''sk-(?:test1234567890abcd|ws-private123|ws-private-meeting-key-123456|probe-sentinel-123456789|your-dashscope-api-key-here|existing987654321|preloaded-secret-1234|bom-valid-123456|synthetic-123456|MASK-CANARY-1234|API-CANARY-5678)''',
+  '''sk-(?:test1234567890abcd|ws-private123|ws-private-meeting-key-123456|probe-sentinel-123456789|your-dashscope-api-key-here|existing987654321|preloaded-secret-1234|bom-valid-123456|synthetic-123456|returned-12345678|raced-rotated-12345678|MASK-CANARY-1234|API-CANARY-5678)''',
   '''admin-token-for-tests-[0-9]+''',
   '''synthetic-(?:admin-token-for-tests|ai-usage-material-for-tests)''',
 ]
