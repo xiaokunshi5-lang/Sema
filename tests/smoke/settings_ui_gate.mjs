@@ -108,22 +108,33 @@ try {
 
     if (viewport.native) {
       const nativeExit = page.locator(".settings-native-exit__button");
-      if ((await nativeExit.count()) !== 1 || !(await nativeExit.isVisible())) {
-        throw new Error(`${viewport.name}: native exit action is missing`);
-      }
-      const nativeExitBox = await nativeExit.boundingBox();
-      if (
-        !nativeExitBox ||
-        nativeExitBox.x < 0 ||
-        nativeExitBox.y < 0 ||
-        nativeExitBox.x + nativeExitBox.width > viewport.width ||
-        nativeExitBox.y + nativeExitBox.height > viewport.height
-      ) {
-        throw new Error(
-          `${viewport.name}: native exit action is outside the viewport: ${JSON.stringify(
-            nativeExitBox,
-          )}`,
-        );
+      const windowsNative = /\bWindows\b/i.test(
+        await page.evaluate(() => navigator.userAgent),
+      );
+      if (windowsNative) {
+        if ((await nativeExit.count()) !== 0) {
+          throw new Error(
+            `${viewport.name}: Windows sidebar quit duplicates native window and tray controls`,
+          );
+        }
+      } else {
+        if ((await nativeExit.count()) !== 1 || !(await nativeExit.isVisible())) {
+          throw new Error(`${viewport.name}: native exit action is missing`);
+        }
+        const nativeExitBox = await nativeExit.boundingBox();
+        if (
+          !nativeExitBox ||
+          nativeExitBox.x < 0 ||
+          nativeExitBox.y < 0 ||
+          nativeExitBox.x + nativeExitBox.width > viewport.width ||
+          nativeExitBox.y + nativeExitBox.height > viewport.height
+        ) {
+          throw new Error(
+            `${viewport.name}: native exit action is outside the viewport: ${JSON.stringify(
+              nativeExitBox,
+            )}`,
+          );
+        }
       }
       const auxiliaryButton = page.locator("button.settings-back--auxiliary");
       if ((await auxiliaryButton.count()) !== 1) {
@@ -264,6 +275,13 @@ try {
     await page.close();
   }
   await verifyInterfaceLayout(browser, baseUrl, outputDir);
+} catch (error) {
+  if (consoleErrors.length) {
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}\nBrowser errors:\n${consoleErrors.join("\n")}`,
+    );
+  }
+  throw error;
 } finally {
   await browser.close();
 }

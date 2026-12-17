@@ -611,7 +611,7 @@ export function OverlayWindow() {
     let dispose: () => void = () => undefined;
     void tauriInvoke<ProjectionStatus>("overlay_get_projection_state")
       .then((status) => {
-        if (active) setProjection(status);
+        if (active && status && typeof status === "object") setProjection(status);
       })
       .catch(() => undefined);
     void listenTauriEvent<ProjectionStatus>("overlay-projection-changed", (status) => {
@@ -649,9 +649,10 @@ export function OverlayWindow() {
     if (!projection.active || !projection.monitorId) return;
     const checkProjectionMonitor = async () => {
       try {
-        const monitors = await tauriInvoke<Array<{ id: string }>>(
+        const monitorsResponse = await tauriInvoke<Array<{ id: string }>>(
           "overlay_list_projection_monitors",
         );
+        const monitors = Array.isArray(monitorsResponse) ? monitorsResponse : [];
         if (monitors.some((monitor) => monitor.id === projection.monitorId)) {
           return;
         }

@@ -301,10 +301,15 @@ export function SettingsView() {
   const refreshProjectionState = useCallback(async () => {
     if (!nativeRuntime) return;
     try {
-      const [monitors, projection] = await Promise.all([
+      const [monitorsResponse, projectionResponse] = await Promise.all([
         tauriInvoke<ProjectionMonitor[]>("overlay_list_projection_monitors"),
         tauriInvoke<ProjectionStatus>("overlay_get_projection_state"),
       ]);
+      const monitors = Array.isArray(monitorsResponse) ? monitorsResponse : [];
+      const projection =
+        projectionResponse && typeof projectionResponse === "object"
+          ? projectionResponse
+          : { active: false, monitorId: null, fontScale: 1 };
       setProjectionMonitors(monitors);
       setProjectionActive(projection.active);
       if (projection.active) setProjectionFontScale(projection.fontScale);
