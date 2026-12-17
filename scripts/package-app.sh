@@ -200,12 +200,12 @@ done
 validate_signing_environment
 print_signing_plan
 
-SIDECAR_BIN="$ROOT_DIR/src-tauri/binaries/harry-sidecar-aarch64-apple-darwin"
+SIDECAR_BIN="$ROOT_DIR/src-tauri/binaries/sema-sidecar-aarch64-apple-darwin"
 
 if [[ "$DRY_RUN" != "1" ]]; then
   if [[ -e "$SIDECAR_BIN" ]]; then
     SIDECAR_ANCHOR_EXISTED=1
-    SIDECAR_ANCHOR_BACKUP="$(mktemp "${TMPDIR:-/tmp}/harry-sidecar-anchor.XXXXXX")"
+    SIDECAR_ANCHOR_BACKUP="$(mktemp "${TMPDIR:-/tmp}/sema-sidecar-anchor.XXXXXX")"
     cp -p "$SIDECAR_BIN" "$SIDECAR_ANCHOR_BACKUP"
   fi
   PYTHON_BIN=""
@@ -309,15 +309,15 @@ fi
 if [[ -n "$SIGNING_IDENTITY" ]]; then
   log "verifying Developer ID signature on the app bundle..."
   codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-  APP_SIDECAR="$APP_PATH/Contents/MacOS/harry-sidecar"
+  APP_SIDECAR="$APP_PATH/Contents/MacOS/sema-sidecar"
   [[ -x "$APP_SIDECAR" ]] || fail "packaged sidecar is missing from the app bundle."
   codesign --verify --strict --verbose=2 "$APP_SIDECAR"
 fi
 
 if [[ "$NOTARY_MODE" != "none" ]]; then
   log "submitting DMG for Apple notarization..."
-  NOTARY_RESULT="$(mktemp "${TMPDIR:-/tmp}/harry-notary-result.XXXXXX")"
-  NOTARY_ERROR="$(mktemp "${TMPDIR:-/tmp}/harry-notary-error.XXXXXX")"
+  NOTARY_RESULT="$(mktemp "${TMPDIR:-/tmp}/sema-notary-result.XXXXXX")"
+  NOTARY_ERROR="$(mktemp "${TMPDIR:-/tmp}/sema-notary-error.XXXXXX")"
   if [[ "$NOTARY_MODE" == "keychain_profile" ]]; then
     if ! xcrun notarytool submit "$DMG_PATH" \
         --keychain-profile "$NOTARY_PROFILE" \
@@ -369,7 +369,7 @@ with open(sys.argv[1], encoding="utf-8") as handle:
 ' "$ROOT_DIR/src-tauri/tauri.conf.json"
 )"
 EDITION_KEY="${EDITION//_/-}"
-EDITION_DMG="$ROOT_DIR/dist/HARRY.Translate_${APP_VERSION}_aarch64-${EDITION_KEY}.dmg"
+EDITION_DMG="$ROOT_DIR/dist/Sema_${APP_VERSION}_aarch64-${EDITION_KEY}.dmg"
 mkdir -p "$ROOT_DIR/dist"
 rm -f "$EDITION_DMG"
 cp -p "$DMG_PATH" "$EDITION_DMG"

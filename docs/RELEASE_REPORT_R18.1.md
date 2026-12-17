@@ -6,10 +6,10 @@
 > - 修改日期：`2026-12-13`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明
-> - 主题：HARRY Translate V2 Mac R18.1 发布记录
+> - 主题：Sema R18.1 发布记录
 <!-- HT-DOC-METADATA END -->
 
-# HARRY Translate V2 Mac R18.1 发布记录
+# Sema R18.1 发布记录
 
 > **目标平台**：Apple Silicon Mac，macOS 13 及以上
 > **发布日期**：2026-12-01
@@ -65,7 +65,7 @@ expanded 呈现；同时 `OverlayState::resize_by_edge()` 在 collapsed 状态�
 仅修复源码不等于用户实际使用的应用已经更新。R18.1 同时完成：
 
 1. 重新构建 arm64 `.app` 与 DMG；
-2. 原子替换 `/Applications/HARRY Translate.app`；
+2. 原子替换 `/Applications/Sema.app`；
 3. 从未修改的安装位置启动原生生命周期与真实拖拽测试；
 4. 确认进程实际来自 `/Applications`，而不是源码 debug 二进制。
 
@@ -75,7 +75,7 @@ expanded 呈现；同时 `OverlayState::resize_by_edge()` 在 collapsed 状态�
 | :--- | :--- |
 | 历史 collapsed 配置启动 | expanded `580x240` |
 | 系统鼠标拖拽右边缘 | 真实 AppKit 宽度 `580 -> 720` |
-| 原生类 | `HarrySubtitlePanel` |
+| 原生类 | `SemaSubtitlePanel` |
 | 窗口层级 | `1000` |
 | 全屏 Space | layer `1000` |
 | 隐藏状态 | `visible=false` |
@@ -85,17 +85,17 @@ expanded 呈现；同时 `OverlayState::resize_by_edge()` 在 collapsed 状态�
 ## 3. 发布资产
 
 - Release：`v2.0-r18.1-ready`
-- 资产：`HARRY.Translate_0.2.1_aarch64.dmg`
+- 资产：`Sema_0.2.1_aarch64.dmg`
 - 文件大小：`22,221,655` 字节
 - SHA-256：
   `d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a`
-- 校验文件：`HARRY.Translate_0.2.1_aarch64.dmg.sha256`
+- 校验文件：`Sema_0.2.1_aarch64.dmg.sha256`
 - 应用内部版本：`0.2.1`
 - 签名分类：`adhoc_local`
 - Apple 公证：未完成
 
 使用前必须同时核对 SHA-256 和 `hdiutil verify`。带 quarantine 时仍可能
-出现“已损坏”提示；只允许对单个 HARRY 应用清除 quarantine，禁止关闭系统
+出现“已损坏”提示；只允许对单个 Sema 应用清除 quarantine，禁止关闭系统
 全局 Gatekeeper。
 
 ## 4. 自动验证

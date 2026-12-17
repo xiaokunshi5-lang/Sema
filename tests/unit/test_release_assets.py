@@ -32,7 +32,7 @@ class ReleaseAssetTests(unittest.TestCase):
             root = Path(directory)
             dist = root / "dist"
             dist.mkdir()
-            source = dist / "HARRY.Translate_0.2.1_aarch64-account.dmg"
+            source = dist / "Sema_0.2.1_aarch64-account.dmg"
             output = root / "release"
             source.write_bytes(b"accepted macOS artifact")
 
@@ -60,7 +60,7 @@ class ReleaseAssetTests(unittest.TestCase):
 
             local_dist = root / "local-dist"
             local_dist.mkdir()
-            local_source = local_dist / "HARRY.Translate_0.2.1_aarch64-local-key.dmg"
+            local_source = local_dist / "Sema_0.2.1_aarch64-local-key.dmg"
             local_source.write_bytes(b"local macOS artifact")
             with patch(
                 "scripts.release.collect_assets.read_version",
@@ -87,11 +87,11 @@ class ReleaseAssetTests(unittest.TestCase):
             dist.mkdir()
             installer_dir = root / "custom-target" / WINDOWS_TARGET / "release" / "bundle" / "nsis"
             installer_dir.mkdir(parents=True)
-            (dist / "HARRY.Translate_0.2.1_x64-account-setup.exe").write_bytes(
+            (dist / "Sema_0.2.1_x64-account-setup.exe").write_bytes(
                 b"installer"
             )
-            (installer_dir / "HARRY Translate_0.2.0_x64-setup.exe").write_bytes(b"stale")
-            portable = dist / "HARRY.Translate_0.2.1_x64-account-portable.zip"
+            (installer_dir / "Sema_0.2.0_x64-setup.exe").write_bytes(b"stale")
+            portable = dist / "Sema_0.2.1_x64-account-portable.zip"
             portable.write_bytes(b"portable")
             (dist / "validation.zip").write_bytes(b"unrelated")
 
@@ -108,8 +108,8 @@ class ReleaseAssetTests(unittest.TestCase):
                 self.assertEqual(
                     [asset.name for asset in assets],
                     [
-                        "HARRY.Translate_0.2.1_x64-account-setup.exe",
-                        "HARRY.Translate_0.2.1_x64-account-portable.zip",
+                        "Sema_0.2.1_x64-account-setup.exe",
+                        "Sema_0.2.1_x64-account-portable.zip",
                     ],
                 )
                 metadata = json.loads(
@@ -127,10 +127,10 @@ class ReleaseAssetTests(unittest.TestCase):
             root = Path(directory)
             dist = root / "dist"
             dist.mkdir()
-            (dist / "HARRY.Translate_0.2.1_x64-local-key-setup.exe").write_bytes(
+            (dist / "Sema_0.2.1_x64-local-key-setup.exe").write_bytes(
                 b"local installer"
             )
-            (dist / "HARRY.Translate_0.2.1_x64-local-key-portable.zip").write_bytes(
+            (dist / "Sema_0.2.1_x64-local-key-portable.zip").write_bytes(
                 b"local portable"
             )
             with (
@@ -149,8 +149,8 @@ class ReleaseAssetTests(unittest.TestCase):
             self.assertEqual(
                 [asset.name for asset in assets],
                 [
-                    "HARRY.Translate_0.2.1_x64-local-key-setup.exe",
-                    "HARRY.Translate_0.2.1_x64-local-key-portable.zip",
+                    "Sema_0.2.1_x64-local-key-setup.exe",
+                    "Sema_0.2.1_x64-local-key-portable.zip",
                 ],
             )
             metadata = json.loads(

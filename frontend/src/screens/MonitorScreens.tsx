@@ -444,7 +444,7 @@ function Frame({
       <header className="monitor-topbar broadcast-topbar">
         <a href={workspaceHref("/")} className="monitor-brand">
           <BrandMark />
-          <strong>HARRY Translate</strong>
+          <strong>Sema</strong>
         </a>
         <button
           type="button"

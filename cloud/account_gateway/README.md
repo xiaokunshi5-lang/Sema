@@ -1,4 +1,4 @@
-# HARRY 账号与密钥控制面
+# Sema 账号与密钥控制面
 
 该服务只处理登录、账号状态和密钥分配，不代理音频、字幕或翻译 WebSocket。客户端拿到账号绑定的 DashScope Key 后，由本机 Python sidecar 直接连接阿里云端点。
 

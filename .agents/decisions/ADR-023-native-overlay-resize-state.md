@@ -53,12 +53,12 @@ the R12 change as the first bad state transition. It made
 - Frontend: TypeScript, `83` Vitest tests, and Vite build passed.
 - Python: `278 passed, 473 subtests passed`; core regression
   `120 passed, 101 subtests passed`.
-- Native lifecycle: `5/5` runs passed with `HarrySubtitlePanel`, level `1000`,
+- Native lifecycle: `5/5` runs passed with `SemaSubtitlePanel`, level `1000`,
   full-screen Space presence, duplicate-instance exit, and clean shutdown.
 - Native resize probe: `3/3` runs opened at `580x240`, responded to a system
   mouse drag, and changed the real AppKit width to `720`; hide returned
   `visible=false` and process exit code was `0`.
-- The packaged `/Applications/HARRY Translate.app` is version `0.2.1`.
+- The packaged `/Applications/Sema.app` is version `0.2.1`.
   Its release binary hash is
   `d948ee7b1ed955a4276dd5a5c30a322b2ff0adb654c965277358833189d6be54`; the
   installed-app lifecycle and resize probe also passed.

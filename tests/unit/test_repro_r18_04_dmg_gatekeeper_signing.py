@@ -131,7 +131,7 @@ class DmgGatekeeperSigningReproductionTests(unittest.TestCase):
             "已损坏",
             "shasum -a 256",
             "hdiutil verify",
-            'xattr -dr com.apple.quarantine "/Applications/HARRY Translate.app"',
+            'xattr -dr com.apple.quarantine "/Applications/Sema.app"',
             "不要关闭系统全局 Gatekeeper",
         ):
             with self.subTest(needle=needle):

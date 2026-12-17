@@ -5,10 +5,10 @@
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>HARRY Translate requires microphone access to capture live speech for real-time translation.</string>
+  <string>Sema requires microphone access to capture live speech for real-time translation.</string>
   <key>NSAudioCaptureUsageDescription</key>
-  <string>HARRY Translate requires system audio capture access to transcribe meeting and media audio in real time.</string>
+  <string>Sema requires system audio capture access to transcribe meeting and media audio in real time.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>HARRY Translate uses screen and audio capture permissions on macOS to capture system audio without virtual audio drivers.</string>
+  <string>Sema uses screen and audio capture permissions on macOS to capture system audio without virtual audio drivers.</string>
 </dict>
 </plist>

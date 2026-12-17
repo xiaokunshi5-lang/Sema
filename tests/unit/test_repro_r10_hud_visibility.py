@@ -44,8 +44,8 @@ class TestReproR10HudVisibility(unittest.TestCase):
 
         bootstrap = (ROOT / "scripts" / "bootstrap_macos.sh").read_text(encoding="utf-8")
         self.assertIn("--desktop", bootstrap)
-        self.assertIn("harry-translate-mac", bootstrap)
-        self.assertIn("HARRY_PROJECT_ROOT", bootstrap)
+        self.assertIn("sema", bootstrap)
+        self.assertIn("SEMA_PROJECT_ROOT", bootstrap)
 
     def test_tauri_conf_declares_explicit_on_screen_coordinates(self) -> None:
         conf = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))

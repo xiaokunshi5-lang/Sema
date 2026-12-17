@@ -7,7 +7,7 @@
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 pub const SETTINGS_WINDOW_LABEL: &str = "settings";
-const SETTINGS_TITLE: &str = "HARRY Translate";
+const SETTINGS_TITLE: &str = "Sema";
 const SETTINGS_WIDTH: f64 = 1120.0;
 const SETTINGS_HEIGHT: f64 = 760.0;
 const SETTINGS_MIN_WIDTH: f64 = 820.0;

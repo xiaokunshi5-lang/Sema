@@ -82,8 +82,13 @@ try {
     });
     page.on("pageerror", (error) => consoleErrors.push(`${viewport.name}: ${error.message}`));
     page.on("console", (message) => {
-      if (message.type() === "error" && !message.text().includes("favicon")) {
-        consoleErrors.push(`${viewport.name}: ${message.text()}`);
+      const location = message.location().url || "";
+      if (
+        message.type() === "error" &&
+        !message.text().includes("favicon") &&
+        !location.includes("favicon")
+      ) {
+        consoleErrors.push(`${viewport.name}: ${message.text()} (${location})`);
       }
     });
     await page.route("**/api/summary", (route) =>

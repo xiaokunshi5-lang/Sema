@@ -292,7 +292,7 @@ class SessionPersistenceManager:
     @staticmethod
     def _render_markdown(payload: dict[str, Any]) -> str:
         lines = [
-            "# HARRY Translate Session",
+            "# Sema Session",
             "",
             f"- Session: `{payload['id']}`",
             f"- Created: {payload.get('created_at', '')}",

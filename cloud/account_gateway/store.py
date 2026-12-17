@@ -1,4 +1,4 @@
-"""SQLite-backed account and encrypted provider-key store for HARRY accounts."""
+"""SQLite-backed account and encrypted provider-key store for Sema accounts."""
 
 from __future__ import annotations
 

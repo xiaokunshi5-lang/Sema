@@ -6,12 +6,12 @@
 > - 修改日期：`2026-12-17`
 > - 基线锚点：`3d1b932a49381204b10b11ecce9ffd20c4653c59`
 > - 关系：由 Release Actions 使用的双平台、双版本发布说明
-> - 主题：HARRY Translate V2 双平台双版本发布说明
+> - 主题：Sema 双平台双版本发布说明
 <!-- HT-DOC-METADATA END -->
 
-# HARRY Translate V2 双平台双版本
+# Sema Dual-Platform Release
 
-本次发布从同一份主线源码构建 Windows x64 与 macOS Apple Silicon 产物，并分别提供账号专用版和本地 Key 版。所有安装包保持 HARRY Translate 品牌、应用 identifier、服务 ID 与既有用户数据目录。
+本次发布从同一份主线源码构建 Windows x64 与 macOS Apple Silicon 产物，并分别提供账号专用版和本地 Key 版。所有安装包使用 Sema 品牌，保留既有技术 identifier 与服务兼容别名，并自动迁移既有用户数据。
 
 ## 发布内容
 
@@ -20,7 +20,7 @@
 - 本地诊断能力：提供 `/diagnostics` 与监控页诊断入口，显示采集、路由、引擎阶段、待定段、重连和关闭状态；报告不包含正文、音频或密钥。
 - 账号专用版与本地 Key 版：账号版强制登录并由账号下发托管 Key，隐藏本地 Key 表单；本地 Key 版跳过账号门禁，不访问账号服务，保留 DashScope API Key、Workspace ID 与阿里云 Aidge AccessKey 配置。
 - 账号多 Key 与云管理面板：同一账号可追加、切换、解绑、停用与轮换多组 Key，管理员可查看并同步账号当前 Key，设置页显示当前 Key 来源。
-- 品牌边界：四组产物始终保持 HARRY Translate 命名，不引入 Sema 改名或隐蔽式审计后门。
+- 品牌边界：四组产物统一使用 Sema 命名；底层 bundle identifier 与旧环境变量/服务身份仅作为升级兼容别名保留。
 - 反 AI 反向工程声明与上报：发布包附带公开 `AI_USAGE_NOTICE.txt` 和 `BUILD-AI-NOTICE.json`；sidecar 提供限流的 `/api/ai-usage/report` 与管理员鉴权读取接口，记录服务端时间、客户端 IP、User-Agent、工具、模型和完整提示词，并以认证加密保存、默认保留 30 天。该能力为公开合同声明和审计留痕，不宣称技术上绝对无法反编译。
 - 发布加固：Rust release 启用 LTO、单 codegen unit、panic abort 与符号剥离；PyInstaller 启用字节码优化与 macOS 符号剥离，并按规定版本嵌入构建元数据与声明。
 
@@ -30,10 +30,10 @@ Windows 提供 NSIS 安装器与便携 ZIP，macOS 提供 DMG。`account` 为账
 
 | 平台 | 版本 | 资产 |
 | :--- | :--- | :--- |
-| Windows x64 | 账号专用版 | `HARRY.Translate_<ver>_x64-account-setup.exe`、`HARRY.Translate_<ver>_x64-account-portable.zip` |
-| Windows x64 | 本地 Key 版 | `HARRY.Translate_<ver>_x64-local-key-setup.exe`、`HARRY.Translate_<ver>_x64-local-key-portable.zip` |
-| macOS Apple Silicon | 账号专用版 | `HARRY.Translate_<ver>_aarch64-account.dmg` |
-| macOS Apple Silicon | 本地 Key 版 | `HARRY.Translate_<ver>_aarch64-local-key.dmg` |
+| Windows x64 | 账号专用版 | `Sema_<ver>_x64-account-setup.exe`、`Sema_<ver>_x64-account-portable.zip` |
+| Windows x64 | 本地 Key 版 | `Sema_<ver>_x64-local-key-setup.exe`、`Sema_<ver>_x64-local-key-portable.zip` |
+| macOS Apple Silicon | 账号专用版 | `Sema_<ver>_aarch64-account.dmg` |
+| macOS Apple Silicon | 本地 Key 版 | `Sema_<ver>_aarch64-local-key.dmg` |
 
 每个平台版本单独生成 `BUILD-METADATA-<platform>-<edition>.json`、`AI_USAGE_NOTICE-<platform>-<edition>.txt`、`BUILD-AI-NOTICE-<platform>-<edition>.json` 与逐文件 SHA-256 校验文件，发布时再生成覆盖全部安装资产和声明的 `SHA256SUMS.txt`。
 
@@ -42,5 +42,5 @@ Windows 提供 NSIS 安装器与便携 ZIP，macOS 提供 DMG。`account` 为账
 - 自动构建在 Windows 2022 x64 与 Apple Silicon macOS（`macos-26` arm64）上分别运行；发布作业只收集四个发布资产组，在创建 Release 前校验四个平台/版本元数据组和六个资产的 SHA-256。
 - macOS Developer ID 签名与公证取决于仓库 Secrets 是否配置；未配置时只生成 ad-hoc 签名包，不代表已完成商用签名验收。
 - Windows 未配置代码签名证书时产物为未签名包，可能触发 SmartScreen 提示。
-- 用户数据与已保存密钥沿用既有 HARRY Translate 数据目录；切换账号版与本地 Key 版前仍建议关闭实时翻译。
+- 首次启动会把旧的 `HARRY Translate` / `HARRY Translate Data` 数据安全迁移到 `Sema` / `Sema Data`；切换账号版与本地 Key 版前仍建议关闭实时翻译。
 - 面向用户的 MD/SRT/JSON 导出与此前约定保持一致，不因本次构建矩阵而改变交付状态。

@@ -3,7 +3,7 @@
 - Status: Accepted with one runtime `PARTIAL`
 - Date: 2026-11-22
 - Scope: R06 protocol gate only
-- Decision owner: HARRY Translate V2 Mac
+- Decision owner: Sema
 
 ## Context
 

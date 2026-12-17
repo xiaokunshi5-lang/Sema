@@ -48,10 +48,10 @@ if ($version -notmatch '^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$') {
     throw "Invalid application version in the Tauri config."
 }
 $dist = Join-Path $root "dist"
-$archive = Join-Path $dist "HARRY.Translate_${version}_x64-${editionKey}-portable.zip"
-$sidecar = Join-Path $root "src-tauri/binaries/harry-sidecar-$target.exe"
+$archive = Join-Path $dist "Sema_${version}_x64-${editionKey}-portable.zip"
+$sidecar = Join-Path $root "src-tauri/binaries/sema-sidecar-$target.exe"
 $package = @(
-    (Join-Path $build "harry-translate.exe"),
+    (Join-Path $build "sema.exe"),
     (Join-Path $root "LICENSE"),
     (Join-Path $root "THIRD_PARTY_NOTICES.md")
 )
@@ -69,7 +69,7 @@ foreach ($file in ($package + @($sidecar))) {
 [void](New-Item -ItemType Directory -Path $dist -Force)
 $temporary = Join-Path $dist (".portable-" + [Guid]::NewGuid().ToString("N") + ".zip")
 $staging = New-Item -ItemType Directory -Path (Join-Path $dist ([Guid]::NewGuid().ToString("N")))
-$sidecarEntry = Join-Path $staging.FullName "harry-sidecar.exe"
+$sidecarEntry = Join-Path $staging.FullName "sema-sidecar.exe"
 try {
     Copy-Item -LiteralPath $sidecar -Destination $sidecarEntry
     Compress-Archive -LiteralPath ($package + @($sidecarEntry)) -DestinationPath $temporary -CompressionLevel Optimal

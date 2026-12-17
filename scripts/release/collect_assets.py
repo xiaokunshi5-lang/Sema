@@ -127,7 +127,12 @@ def write_metadata(
     version: str,
     assets: list[Path],
 ) -> Path:
-    commit = os.environ.get("GITHUB_SHA") or os.environ.get("HARRY_RELEASE_COMMIT") or ""
+    commit = (
+        os.environ.get("GITHUB_SHA")
+        or os.environ.get("SEMA_RELEASE_COMMIT")
+        or os.environ.get("HARRY_RELEASE_COMMIT")
+        or ""
+    )
     if not commit:
         try:
             import subprocess
@@ -201,8 +206,8 @@ def collect_windows(
     edition = resolve_edition(edition)
     version = read_version()
     label = f"{round_suffix(tag)}-{edition_suffix(edition)}"
-    installer_name = f"HARRY.Translate_{version}_x64{label}-setup.exe"
-    portable_name = f"HARRY.Translate_{version}_x64{label}-portable.zip"
+    installer_name = f"Sema_{version}_x64{label}-setup.exe"
+    portable_name = f"Sema_{version}_x64{label}-portable.zip"
     installer = dist / installer_name
     if not installer.is_file():
         target_dir = ROOT / os.environ.get("CARGO_TARGET_DIR", "src-tauri/target")
@@ -242,7 +247,7 @@ def collect_macos(
 ) -> list[Path]:
     edition = resolve_edition(edition)
     version = read_version()
-    filename = f"HARRY.Translate_{version}_aarch64-{edition_suffix(edition)}.dmg"
+    filename = f"Sema_{version}_aarch64-{edition_suffix(edition)}.dmg"
     candidates = [dist / filename, output / filename]
     dmg = next((candidate for candidate in candidates if candidate.is_file()), None)
     if dmg is None:
@@ -268,7 +273,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--platform", choices=("windows", "macos", "combine"), required=True)
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "release")
-    parser.add_argument("--tag", default=os.environ.get("HARRY_RELEASE_TAG", ""))
+    parser.add_argument(
+        "--tag",
+        default=os.environ.get("SEMA_RELEASE_TAG")
+        or os.environ.get("HARRY_RELEASE_TAG", ""),
+    )
     parser.add_argument(
         "--edition",
         choices=("account", "local_key", "local-key"),

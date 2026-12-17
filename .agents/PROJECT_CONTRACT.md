@@ -3,7 +3,7 @@ contract_version: 2.0
 contract_status: CONFIRMED
 confirmed_at: "2026-12-13"
 confirmed_by: "user"
-project_name: "HARRY Translate V2"
+project_name: "Sema"
 last_audit_commit: "fd11ef0"
 last_audit_date: "2026-12-13"
 perf_critical: true
@@ -85,4 +85,4 @@ ui_contract_enabled: true
 
 
 - `2026-12-13 | HT-2026.12.13-107（用户运行记录） | v2 契约迁移；用户确认 L1 并修订单窗条款 | user | 本契约`
-- `2026-12-13 | 本地快照提交标识已省略 | 工作流迁移前快照 | user | harry-translate-workflow-pre-v2-20261213.tar.gz`
+- `2026-12-13 | 本地快照提交标识已省略 | 工作流迁移前快照 | user | sema-translate-workflow-pre-v2-20261213.tar.gz`

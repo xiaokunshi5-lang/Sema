@@ -81,7 +81,7 @@ try {
     }
     $dist = Join-Path $root "dist"
     [void](New-Item -ItemType Directory -Path $dist -Force)
-    $artifact = Join-Path $dist "HARRY.Translate_${version}_x64-${editionKey}-setup.exe"
+    $artifact = Join-Path $dist "Sema_${version}_x64-${editionKey}-setup.exe"
     Copy-Item -LiteralPath $installer.FullName -Destination $artifact -Force
     & $python scripts/release/anti_ai_notice.py --target-dir $dist --edition $editionValue
     Assert-StepSuccess "AI usage notice packaging"

@@ -105,7 +105,7 @@ These are findings, not changes made by this repository-governance update:
    physical Windows installation, launch, upgrade, uninstall or SmartScreen
    acceptance; keep those states separate in stage and release records.
 8. **Tauri sidecar placeholder.**
-   `src-tauri/binaries/harry-sidecar-aarch64-apple-darwin` is a small tracked
+   `src-tauri/binaries/sema-sidecar-aarch64-apple-darwin` is a small tracked
    development launcher, not a compiled application binary. Packaging replaces
    it with the standalone sidecar; do not mistake it for a stray build artifact.
 9. **Superseded workflow-kit copies.**

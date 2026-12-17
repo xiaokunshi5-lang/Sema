@@ -211,7 +211,7 @@ fn create_summary_window(
         SUMMARY_WINDOW_LABEL,
         WebviewUrl::App("index.html?window=summary".into()),
     )
-    .title("HARRY Summary")
+    .title("Sema Summary")
     .inner_size(frame.width, frame.height)
     .position(frame.x, frame.y)
     .transparent(true)
@@ -400,7 +400,7 @@ mod tests {
     #[test]
     fn geometry_is_persisted_outside_business_settings() {
         let root =
-            std::env::temp_dir().join(format!("harry-summary-geometry-{}", std::process::id()));
+            std::env::temp_dir().join(format!("sema-summary-geometry-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let path = geometry_path(&root);
         persist_summary_geometry(&path, 456.4, 123.6).unwrap();

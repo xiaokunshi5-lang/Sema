@@ -136,7 +136,7 @@ export function openBrowserFallback(
       ? null
       : (window as unknown as BrowserFallbackHost));
   if (!targetWindow) return "unavailable";
-  const opened = targetWindow.open(url, "harry-translate-browser-fallback");
+  const opened = targetWindow.open(url, "sema-translate-browser-fallback");
   if (opened) {
     try {
       opened.opener = null;
@@ -520,7 +520,7 @@ export function SettingsView() {
   const quitApplication = async () => {
     if (appQuitBusy) return;
     const confirmed = window.confirm(
-      t("退出 HARRY Translate？实时翻译将立即停止，本地服务也会关闭。"),
+      t("退出 Sema？实时翻译将立即停止，本地服务也会关闭。"),
     );
     if (!confirmed) return;
     setAppQuitBusy(true);
@@ -551,11 +551,11 @@ export function SettingsView() {
       style={sidebar.style}
     >
       <aside className="settings-sidebar" id="settings-sidebar">
-        <div className="settings-brand" aria-label="HARRY Translate">
+        <div className="settings-brand" aria-label="Sema">
           <BrandMark />
           <span>
-            <strong>HARRY</strong>
-            <small>Translate</small>
+            <strong>Sema</strong>
+            <small>{t("AI 同声传译")}</small>
           </span>
         </div>
 

@@ -41,7 +41,7 @@ class PackageContractTests(unittest.TestCase):
         bundle = config["bundle"]
         self.assertIn("dmg", bundle["targets"])
         self.assertEqual(bundle["macOS"]["minimumSystemVersion"], "13.0")
-        self.assertIn("binaries/harry-sidecar", bundle["externalBin"])
+        self.assertIn("binaries/sema-sidecar", bundle["externalBin"])
         self.assertTrue((ROOT / "src-tauri" / "Info.plist").is_file())
         self.assertTrue((ROOT / "src-tauri" / "Entitlements.plist").is_file())
 
@@ -85,7 +85,7 @@ class PackageContractTests(unittest.TestCase):
         self.assertIn("os.pathsep", build_script)
         self.assertIn("export HARRY_BUILD_EDITION", package_script)
         self.assertIn("export VITE_HARRY_EDITION", package_script)
-        self.assertIn("HARRY.Translate_${APP_VERSION}_aarch64-${EDITION_KEY}.dmg", package_script)
+        self.assertIn("Sema_${APP_VERSION}_aarch64-${EDITION_KEY}.dmg", package_script)
 
     def test_signature_classifier_distinguishes_developer_id_adhoc_and_unsigned(self) -> None:
         self.assertEqual(
@@ -98,7 +98,7 @@ class PackageContractTests(unittest.TestCase):
         )
         self.assertEqual(
             classify_signature_details(
-                "Identifier=harry-sidecar\nSignature=adhoc\nTeamIdentifier=not set"
+                "Identifier=sema-sidecar\nSignature=adhoc\nTeamIdentifier=not set"
             ),
             "adhoc_local",
         )
@@ -304,8 +304,8 @@ class PackageContractTests(unittest.TestCase):
         details = "Authority=Developer ID Application: Example (TEAMID)"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            app = root / "HARRY Translate.app"
-            dmg = root / "HARRY Translate.dmg"
+            app = root / "Sema.app"
+            dmg = root / "Sema.dmg"
             app.mkdir()
             dmg.write_bytes(b"dmg")
             with (

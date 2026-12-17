@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimal default capabilities for HARRY Translate Mac windows.",
+  "description": "Minimal default capabilities for Sema Mac windows.",
   "windows": ["overlay", "settings"],
   "permissions": [
     "core:default",

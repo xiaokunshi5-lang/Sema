@@ -166,14 +166,14 @@ jobs:
       - name: Create temporary Rust sidecar placeholder
         shell: pwsh
         run: |
-          $sidecar = "src-tauri/binaries/harry-sidecar-x86_64-pc-windows-msvc.exe"
+          $sidecar = "src-tauri/binaries/sema-sidecar-x86_64-pc-windows-msvc.exe"
           if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
             New-Item -ItemType Directory -Path (Split-Path -Parent $sidecar) -Force | Out-Null
-            [IO.File]::WriteAllText($sidecar, "harry-ci-placeholder")
+            [IO.File]::WriteAllText($sidecar, "sema-ci-placeholder")
           }
       - name: Windows native tests
         env:
-          HARRY_TEST_PYTHON: ${{ github.workspace }}\.venv-v2\Scripts\python.exe
+          SEMA_TEST_PYTHON: ${{ github.workspace }}\.venv-v2\Scripts\python.exe
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Windows Python regressions
         # The desktop contract invokes Cargo offline and reuses the native build.
@@ -182,9 +182,9 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $sidecar = "src-tauri/binaries/harry-sidecar-x86_64-pc-windows-msvc.exe"
+          $sidecar = "src-tauri/binaries/sema-sidecar-x86_64-pc-windows-msvc.exe"
           if ((Test-Path -LiteralPath $sidecar -PathType Leaf) -and
-              ((Get-Content -LiteralPath $sidecar -Raw) -eq "harry-ci-placeholder")) {
+              ((Get-Content -LiteralPath $sidecar -Raw) -eq "sema-ci-placeholder")) {
             Remove-Item -LiteralPath $sidecar -Force
           }
 
@@ -242,7 +242,7 @@ jobs:
       - name: Collect Windows release assets
         shell: pwsh
         env:
-          HARRY_RELEASE_TAG: ${{ github.head_ref || github.ref_name }}
+          SEMA_RELEASE_TAG: ${{ github.head_ref || github.ref_name }}
         run: |
           # Record the checked-out source, which is the candidate SHA on PRs.
           $env:GITHUB_SHA = git rev-parse HEAD

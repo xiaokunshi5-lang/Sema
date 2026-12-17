@@ -13,7 +13,7 @@
 
 > 状态：Active
 > 生效日期：2026-12-04
-> 适用范围：HARRY Translate V2 Windows R01-R17
+> 适用范围：Sema Windows R01-R17
 > 上位约束：用户最新指令、`AGENTS.md`、`.agents/PROJECT_CONTRACT.md`、
 > `ADR-024`、`ADR-025`、`ADR-026`、`ADR-027`
 
@@ -371,7 +371,7 @@ report_sha256:
 - verifier 不需要用户 API Key。
 - 没有本人 Key 的真实 DashScope 测试保持“尚未验证”。
 - 报告自动遮蔽用户名、主目录、私有主机和本地端口。
-- 截图只包含 HARRY 窗口，不拍整个桌面。
+- 截图只包含 Sema 窗口，不拍整个桌面。
 - 不关闭 Defender、SmartScreen、防火墙或 Gatekeeper。
 - 未签名包先核对 SHA-256，只对单个程序执行最小信任操作。
 - 原始验证报告不提交 Git，也不直接放入公开 PR；公开区只放白名单摘要。

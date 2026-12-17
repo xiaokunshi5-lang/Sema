@@ -1,4 +1,4 @@
-"""Small HTTPS-fronted account gateway for HARRY direct-key clients."""
+"""Small HTTPS-fronted account gateway for Sema direct-key clients."""
 
 from __future__ import annotations
 

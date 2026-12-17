@@ -1,4 +1,4 @@
-"""Server-side administrator CLI for the HARRY account gateway."""
+"""Server-side administrator CLI for the Sema account gateway."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ class AdminClient:
                 "Accept": "application/json",
                 "Content-Type": "application/json",
                 "X-Admin-Token": self.token,
-                "User-Agent": "harry-account-admin/1.0",
+                "User-Agent": "sema-account-admin/1.0",
             },
         )
         try:
@@ -82,7 +82,7 @@ class AdminClient:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="管理 HARRY 测试账号、密钥及绑定关系")
+    parser = argparse.ArgumentParser(description="管理 Sema 测试账号、密钥及绑定关系")
     parser.add_argument("--url", default=os.environ.get("HARRY_ACCOUNT_ADMIN_URL", "http://127.0.0.1:8787"))
     parser.add_argument("--env-file", default="")
     parser.add_argument("--token", default="")

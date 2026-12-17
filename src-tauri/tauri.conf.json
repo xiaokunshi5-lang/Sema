@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "HARRY Translate",
+  "productName": "Sema",
   "version": "0.2.1",
   "identifier": "com.harry.translate.mac",
   "build": {
@@ -19,7 +19,7 @@
       {
         "label": "overlay",
         "url": "/hud",
-        "title": "HARRY Translate",
+        "title": "Sema",
         "x": 200,
         "y": 120,
         "width": 580,
@@ -41,6 +41,8 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Sema",
+    "copyright": "Copyright (c) 2026 Sema contributors",
     "targets": ["app", "dmg"],
     "icon": [
       "icons/32x32.png",

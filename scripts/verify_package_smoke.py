@@ -198,7 +198,7 @@ def run_lifecycle_smoke(
     binary: Path | None = None,
     expected_edition: str = "account",
 ) -> None:
-    with tempfile.TemporaryDirectory(prefix="harry-r16-sidecar-") as temp:
+    with tempfile.TemporaryDirectory(prefix="sema-r16-sidecar-") as temp:
         runtime_port = Path(temp) / ".agents" / "runtime_port"
         project_root = Path(temp) / "project"
         project_root.mkdir(parents=True, exist_ok=True)
@@ -326,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
             ROOT
             / "src-tauri"
             / "binaries"
-            / "harry-sidecar-aarch64-apple-darwin"
+            / "sema-sidecar-aarch64-apple-darwin"
         )
         binary = candidate if candidate.exists() else None
     signature = inspect_signature(app=app, dmg=dmg, binary=binary)

@@ -6,10 +6,10 @@
 > - 修改日期：`2026-12-13`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明
-> - 主题：HARRY Translate V2 双平台发布（`v2.0-dual-platform-ready`）
+> - 主题：Sema 双平台发布（`v2.0-dual-platform-ready`）
 <!-- HT-DOC-METADATA END -->
 
-# HARRY Translate V2 双平台发布（`v2.0-dual-platform-ready`）
+# Sema 双平台发布（`v2.0-dual-platform-ready`）
 
 > 状态：待 W1–W6 完成并验收后发布
 > 内部版本：`0.2.1`
@@ -26,9 +26,9 @@
 
 | 平台 | 资产 | 说明 |
 | :--- | :--- | :--- |
-| macOS | `HARRY.Translate_0.2.1_aarch64.dmg` | 拖入 Applications；需核对 SHA-256 与 `hdiutil verify` |
-| Windows | `HARRY.Translate_0.2.1_x64-setup.exe` | NSIS 当前用户安装；默认 unsigned_local |
-| Windows | `HARRY.Translate_0.2.1_x64-portable.zip` | 解压即用；数据留在本机目录 |
+| macOS | `Sema_0.2.1_aarch64.dmg` | 拖入 Applications；需核对 SHA-256 与 `hdiutil verify` |
+| Windows | `Sema_0.2.1_x64-setup.exe` | NSIS 当前用户安装；默认 unsigned_local |
+| Windows | `Sema_0.2.1_x64-portable.zip` | 解压即用；数据留在本机目录 |
 | 通用 | `SHA256SUMS.txt` | 全部资产的 SHA-256 |
 | 通用 | `BUILD-METADATA.json` | 提交、标签、runner、签名模式与验证边界 |
 
@@ -37,7 +37,7 @@
 ### macOS
 
 - R18.1 已由用户人工验收：安静启动、单实时翻译滑钮、原生设置窗口恢复、可控退出、历史 `collapsed` 浮窗缩放修复。
-- 发布包为 ad-hoc 签名，未经过 Apple 公证；带 quarantine 时可能提示“已损坏”。先核对哈希与 `hdiutil verify`，只对单个 HARRY 应用移除 quarantine，禁止关闭全局 Gatekeeper。
+- 发布包为 ad-hoc 签名，未经过 Apple 公证；带 quarantine 时可能提示“已损坏”。先核对哈希与 `hdiutil verify`，只对单个 Sema 应用移除 quarantine，禁止关闭全局 Gatekeeper。
 
 ### Windows
 
@@ -50,15 +50,15 @@
 macOS：
 
 ```bash
-shasum -a 256 "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
-hdiutil verify "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
+shasum -a 256 "$HOME/Downloads/Sema_0.2.1_aarch64.dmg"
+hdiutil verify "$HOME/Downloads/Sema_0.2.1_aarch64.dmg"
 ```
 
 Windows PowerShell：
 
 ```powershell
-Get-FileHash -Path .\HARRY.Translate_0.2.1_x64-setup.exe -Algorithm SHA256
-Get-FileHash -Path .\HARRY.Translate_0.2.1_x64-portable.zip -Algorithm SHA256
+Get-FileHash -Path .\Sema_0.2.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash -Path .\Sema_0.2.1_x64-portable.zip -Algorithm SHA256
 ```
 
 与 `SHA256SUMS.txt` 不一致时不要安装，重新下载。

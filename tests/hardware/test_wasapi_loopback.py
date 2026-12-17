@@ -2,7 +2,7 @@ r"""Opt-in hardware test for the Windows WASAPI loopback vertical slice.
 
 Run with::
 
-    $env:HARRY_WASAPI_HARDWARE = "1"
+    $env:SEMA_WASAPI_HARDWARE = "1"
     .venv-v2\Scripts\python.exe -m pytest tests\hardware\test_wasapi_loopback.py -q
 
 The test plays a quiet 440 Hz tone through the default WASAPI output and
@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import unittest
 
-@unittest.skipUnless(os.name == "nt" and os.environ.get("HARRY_WASAPI_HARDWARE") == "1", "opt-in Windows WASAPI hardware probe")
+@unittest.skipUnless(os.name == "nt" and os.environ.get("SEMA_WASAPI_HARDWARE") == "1", "opt-in Windows WASAPI hardware probe")
 class WasapiLoopbackHardwareTests(unittest.TestCase):
     def test_default_loopback_captures_synthetic_tone(self) -> None:
         from app.audio.wasapi_probe import run_loopback_tone

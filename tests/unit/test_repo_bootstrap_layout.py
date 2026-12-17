@@ -131,7 +131,7 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
 
         windows_test_job = workflow.split("  python-windows:\n", 1)[1].split("  windows-package:\n", 1)[0]
         self.assertIn("Create temporary Rust sidecar placeholder", windows_test_job)
-        self.assertIn("harry-sidecar-x86_64-pc-windows-msvc.exe", windows_test_job)
+        self.assertIn("sema-sidecar-x86_64-pc-windows-msvc.exe", windows_test_job)
         self.assertIn("Remove temporary Rust sidecar placeholder", windows_test_job)
         self.assertIn("if: always()", windows_test_job)
 

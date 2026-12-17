@@ -1,13 +1,13 @@
 [package]
-name = "harry-translate-mac"
+name = "sema"
 version = "0.2.1"
-description = "HARRY Translate V2 Apple Silicon Mac real-time translation single-window overlay"
-authors = ["HARRY Translate Contributors"]
+description = "Sema real-time bilingual translation desktop app"
+authors = ["Sema Contributors"]
 edition = "2021"
 rust-version = "1.90"
 
 [lib]
-name = "harry_translate_mac_lib"
+name = "sema_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]

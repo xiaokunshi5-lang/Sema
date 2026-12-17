@@ -27,7 +27,7 @@ R09.5 已把翻译主链收敛为单窗单流、250 词、6 KB 线预算和 Qwen
 2. 原生层固定 `MAX_OVERLAY_WINDOWS = 1`，唯一窗口标签为 `overlay`；
    Python `SessionPool.MAX_WINDOWS` 和前端 IPC 指标必须与 Rust 常量一致。
 3. 原生浮窗内部严格零按钮、零链接。沉浸或锁定穿透后，只通过
-   `harry-tray` 菜单栏或独立浏览器配置页恢复。
+   `sema-tray` 菜单栏或独立浏览器配置页恢复。
 4. 有效点击穿透公式固定为 `immersive || (locked && click_through)`。
 5. 配置由 Python `config/user_settings.json` 充当单一业务事实来源。
    `config_updated` 负责实时同步，WebSocket 断线时使用 1.5 秒轮询兜底。

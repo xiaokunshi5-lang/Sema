@@ -101,11 +101,11 @@ class WindowsBootstrapAndScriptTests(unittest.TestCase):
             return
         command = (
             "$ErrorActionPreference = 'Stop'; $null = [ScriptBlock]::Create("
-            "(Get-Content -LiteralPath $env:HARRY_ROLLBACK_PARSE_FIXTURE -Raw))"
+            "(Get-Content -LiteralPath $env:SEMA_ROLLBACK_PARSE_FIXTURE -Raw))"
         )
         result = subprocess.run(
             [powershell, "-NoProfile", "-Command", command],
-            env={**os.environ, "HARRY_ROLLBACK_PARSE_FIXTURE": str(SCRIPTS / "rollback.ps1")},
+            env={**os.environ, "SEMA_ROLLBACK_PARSE_FIXTURE": str(SCRIPTS / "rollback.ps1")},
             text=True,
             capture_output=True,
             check=False,

@@ -1,14 +1,15 @@
-# HARRY Translate V2 Mac 安装与构建
+# Sema 安装与构建
 
 本文档适用于 Apple Silicon Mac、macOS 13 及以上。项目只提供 arm64
 桌面构建，不包含其他平台安装步骤。
 
-## 1. 获取正式版
+## 1. 获取历史归档或从源码构建
 
-普通用户不需要安装开发环境，按下面四步即可：
+GitHub 上的 R18.1 包是旧品牌历史归档；当前源码构建产物为 `Sema.app` 和
+`Sema_0.2.1_aarch64.dmg`。如需直接体验历史归档，可按下面四步：
 
 1. 从 [R18.1 Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18.1-ready)
-   下载 `HARRY.Translate_0.2.1_aarch64.dmg`。
+   下载 `HARRY.Translate_0.2.1_aarch64.dmg`（历史归档文件名）。
 2. 双击 DMG，将 `HARRY Translate.app` 拖入「应用程序」。
 3. 从「应用程序」启动，在设置页填写自己的 DashScope API Key。
 4. 打开实时翻译开关。未开启时，应用不会采集音频或向云端推流。
@@ -59,7 +60,7 @@ xattr -dr com.apple.quarantine "/Applications/HARRY Translate.app"
    应用并选择“打开”，或进入“系统设置 > 隐私与安全性”选择“仍要打开”。
 
 该应用是 ad-hoc 签名，未完成 Apple Developer 签名和 notarization。上述
-命令只清除单个 HARRY 应用的 quarantine，不会关闭系统全局 Gatekeeper。
+命令只清除单个 Sema 应用的 quarantine，不会关闭系统全局 Gatekeeper。
 哈希或 DMG 结构校验失败时必须重新下载，不能放行。
 
 需要自行构建时，从公开源码获取：
@@ -120,7 +121,7 @@ uv lock --check
 也可以只准备环境、不启动应用：
 
 ```bash
-HARRY_BOOTSTRAP_PREPARE_ONLY=1 ./启动同传系统.command
+SEMA_BOOTSTRAP_PREPARE_ONLY=1 ./启动同传系统.command
 ```
 
 启动器行为：
@@ -227,8 +228,8 @@ PORT_VALUE="$(cat .agents/runtime_port)"
 curl --fail --silent "http://127.0.0.1:${PORT_VALUE}/api/health"
 ```
 
-正常启动应拉起一个 Python Sidecar、一个 `harry-translate-mac` Tauri 宿主
-和一个 `harry-tray` 菜单栏入口。
+正常启动应拉起一个 Python Sidecar、一个 `sema` Tauri 宿主
+和一个 `sema-tray` 菜单栏入口。
 
 ## 8. 音频配置
 
@@ -285,8 +286,8 @@ for i in 1 2 3 4 5; do
 done
 ```
 
-连续五次都应通过，且测试结束后没有 HARRY 或 fullscreen fixture 进程、
-没有新增 `harry-translate-mac-*.ips` 崩溃报告。
+连续五次都应通过，且测试结束后没有 Sema 或 fullscreen fixture 进程、
+没有新增 `sema-*.ips` 崩溃报告。
 
 ### 长会话与发布门禁
 
@@ -334,7 +335,7 @@ uv run pyinstaller --version
 
 ```bash
 export APPLE_SIGNING_IDENTITY="Developer ID Application: ..."
-export APPLE_NOTARY_KEYCHAIN_PROFILE="harry-notary-profile"
+export APPLE_NOTARY_KEYCHAIN_PROFILE="sema-notary-profile"
 ./scripts/package-app.sh
 ```
 
@@ -356,21 +357,21 @@ export APPLE_API_ISSUER="ISSUER_UUID"
 产物：
 
 ```text
-src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.1_aarch64.dmg
+src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/Sema_0.2.1_aarch64.dmg
 ```
 
 检查 Sidecar：
 
 ```bash
 file \
-  'src-tauri/target/aarch64-apple-darwin/release/bundle/macos/HARRY Translate.app/Contents/MacOS/harry-sidecar'
+  'src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Sema.app/Contents/MacOS/sema-sidecar'
 ```
 
 检查 DMG：
 
 ```bash
 hdiutil imageinfo \
-  'src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.1_aarch64.dmg'
+  'src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/Sema_0.2.1_aarch64.dmg'
 ```
 
 当前已验证 SHA-256：
@@ -413,8 +414,8 @@ cd ..
 正常退出方式：
 
 1. 在原生设置窗口选择“退出应用”；
-2. 使用菜单 `HARRY Translate > 退出 HARRY Translate` 或 `Command + Q`；
-3. 在 `harry-tray` 选择“退出 HARRY Translate”。
+2. 使用菜单 `Sema > 退出 Sema` 或 `Command + Q`；
+3. 在 `sema-tray` 选择“退出 Sema”。
 
 显式退出会先停止实时翻译和音频，再回收本地服务与 Tauri 宿主。关闭设置
 窗口只会隐藏窗口，不会停止仍在运行的实时翻译。

@@ -81,7 +81,7 @@ SOURCE_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = SOURCE_ROOT
 BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT))
 DEFAULT_RUNTIME_PORT_FILE = PROJECT_ROOT / ".agents" / "runtime_port"
-SERVICE_ID = "harry-translate-v2"
+SERVICE_ID = "sema-translate"
 OVERLAY_CONTROL_HOST = "127.0.0.1"
 SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud", "/diagnostics")
 IS_WINDOWS = os.name == "nt"
@@ -94,6 +94,11 @@ WINDOWS_REFRESH_BACKOFF_SECONDS = 0.2
 WINDOWS_REFRESH_RECHECK_SECONDS = 10.0
 WINDOWS_REFRESH_RECHECK_MAX_SECONDS = 30.0
 OVERLAY_BINARY_CANDIDATES = (
+    "src-tauri/target/debug/sema",
+    "src-tauri/target/release/sema",
+    "src-tauri/target/release/bundle/macos/Sema.app/Contents/MacOS/sema",
+    "dist/Sema.app/Contents/MacOS/sema",
+    # Legacy paths are fallback-only for a sidecar launched against an older host.
     "src-tauri/target/debug/harry-translate-mac",
     "src-tauri/target/release/harry-translate-mac",
     "src-tauri/target/release/bundle/macos/HARRY Translate.app/Contents/MacOS/harry-translate-mac",
@@ -2222,7 +2227,7 @@ def _bootstrap_runtime_assets(root: Path) -> None:
     if not config_path.is_file():
         payload = {
             "_version": "1.0",
-            "description": "HARRY Translate runtime glossary",
+            "description": "Sema runtime glossary",
             "asr_fixes": {},
             "terms_zh_to_en": {},
             "terms_en_to_zh": {},
@@ -2498,7 +2503,7 @@ def create_app(
             await manager.stop_all()
 
     application = FastAPI(
-        title="HARRY Translate V2 Mac",
+        title="Sema",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,
@@ -3117,13 +3122,20 @@ def create_app(
                     content={"error": "backend_port_unavailable"},
                 )
             environment = os.environ.copy()
-            environment["HARRY_ATTACH_BACKEND_URL"] = (
+            environment["SEMA_ATTACH_BACKEND_URL"] = (
                 f"http://{OVERLAY_CONTROL_HOST}:{actual_port}"
             )
-            environment["HARRY_OWNER_PID"] = str(os.getpid())
+            environment["SEMA_OWNER_PID"] = str(os.getpid())
             instance_token = getattr(application.state, "instance_token", None)
             if instance_token:
-                environment["HARRY_INSTANCE_TOKEN"] = str(instance_token)
+                environment["SEMA_INSTANCE_TOKEN"] = str(instance_token)
+            environment["SEMA_NO_OPEN_SETTINGS"] = "1"
+            # Keep the pre-rename aliases during the upgrade window so an old
+            # host binary launched by a fresh sidecar can still attach safely.
+            environment["HARRY_ATTACH_BACKEND_URL"] = environment["SEMA_ATTACH_BACKEND_URL"]
+            environment["HARRY_OWNER_PID"] = environment["SEMA_OWNER_PID"]
+            if instance_token:
+                environment["HARRY_INSTANCE_TOKEN"] = environment["SEMA_INSTANCE_TOKEN"]
             environment["HARRY_NO_OPEN_SETTINGS"] = "1"
             try:
                 process = subprocess.Popen(
@@ -3547,7 +3559,7 @@ def create_app(
                 client.login,
                 username,
                 password,
-                client_label="HARRY Translate Desktop",
+                client_label="Sema Desktop",
             )
             password = ""
             access_token = str(login_payload.get("access_token") or "").strip()
@@ -4722,7 +4734,7 @@ def __getattr__(name: str) -> Any:
 
 
 def _parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="HARRY Translate V2 Mac Sidecar")
+    parser = argparse.ArgumentParser(description="Sema Sidecar")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument(
         "--port",

@@ -1,5 +1,5 @@
 [Unit]
-Description=HARRY Translate Account Gateway
+Description=Sema Account Gateway
 Wants=network-online.target
 After=network-online.target
 

@@ -1,7 +1,7 @@
 [project]
-name = "harry-translate-v2-mac"
+name = "sema"
 version = "0.2.1"
-description = "HARRY Translate V2 Apple Silicon Mac realtime translation"
+description = "Sema real-time bilingual translation desktop app"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alibabacloud-aidge20260428==6.1.1",

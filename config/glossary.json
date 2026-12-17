@@ -1,6 +1,6 @@
 {
   "_version": "1.0",
-  "description": "Harry Translate 专用专业术语与错别字纠偏语料库",
+  "description": "Sema 专用专业术语与错别字纠偏语料库",
   "asr_fixes": {
     "落拉": "LoRA",
     "罗拉算法": "LoRA算法",

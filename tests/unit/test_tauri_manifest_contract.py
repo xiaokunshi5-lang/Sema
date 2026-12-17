@@ -44,7 +44,7 @@ class TauriManifestContractTests(unittest.TestCase):
 
     def test_tauri_configs_preserve_overlay_and_separate_platform_bundles(self) -> None:
         conf = json.loads((SRC_TAURI / "tauri.conf.json").read_text(encoding="utf-8"))
-        self.assertEqual(conf["productName"], "HARRY Translate")
+        self.assertEqual(conf["productName"], "Sema")
         self.assertEqual(conf["identifier"], "com.harry.translate.mac")
         self.assertTrue(conf["app"]["macOSPrivateApi"])
         windows = conf["app"]["windows"]
@@ -63,7 +63,7 @@ class TauriManifestContractTests(unittest.TestCase):
         mac_conf = json.loads(
             (SRC_TAURI / "tauri.macos.conf.json").read_text(encoding="utf-8")
         )
-        self.assertIn("binaries/harry-sidecar", mac_conf["bundle"]["externalBin"])
+        self.assertIn("binaries/sema-sidecar", mac_conf["bundle"]["externalBin"])
         windows_conf = json.loads(
             (SRC_TAURI / "tauri.windows.conf.json").read_text(encoding="utf-8")
         )
@@ -75,7 +75,7 @@ class TauriManifestContractTests(unittest.TestCase):
         self.assertEqual(windows_conf["bundle"]["targets"], ["nsis"])
         self.assertNotEqual(conf["identifier"], windows_conf["identifier"])
         self.assertEqual(windows_conf["identifier"], "com.harry.translate.windows")
-        self.assertEqual(windows_bundle["bundle"]["externalBin"], ["binaries/harry-sidecar"])
+        self.assertEqual(windows_bundle["bundle"]["externalBin"], ["binaries/sema-sidecar"])
 
     def test_info_plist_entitlements_and_least_privilege_capabilities(self) -> None:
         with (SRC_TAURI / "Info.plist").open("rb") as handle:

@@ -1,4 +1,4 @@
-"""Compile-time product edition resolution for HARRY Translate."""
+"""Compile-time product edition resolution for Sema."""
 
 from __future__ import annotations
 

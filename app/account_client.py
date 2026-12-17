@@ -1,4 +1,4 @@
-"""TLS-only client for the HARRY account gateway and its local session store."""
+"""TLS-only client for the Sema account gateway and its local session store."""
 
 from __future__ import annotations
 
@@ -160,6 +160,7 @@ class AccountGatewayClient:
     ) -> None:
         resolved = (
             base_url.strip()
+            or os.environ.get("SEMA_ACCOUNT_API_URL", "").strip()
             or os.environ.get("HARRY_ACCOUNT_API_URL", "").strip()
             or DEFAULT_ACCOUNT_API_URL
         ).rstrip("/")
@@ -209,7 +210,7 @@ class AccountGatewayClient:
             "Accept": "application/json",
             "Cache-Control": "no-store",
             "Host": self._parsed.netloc,
-            "User-Agent": "harry-translate-account-client/1.0",
+            "User-Agent": "sema-account-client/1.0",
         }
         if body is not None:
             headers["Content-Type"] = "application/json; charset=utf-8"
@@ -305,7 +306,7 @@ class AccountGatewayClient:
         username: str,
         password: str,
         *,
-        client_label: str = "HARRY Desktop",
+        client_label: str = "Sema Desktop",
     ) -> dict[str, Any]:
         return self._request(
             "POST",

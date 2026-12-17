@@ -33,11 +33,11 @@ user request to stop the whole application.
 4. Cold startup, Dock/Finder `RunEvent::Reopen`, the application menu, the tray,
    and a secondary process all route to the settings window rather than the
    hidden subtitle overlay.
-5. `HARRY_NO_OPEN_SETTINGS=1` and `--no-open-settings` still suppress automatic
+5. `SEMA_NO_OPEN_SETTINGS=1` and `--no-open-settings` still suppress automatic
    initial settings display for automated smoke runs. The desktop launcher no
    longer injects that flag unless the user supplied it.
 6. The native application menu provides `打开设置窗口` (`Cmd+,`) and
-   `退出 HARRY Translate` (`Cmd+Q`). The same menu retains standard edit,
+   `退出 Sema` (`Cmd+Q`). The same menu retains standard edit,
    window, hide, and close actions.
 7. `app_quit` and all explicit user quit surfaces run cleanup in a background
    thread: request `POST /api/overlay/hide`, stop the owned or verified attached
@@ -61,7 +61,7 @@ user request to stop the whole application.
 
 1. `tests/unit/test_repro_r105_pure_overlay.py` changes its tray labels from
    `打开配置页（浏览器）` / `退出悬浮窗` to `打开设置窗口` /
-   `退出 HARRY Translate`.
+   `退出 Sema`.
 2. `tests/smoke/native_overlay_lifecycle.py` no longer expects a secondary
    launch to reveal the hidden overlay. It asserts the duplicate exits while
    the overlay remains hidden, then separately verifies that a host allowed to

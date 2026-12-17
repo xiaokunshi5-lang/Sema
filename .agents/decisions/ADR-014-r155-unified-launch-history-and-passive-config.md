@@ -25,7 +25,7 @@ Phase 5 的单窗单流、零计量、零标红、零音效和禁止 `useSubtitl
 1. 普通入口默认打开 `/settings`，控制台顶部「启动实时翻译」调用
    `POST /api/overlay/launch`。
 2. `启动同传系统.command` 与 `启动桌面悬浮窗.command` 保持兼容；桌面入口通过
-   `HARRY_ATTACH_BACKEND_URL=http://127.0.0.1:<port>` 附着现有 V2 后端。
+   `SEMA_ATTACH_BACKEND_URL=http://127.0.0.1:<port>` 附着现有 V2 后端。
 3. Rust Sidecar 管理器用 `owns_child` 区分自有后端与附着后端。附着实例退出时
    只能关闭自身 Tauri 窗口，不能终止共享 Python 后端。
 4. 启动器使用 `.agents/launch.lock`、`.venv-v2.lockhash` 和

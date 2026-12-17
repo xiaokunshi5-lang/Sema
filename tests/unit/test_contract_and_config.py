@@ -173,8 +173,8 @@ class ContractAndConfigTests(unittest.TestCase):
         ]:
             with self.subTest(document=name):
                 self.assertIn("R01-R17", text)
-                self.assertNotIn("harry-translate-v2-dev", text)
-        self.assertIn("HARRY Translate V2", readme)
+                self.assertNotIn("sema-translate-v2-dev", text)
+        self.assertIn("Sema", readme)
         self.assertIn("windows/stage-*", contributing)
         self.assertIn("Windows is not a released product", contributing)
         self.assertIn("releases/archive/windows-w1-w6", docs_index)
@@ -194,6 +194,8 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertNotIn('"windows/**"', ci)
         self.assertIn('"v2.0-dual-platform-ready"', release)
         self.assertNotIn("harry-translate-v2-mac", release)
+        self.assertNotIn("sema-translate-v2-mac", release)
+        self.assertIn('--repo "${{ github.repository }}" \\', release)
         self.assertIn("workflow_dispatch", release)
         self.assertIn("release_tag:", release)
         self.assertIn("publish_release:", release)

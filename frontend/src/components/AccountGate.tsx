@@ -17,11 +17,11 @@ import { IS_ACCOUNT_EDITION } from "../shared/buildEdition";
 
 function BrandHeader() {
   return (
-    <header className="account-gate__brand" aria-label="HARRY Translate">
+    <header className="account-gate__brand" aria-label="Sema">
       <BrandMark />
       <span>
-        <strong>HARRY</strong>
-        <small>Translate · 专属会议版</small>
+        <strong>Sema</strong>
+        <small>专属会议版 · AI 同声传译</small>
       </span>
     </header>
   );

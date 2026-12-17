@@ -1,8 +1,8 @@
-# HARRY Translate V2 Mac 技术架构
+# Sema 技术架构
 
 ## 1. 定位与不变量
 
-HARRY Translate V2 Mac 是 Apple Silicon Mac 上的本地实时同传应用。
+Sema 是 Apple Silicon Mac 上的本地实时同传应用。
 Python FastAPI 负责音频、上游会话、配置、词库和旁路 worker；Tauri v2
 负责一个原生进程、菜单栏托盘和 macOS 窗口；React 负责 Web 控台、设置页
 和原生 WebView 内容。
@@ -33,7 +33,7 @@ flowchart LR
     Sidecar --> Persist["单会话原子保存基础"]
     Sidecar --> Native["Tauri 宿主控制服务"]
     Native --> Settings["原生设置窗口<br/>常规可聚焦 NSWindow"]
-    Native --> Overlay["HarrySubtitlePanel"]
+    Native --> Overlay["SemaSubtitlePanel"]
     Native --> Summary["可选 summary WebView"]
     Browser["React Web / Browser fallback"] --> Sidecar
 ```
@@ -44,7 +44,7 @@ flowchart LR
 2. Python 使用动态端口，并把端口写入 `.agents/runtime_port`。
 3. Tauri 通过 stdout 单行 `sidecar_ready` 握手获得端口和实例 identity。
 4. Tauri 使用 `tauri-plugin-single-instance` 保证只有一个宿主。
-5. Python 向 Tauri 传递 `HARRY_OWNER_PID` 和 `HARRY_INSTANCE_TOKEN`。
+5. Python 向 Tauri 传递 `SEMA_OWNER_PID` 和 `SEMA_INSTANCE_TOKEN`。
 6. Tauri 每 500 ms 检查 owner PID 和健康接口，连续失败后正常退出。
 7. 本地控制服务只绑定回环地址，提供 show、hide、diagnostics、shutdown。
 8. 正常关闭先请求优雅退出，再按项目路径、命令和 PID 精确兜底。
@@ -83,7 +83,7 @@ flowchart LR
 - `frontend/src/windows/overlay/timeline/`
 
 字幕 overlay 在宿主生命周期内保持唯一，转换为真实非激活
-`HarrySubtitlePanel`，使用：
+`SemaSubtitlePanel`，使用：
 
 - `NonactivatingPanel`；
 - level `1000`；
@@ -171,7 +171,7 @@ Timeline 使用稳定卡片 ID、`sent_id`、`source_hash` 和 `para_id`。滚�
 - `legacy/v1/`；
 - `src-tauri/capabilities/`；
 - `.agents/PROJECT_CONTRACT.md` 与 ADR；
-- `src-tauri/binaries/harry-sidecar-aarch64-apple-darwin` 构建锚点；
+- `src-tauri/binaries/sema-sidecar-aarch64-apple-darwin` 构建锚点；
 - GLOSSARY 锁文件和 `.tmp` 原子写流程。
 
 这些是回退、构建、权限、数据完整性或后续导出修复的必要资产。
@@ -205,3 +205,20 @@ Timeline 使用稳定卡片 ID、`sent_id`、`source_hash` 和 `para_id`。滚�
 - 性能相对可信基线劣化不超过 3%。
 
 不得通过跳过测试、放宽门限、缩小压测规模或伪造 Mock 证据来通过发布。
+
+## 11. Sema 品牌资源与升级兼容
+
+- 方案二线稿的唯一几何主源是 `src-tauri/icons/icon.svg` 中的两条破壳曲线与
+  中央种子轮廓；`frontend/src/components/WorkspaceChrome.tsx` 的 `BrandMark`
+  使用同一路径坐标，只改为 `currentColor` 内联矢量以融入青柠界面。
+- 常规应用图标和 128px/512px 资源使用标准线宽；16/24/32px 光栅图标、Windows
+  ICO、浏览器 favicon 和 64px 托盘 RGBA 使用 `icon-compact.svg` 的小尺寸光学
+  版本（更大主体占比、更粗描边），避免缩小后断线或锯齿。
+- 托盘 `appearance/light.rgba` 与 `appearance/dark.rgba` 固定为 64x64 透明底
+  黑白像素，分别由 `set_brand_appearance` 按系统外观选择。
+- 为保留已有安装的覆盖升级、签名与系统权限关系，底层 bundle identifier
+  `com.harry.translate.mac` / `com.harry.translate.windows` 有意不改；显示品牌、
+  安装包、窗口标题与用户数据目录已切换到 Sema。
+- 启动时一次性迁移 `HARRY Translate` / `HARRY Translate Data` 到 Sema 数据目录；
+  若新旧目录并存，只补齐新目录缺失文件，不覆盖已有 Sema 配置。旧环境变量、
+  服务标识和 sidecar 进程名仅作为升级兼容别名保留。

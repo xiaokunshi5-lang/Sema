@@ -595,8 +595,10 @@ mod tests {
 
     #[test]
     fn persist_hud_geometry_writes_atomically_and_preserves_existing_keys() {
-        let dir =
-            std::env::temp_dir().join(format!("harry-overlay-persist-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "sema-overlay-persist-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join("user_settings.json");
@@ -625,8 +627,10 @@ mod tests {
 
     #[test]
     fn from_settings_file_clamps_offscreen_negative_coordinates() {
-        let dir =
-            std::env::temp_dir().join(format!("harry-overlay-load-clamp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "sema-overlay-load-clamp-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join("user_settings.json");
@@ -654,7 +658,7 @@ mod tests {
     #[test]
     fn from_settings_file_loads_presentation_and_lock_aliases() {
         let dir = std::env::temp_dir().join(format!(
-            "harry-overlay-load-presentation-{}",
+            "sema-overlay-load-presentation-{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
@@ -755,8 +759,10 @@ mod tests {
 
     #[test]
     fn from_settings_file_preserves_only_mode_without_double_shrinking() {
-        let dir =
-            std::env::temp_dir().join(format!("harry-overlay-only-mode-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "sema-overlay-only-mode-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join("user_settings.json");
