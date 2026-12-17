@@ -1007,10 +1007,11 @@ class AudioRuntime:
                 else "microphone"
                 for backend in self.backends
             }
-        if settings and previous_microphone_selector is not None and (
+        selector_changed = bool(settings) and (
             str(settings_selector or "").strip()
             != str(previous_microphone_selector or "").strip()
-        ):
+        )
+        if selector_changed:
             previous_microphone_name = ""
             previous_microphone_selector = settings_selector
 
@@ -1048,13 +1049,18 @@ class AudioRuntime:
                 or getattr(backend, "input_reenumeration_error", None)
                 for backend in current
             )
-            if not current_stale and not self._missing_refresh_sources(
+            missing_sources = self._missing_refresh_sources(
                 current,
                 required,
                 native_name,
                 previous_microphone_name,
                 previous_microphone_selector,
-            ):
+            )
+            if selector_changed and "microphone" in required:
+                # A selector change must reopen the capture stream even when
+                # the old stream is healthy and the default output is unchanged.
+                missing_sources.add("microphone")
+            if not current_stale and not missing_sources:
                 self._clear_refresh_retry()
                 return
             self._close_backends()

@@ -711,6 +711,36 @@ class AudioRuntimeTests(unittest.TestCase):
         )
         runtime.stop()
 
+    def test_refresh_reopens_microphone_on_selector_change_with_same_output(self) -> None:
+        settings = {"input_device": "21"}
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, settings)
+        old_microphone = next(
+            item for item in FakeWasapiBackend.instances if item.device == 21
+        )
+        self.assertEqual(runtime._session_microphone_selector, "21")
+
+        settings["input_device"] = "20"
+        with (
+            patched_windows_backends(),
+            patch(
+                "app.audio.wasapi_native.native_default_render_friendly_name",
+                return_value=LOOPBACK.name,
+            ),
+        ):
+            runtime._refresh_windows_streams(sources={"microphone"})
+
+        self.assertTrue(old_microphone.closed)
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNone(runtime.last_microphone_error)
+        self.assertIsNotNone(runtime.mixer)
+        self.assertEqual(sorted(item.device for item in runtime.backends), [20, 22])
+        self.assertEqual(runtime._session_microphone_selector, "20")
+        self.assertEqual(runtime._session_microphone_name, MIC.name)
+        self.assertEqual(runtime.diagnostics()["refresh_count"], 1)
+        runtime.stop()
+
     def test_refresh_keeps_default_microphone_fallback_when_no_selector(self) -> None:
         manager = FakeManager("both")
         runtime = self.start_runtime(manager)

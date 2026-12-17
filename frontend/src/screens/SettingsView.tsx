@@ -42,6 +42,7 @@ import {
   tauriInvoke,
 } from "../lib/backendBridge";
 import {
+  getConfig,
   getOverlayStatus,
   getLatestSession,
   getSessionExportUrl,
@@ -248,6 +249,7 @@ export function SettingsView() {
   const [appQuitError, setAppQuitError] = useState("");
   const [configSocketPhase, setConfigSocketPhase] =
     useState<SocketPhase>("idle");
+  const [liveMainEngine, setLiveMainEngine] = useState<EngineEvent | null>(null);
   const [latestSessionId, setLatestSessionId] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState("");
   const initialized = useRef(false);
@@ -272,6 +274,7 @@ export function SettingsView() {
     saveAlibabaSecret,
     runConnectionTest,
   } = useSettingsStore();
+  const realtimeActive = isOverlayRealtimeActive(overlayStatus);
 
   useEffect(() => {
     if (initialized.current) return;
@@ -421,6 +424,30 @@ export function SettingsView() {
     return () => socket.close();
   }, [syncExternalSettings]);
 
+  useEffect(() => {
+    const configured = config?.engine_states?.main;
+    if (configured) setLiveMainEngine(configured);
+  }, [config?.engine_states?.main]);
+
+  useEffect(() => {
+    if (!realtimeActive) return;
+    let active = true;
+    const refreshEngine = async () => {
+      try {
+        const latest = await getConfig();
+        if (active) setLiveMainEngine(latest.engine_states?.main ?? null);
+      } catch {
+        // Keep the last observed state; overlay status remains authoritative.
+      }
+    };
+    void refreshEngine();
+    const timer = window.setInterval(() => void refreshEngine(), 750);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [realtimeActive]);
+
   if (status === "loading" || status === "idle") {
     return (
       <main className="settings-loading workspace-theme" data-appearance={appearance} data-theme={theme}>
@@ -446,9 +473,9 @@ export function SettingsView() {
       ? accountKeyMask
       : config?.api_key_masked || config?.key_mask || "";
   const activeLabel = t((TABS.find((tab) => tab.id === activeTab) ?? TABS[0]).label);
-  const mainEngine = config?.engine_states?.main;
+  const mainEngine = liveMainEngine ?? config?.engine_states?.main;
   const overlayBusy = overlayAction !== null;
-  const isRealtimeOn = isOverlayRealtimeActive(overlayStatus);
+  const isRealtimeOn = realtimeActive;
   const overlayStateText = overlayBusy
     ? t("正在切换…")
     : isRealtimeOn

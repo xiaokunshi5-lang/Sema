@@ -1849,14 +1849,7 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
   cursor: default;
   touch-action: none;
 }
-.windows-titlebar__drag .settings-brand__mark {
-  --brand-mark-size: 22px;
-  width: 22px;
-  height: 22px;
-  padding: 3px;
-  border-radius: 6px;
-}
-.windows-titlebar__drag .settings-brand__mark svg { width: 100%; height: 100%; }
+
 .windows-titlebar__actions { display: flex; }
 .windows-titlebar__actions button {
   display: grid;
@@ -2374,22 +2367,7 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
 .monitor-topbar .monitor-brand:hover .settings-brand__mark {
   color: var(--way-green, #3e8257);
 }
-.windows-titlebar__drag .settings-brand__mark {
-  --brand-mark-size: 22px;
-  width: 22px;
-  height: 22px;
-  padding: 2px;
-  border: 0;
-  border-radius: 6px;
-  color: var(--way-green, #3e8257);
-  background: transparent;
-  box-shadow: none;
-}
-.windows-titlebar__drag .settings-brand__mark svg {
-  width: 100%;
-  height: 100%;
-  color: inherit;
-}
+
 @media (max-width: 560px) {
   .monitor-brand .settings-brand__mark {
     width: 36px;

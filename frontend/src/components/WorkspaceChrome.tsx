@@ -149,10 +149,7 @@ export function WindowsTitlebarControls() {
         title="拖动窗口"
         onDoubleClick={toggleMaximize}
         onPointerDown={startDragging}
-      >
-        <BrandMark compact />
-        <span>Sema</span>
-      </button>
+      />
       <div className="windows-titlebar__actions">
         <button type="button" aria-label="最小化" title="最小化" onClick={() => invoke("settings_window_minimize")}>
           <Minus size={15} />
