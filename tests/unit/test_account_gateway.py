@@ -1011,10 +1011,10 @@ class LocalAccountSessionTests(unittest.TestCase):
 
         self.fake_client.credential_provider = "qwen"
         self.fake_client.credential_model = "qwen3.8-livetranslate-flash-realtime"
-        self.fake_client.credential_key = "sk-returned-12345678"
+        self.fake_client.credential_key = "sk-synthetic-123456"
         self.fake_client.access_key_id = ""
         self.fake_client.access_key_secret = ""
-        self.fake_client.key_mask = "sk-****5678"
+        self.fake_client.key_mask = "sk-****3456"
         self.fake_client.key_id = 3
         self.fake_client.key_label = "DashScope 主来源"
         self.fake_client.version = 3
@@ -1022,11 +1022,11 @@ class LocalAccountSessionTests(unittest.TestCase):
         self.assertEqual(switched_back.status, 200)
         back_body = json.loads(switched_back.body)
         self.assertEqual(back_body["credential"]["provider"], "qwen")
-        self.assertEqual(back_body["credential"]["key_mask"], "sk-****5678")
+        self.assertEqual(back_body["credential"]["key_mask"], "sk-****3456")
         config_after = json.loads(self._request("/api/config").body)
         self.assertEqual(config_after["settings"]["active_provider"], "qwen")
         self.assertEqual(config_after["settings"]["translation_mode"], "single")
-        self.assertEqual(config_store.get_api_key(), "sk-returned-12345678")
+        self.assertEqual(config_store.get_api_key(), "sk-synthetic-123456")
         self.assertEqual(
             config_store.get_env_value("ALIBABA_CLOUD_ACCESS_KEY_ID"),
             "",
@@ -1128,8 +1128,8 @@ class LocalAccountSessionTests(unittest.TestCase):
             },
         )
         self.assertEqual(login.status, 200)
-        self.fake_client.credential_key = "sk-raced-rotated-12345678"
-        self.fake_client.key_mask = "sk-****5678"
+        self.fake_client.credential_key = "sk-synthetic-123456"
+        self.fake_client.key_mask = "sk-****3456"
         self.fake_client.key_id = 9
         self.fake_client.key_label = "并发刷新来源"
         self.fake_client.version = 2
@@ -1168,7 +1168,7 @@ class LocalAccountSessionTests(unittest.TestCase):
         self.assertFalse(self.application.state.config_store.managed_credential_active)
         self.assertNotEqual(
             self.application.state.config_store.get_api_key(),
-            "sk-raced-rotated-12345678",
+            "sk-synthetic-123456",
         )
 
     def test_background_cleanup_cannot_clear_a_login_in_progress(self) -> None:
