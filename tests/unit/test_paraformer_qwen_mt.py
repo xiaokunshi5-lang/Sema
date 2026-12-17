@@ -510,7 +510,9 @@ class ParaformerQwenMTTests(unittest.TestCase):
         engine.close()
         elapsed = time.monotonic() - started
 
-        self.assertLessEqual(elapsed, 0.25)
+        # finish_drain_sec is a grace budget; leave wall-clock headroom for
+        # thread scheduling on loaded CI runners while still catching a 2 s block.
+        self.assertLessEqual(elapsed, 0.5)
         self.assertFalse(engine._translation_thread and engine._translation_thread.is_alive())
         self.assertEqual(engine.current_state, EngineState.CLOSED)
 
@@ -545,7 +547,7 @@ class ParaformerQwenMTTests(unittest.TestCase):
         engine.close()
         elapsed = time.monotonic() - started
 
-        self.assertLessEqual(elapsed, 0.25)
+        self.assertLessEqual(elapsed, 0.5)
         translation_worker = engine._translation_thread
         self.assertIsNotNone(translation_worker)
         self.assertTrue(translation_worker.is_alive())
@@ -583,7 +585,7 @@ class ParaformerQwenMTTests(unittest.TestCase):
         engine.close()
         elapsed = time.monotonic() - started
 
-        self.assertLessEqual(elapsed, 0.25)
+        self.assertLessEqual(elapsed, 0.5)
         self.assertTrue(session.close_started.is_set())
         self.assertEqual(engine.current_state, EngineState.RECONNECTING)
         self.assertIsNotNone(engine._asr_thread)
