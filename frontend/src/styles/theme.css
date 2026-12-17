@@ -261,7 +261,7 @@ select:focus-visible {
   display: grid;
   min-width: 0;
   min-height: 0;
-  grid-template-rows: 72px minmax(0, 1fr) 68px;
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 .settings-topbar {
@@ -875,16 +875,27 @@ select:focus-visible {
 }
 
 .settings-swatches button {
+  display: grid;
   width: 24px;
   height: 24px;
   padding: 0;
-  border: 2px solid #fff;
+  place-items: center;
+  border: 0;
   border-radius: 50%;
-  box-shadow: 0 0 0 1px #cbd1cc;
+  background: transparent;
   cursor: pointer;
 }
 
-.settings-swatches button.is-selected {
+.settings-swatch__dot {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #cbd1cc;
+}
+
+.settings-swatches button.is-selected .settings-swatch__dot {
   box-shadow:
     0 0 0 2px var(--teal),
     0 0 0 4px #fff;

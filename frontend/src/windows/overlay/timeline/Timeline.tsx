@@ -9,6 +9,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
+  type TouchEvent as ReactTouchEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import {
@@ -642,6 +643,7 @@ export function Timeline({
   const availableLaneHeight = useAvailableLaneHeight(scrollRef);
   const lastEntryKey = entries.at(-1)?.key ?? "";
   const previousLastEntryKeyRef = useRef(lastEntryKey);
+  const touchStartYRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     const previousKey = previousLastEntryKeyRef.current;
@@ -703,6 +705,27 @@ export function Timeline({
     if (event.deltaY < 0 && followLive) enterHistoryReading();
   };
 
+  const handleTouchStart = (event: ReactTouchEvent<HTMLDivElement>) => {
+    if (event.touches.length !== 1) {
+      touchStartYRef.current = null;
+      return;
+    }
+    touchStartYRef.current = event.touches[0].clientY;
+  };
+
+  const handleTouchMove = (event: ReactTouchEvent<HTMLDivElement>) => {
+    const startY = touchStartYRef.current;
+    if (!followLive || startY === null || event.touches.length !== 1) return;
+    if (event.touches[0].clientY - startY > 8) {
+      touchStartYRef.current = null;
+      enterHistoryReading();
+    }
+  };
+
+  const clearTouchStart = () => {
+    touchStartYRef.current = null;
+  };
+
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (
       followLive &&
@@ -730,6 +753,10 @@ export function Timeline({
         tabIndex={0}
         onScroll={handleScroll}
         onWheel={handleWheel}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={clearTouchStart}
+        onTouchCancel={clearTouchStart}
         onKeyDown={handleKeyDown}
         aria-live="polite"
       >

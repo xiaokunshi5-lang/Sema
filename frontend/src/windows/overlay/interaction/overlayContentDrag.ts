@@ -10,6 +10,7 @@ const INTERACTIVE_SELECTOR = [
   "[data-resize-edge]",
 ].join(",");
 
+const TOUCH_DRAG_SELECTOR = "[data-overlay-touch-drag]";
 const SCROLLBAR_TRACK_PX = 16;
 
 function pointerClientX(target: Element): number | null {
@@ -47,9 +48,13 @@ function hitsTimelineScrollbar(target: Element): boolean {
 export function shouldStartOverlayDrag(
   target: EventTarget | null,
   button: number,
+  pointerType = "mouse",
 ): boolean {
   if (button !== 0 || !(target instanceof Element)) {
     return false;
+  }
+  if (pointerType === "touch") {
+    return target.closest(TOUCH_DRAG_SELECTOR) !== null;
   }
   if (target.closest(INTERACTIVE_SELECTOR)) {
     return false;

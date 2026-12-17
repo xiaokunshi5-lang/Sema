@@ -152,6 +152,7 @@ export const english = {
   "调整设置侧栏宽度": "Resize the settings sidebar",
   "调整字幕预览宽度": "Resize the caption preview",
   "拖动调整宽度，双击恢复默认": "Drag to resize. Double-click to reset.",
+  "拖动悬浮窗": "Drag overlay",
   "收起字幕预览": "Hide caption preview",
   "实时翻译": "Live interpretation",
   "浏览器大屏": "Browser monitor",

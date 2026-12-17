@@ -322,7 +322,7 @@ describe("OverlayWindow native contract", () => {
     expect(immersiveDrag.hasAttribute("data-tauri-drag-region")).toBe(true);
     await act(async () => {
       immersiveDrag.dispatchEvent(
-        new MouseEvent("mousedown", {
+        new MouseEvent("pointerdown", {
           bubbles: true,
           cancelable: true,
           button: 0,

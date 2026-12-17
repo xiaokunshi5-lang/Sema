@@ -1,6 +1,6 @@
 import { useLocale } from "../i18n/Locale";
 import { Minimize2, Minus, Settings2, Square, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
 // 界面固定为浅色青柠一套（2026-12-12 定版）：夜间模式、多配色、
 // 左栏对比度选项已删除。旧版本地偏好在此清理，避免残留值生效。
@@ -133,6 +133,12 @@ export function WindowsTitlebarControls() {
     invoke("settings_window_toggle_maximize");
     setMaximized((value) => !value);
   };
+  const startDragging = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    if (event.pointerType === "touch" && event.isPrimary === false) return;
+    if (event.pointerType === "touch") event.preventDefault();
+    invoke("settings_window_start_dragging");
+  };
 
   return (
     <div className="windows-titlebar" aria-label="窗口控制">
@@ -140,8 +146,9 @@ export function WindowsTitlebarControls() {
         type="button"
         className="windows-titlebar__drag"
         aria-label="拖动窗口"
+        title="拖动窗口"
         onDoubleClick={toggleMaximize}
-        onMouseDown={() => invoke("settings_window_start_dragging")}
+        onPointerDown={startDragging}
       >
         <BrandMark compact />
         <span>Sema</span>
