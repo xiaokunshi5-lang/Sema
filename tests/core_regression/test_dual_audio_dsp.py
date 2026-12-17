@@ -93,7 +93,7 @@ class AdaptiveFarFieldAGCTests(unittest.TestCase):
         self.assertLess(timings[max(0, int(len(timings) * 0.99) - 1)], 0.5)
 
 
-class QwenSafeCommitTests(unittest.TestCase):
+class QwenUpstreamTurnBoundaryTests(unittest.TestCase):
     def _engine(self, socket: FakeSocket) -> QwenRealtimeAdapter:
         engine = QwenRealtimeAdapter(
             api_key="sk-test1234567890abcd",
@@ -122,7 +122,7 @@ class QwenSafeCommitTests(unittest.TestCase):
         self.assertNotIn("turn_detection", update["session"])
         engine._stop_event.set()
 
-    def test_pause_after_2_4_seconds_queues_commit_after_audio(self) -> None:
+    def test_qwen38_pause_never_sends_client_commit(self) -> None:
         socket = FakeSocket()
         engine = self._engine(socket)
         sender = self._start_sender(engine)
@@ -130,37 +130,30 @@ class QwenSafeCommitTests(unittest.TestCase):
         for _ in range(48):
             self.assertTrue(engine.send_audio_chunk(high))
         self.assertTrue(engine.send_audio_chunk(pcm(0)))
-        wait_for(lambda: any(item.get("type") == "input_audio_buffer.commit" for item in socket.sent))
-        append_index = next(
-            index
-            for index, item in enumerate(socket.sent)
-            if item.get("type") == "input_audio_buffer.append"
+        wait_for(lambda: bool(socket.sent))
+        self.assertFalse(
+            any(item.get("type") == "input_audio_buffer.commit" for item in socket.sent)
         )
-        commit_index = next(
-            index
-            for index, item in enumerate(socket.sent)
-            if item.get("type") == "input_audio_buffer.commit"
-        )
-        self.assertGreater(commit_index, append_index)
-        self.assertGreaterEqual(engine.commit_turn_count, 1)
+        self.assertEqual(engine.commit_turn_count, 0)
         engine._stop_event.set()
         sender.join(timeout=1)
 
-    def test_continuous_3_8_seconds_queues_commit(self) -> None:
+    def test_qwen38_continuous_speech_never_sends_client_commit(self) -> None:
         socket = FakeSocket()
         engine = self._engine(socket)
         sender = self._start_sender(engine)
         high = pcm(500)
         for _ in range(76):
             self.assertTrue(engine.send_audio_chunk(high))
-        wait_for(lambda: engine.commit_turn_count >= 1)
-        self.assertTrue(
+        time.sleep(0.1)
+        self.assertEqual(engine.commit_turn_count, 0)
+        self.assertFalse(
             any(item.get("type") == "input_audio_buffer.commit" for item in socket.sent)
         )
         engine._stop_event.set()
         sender.join(timeout=1)
 
-    def test_short_utterance_commits_after_silence_without_losing_pauses(self) -> None:
+    def test_qwen38_short_utterance_relies_on_upstream_finalization(self) -> None:
         socket = FakeSocket()
         engine = self._engine(socket)
         sender = self._start_sender(engine)
@@ -173,34 +166,37 @@ class QwenSafeCommitTests(unittest.TestCase):
                 self.assertTrue(engine.send_audio_chunk(pcm(500)))
             for _ in range(48):
                 self.assertTrue(engine.send_audio_chunk(pcm(0)))
-            wait_for(lambda: engine.commit_turn_count >= 1)
-            self.assertTrue(
-                any(
-                    item.get("type") == "input_audio_buffer.commit"
-                    for item in socket.sent
-                )
+            time.sleep(0.1)
+            self.assertEqual(engine.commit_turn_count, 0)
+            self.assertFalse(
+                any(item.get("type") == "input_audio_buffer.commit" for item in socket.sent)
             )
         finally:
             engine._stop_event.set()
             sender.join(timeout=1)
 
-    def test_low_volume_speech_has_a_bounded_commit(self) -> None:
+    def test_qwen38_low_volume_speech_never_sends_client_commit(self) -> None:
         socket = FakeSocket()
         engine = self._engine(socket)
         sender = self._start_sender(engine)
         try:
             for _ in range(76):
                 self.assertTrue(engine.send_audio_chunk(pcm(180)))
-            wait_for(lambda: engine.commit_turn_count >= 1)
-            self.assertTrue(
-                any(
-                    item.get("type") == "input_audio_buffer.commit"
-                    for item in socket.sent
-                )
+            time.sleep(0.1)
+            self.assertEqual(engine.commit_turn_count, 0)
+            self.assertFalse(
+                any(item.get("type") == "input_audio_buffer.commit" for item in socket.sent)
             )
         finally:
             engine._stop_event.set()
             sender.join(timeout=1)
+
+    def test_qwen38_explicit_commit_is_noop(self) -> None:
+        socket = FakeSocket()
+        engine = self._engine(socket)
+        self.assertFalse(engine.commit_turn())
+        self.assertEqual(socket.sent, [])
+        self.assertEqual(engine.commit_turn_count, 0)
 
 
 if __name__ == "__main__":

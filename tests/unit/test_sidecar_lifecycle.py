@@ -206,6 +206,96 @@ class SidecarLifecycleTests(unittest.TestCase):
                     process.kill()
                     process.wait(timeout=3)
 
+    def test_saved_credentials_clear_manager_needs_setup_without_restart(self) -> None:
+        """The running sidecar must share the ConfigStore used by API mutations."""
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "config").mkdir()
+            (root / ".env.example").write_text(
+                f"DASHSCOPE_API_KEY={PLACEHOLDER}\nWORKSPACE_ID=\n",
+                encoding="utf-8",
+            )
+            runtime_file = root / ".agents" / "runtime_port"
+            env = os.environ.copy()
+            env["HARRY_BUILD_EDITION"] = "local_key"
+            env["DASHSCOPE_API_KEY"] = PLACEHOLDER
+            env["QWEN_REALTIME_WS_URL"] = "wss://127.0.0.1:1/api-ws/v1/realtime"
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "app.main",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    "0",
+                    "--runtime-port-file",
+                    str(runtime_file),
+                    "--project-root",
+                    str(root),
+                    "--no-audio-capture",
+                ],
+                cwd=ROOT,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                ready = read_sidecar_ready(process)
+                self.assertTrue(ready["needs_setup"])
+                base = f"http://127.0.0.1:{ready['port']}"
+
+                secret_request = urllib.request.Request(
+                    f"{base}/api/config/secrets",
+                    data=json.dumps({"api_key": "sk-test-runtime-config-sync"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with LOCAL_OPENER.open(secret_request, timeout=3) as response:
+                    self.assertFalse(json.loads(response.read())["needs_setup"])
+
+                config_request = urllib.request.Request(
+                    f"{base}/api/config",
+                    data=json.dumps(
+                        {
+                            "settings": {
+                                "active_provider": "qwen",
+                                "provider": "qwen",
+                                "workspace_id": "test-workspace",
+                            }
+                        }
+                    ).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="PUT",
+                )
+                with LOCAL_OPENER.open(config_request, timeout=3) as response:
+                    self.assertFalse(json.loads(response.read())["needs_setup"])
+
+                from websocket import create_connection
+
+                websocket = create_connection(
+                    f"ws://127.0.0.1:{ready['port']}/ws/main",
+                    timeout=3,
+                    http_no_proxy=["127.0.0.1", "localhost"],
+                )
+                try:
+                    initial_state = json.loads(websocket.recv())
+                    self.assertEqual(initial_state["type"], "engine_state")
+                    self.assertNotEqual(initial_state.get("reason"), "needs_setup")
+                finally:
+                    websocket.close()
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
     def test_zero_non_persistent_data_store_and_zero_pywebview_across_active_code(self) -> None:
         scan_dirs = [ROOT / "app", ROOT / "frontend" / "src", ROOT / "src-tauri" / "src"]
         hits_non_persistent = 0

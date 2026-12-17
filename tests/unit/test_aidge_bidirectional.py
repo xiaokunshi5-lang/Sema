@@ -221,6 +221,42 @@ class AidgeBidirectionalTests(unittest.TestCase):
         self.assertEqual(snapshot["segments"]["last_end_ms"], 6840)
         self.assertFalse(snapshot["has_unfinalized_segments"])
 
+    def test_short_utterance_matches_transcription_starting_206ms_early(self) -> None:
+        events: list[dict[str, Any]] = []
+        engine = AidgeBidirectionalAdapter(
+            access_key_id="x",
+            access_key_secret="y",
+            event_callback=events.append,
+        )
+        engine._handle_event({"type": "SegmentStarted", "segment_id": "short", "start_ms": 7110})
+        engine._handle_event(
+            {
+                "type": "TranslationTextDone",
+                "segment_id": "short",
+                "source_language": "zh",
+                "target_language": "en",
+                "text": "Thank you.",
+            }
+        )
+        engine._handle_event({"type": "SegmentDone", "segment_id": "short", "end_ms": 7790})
+        engine._handle_event(
+            {
+                "type": "TranscriptionDone",
+                "transcription_id": "tr-short",
+                "start_ms": 6904,
+                "end_ms": 8100,
+                "text": "谢谢。",
+            }
+        )
+        finals = [event for event in events if event["is_final"]]
+        self.assertEqual(len(finals), 1)
+        self.assertEqual(finals[0]["source_text"], "谢谢。")
+        self.assertEqual(finals[0]["target_text"], "Thank you.")
+        self.assertEqual(finals[0]["direction"], "zh->en")
+        snapshot = engine.diagnostics_snapshot()
+        self.assertFalse(snapshot["has_unfinalized_segments"])
+        self.assertEqual(snapshot["segments"]["pending"], 0)
+
     def test_bidirectional_event_pairing_supports_chinese_to_english(self) -> None:
         events: list[dict[str, Any]] = []
         engine = AidgeBidirectionalAdapter(

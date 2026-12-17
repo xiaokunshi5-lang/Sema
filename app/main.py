@@ -5114,8 +5114,11 @@ async def run_server(arguments: argparse.Namespace) -> int:
     runtime_app.state.port = actual_port
     runtime_app.state.runtime_state_path = runtime_state_file
     runtime_app.state.instance_token = instance_token
-    store = ConfigStore(root)
-    runtime_app.state.config_store = store
+    # create_app() already wired this same ConfigStore into the session
+    # manager's lock-free runtime readiness callback. Replacing it here would
+    # leave the manager reading a stale "needs_setup" snapshot after the user
+    # saves credentials through the API.
+    store = runtime_app.state.config_store
 
     config = uvicorn.Config(
         runtime_app,

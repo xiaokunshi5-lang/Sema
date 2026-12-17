@@ -1113,7 +1113,12 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
         start_gap: float | None = None
         if segment_start is not None and transcription_start is not None:
             offset = transcription_start - segment_start
-            if offset < -200 or offset > 900:
+            # Aidge's ASR transcription can legitimately begin a few hundred
+            # milliseconds before the matching translation segment boundary.
+            # A -200 ms ceiling dropped short utterances (for example "谢谢。")
+            # after an English segment even though the final transcription,
+            # translation, and SegmentDone events had all arrived.
+            if offset < -600 or offset > 900:
                 return None
             start_gap = abs(offset)
         if (

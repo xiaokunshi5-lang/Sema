@@ -16,7 +16,6 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 import certifi
 import websocket
 
-from app.audio.pipeline import SAMPLE_RATE, calc_rms
 from app.engines.base import (
     EngineErrorEvent,
     EngineState,
@@ -44,11 +43,6 @@ HEALTH_PROBE_TIMEOUT_SEC = 4.0
 SESSION_FINISH_DRAIN_SEC = 0.25
 MIN_RATE_LIMIT_BACKOFF_SEC = 1.0
 MAX_CORPUS_WIRE_BYTES = 6144
-# Far-field and loopback speech can sit well below the old 380 RMS floor.
-AUTO_COMMIT_LOW_ENERGY_RMS = 140.0
-AUTO_COMMIT_PAUSE_SEC = 2.4
-AUTO_COMMIT_MAX_SEC = 3.8
-
 EngineCallback = Callable[[dict[str, Any]], None]
 Connector = Callable[..., Any]
 
@@ -210,10 +204,6 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         )
         self._audio_enqueue_lock = threading.Lock()
         self.dropped_audio_frames = 0
-        self._audio_energy_lock = threading.Lock()
-        self._continuous_speech_sec = 0.0
-        self._silence_sec = 0.0
-        self._turn_has_speech = False
         self._commit_turn_count = 0
         self._session_update_count = 0
         self._reconnect_attempt = 0
@@ -270,7 +260,7 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
 
     @property
     def commit_turn_count(self) -> int:
-        with self._audio_energy_lock:
+        with self._state_lock:
             return self._commit_turn_count
 
     @property
@@ -886,44 +876,20 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
         return self.send_audio_chunk(pcm_bytes)
 
     def _observe_audio_energy(self, pcm_bytes: bytes) -> bool:
-        """Return whether the current 50ms frame closes an auto-commit turn."""
+        """Qwen 3.8 owns turn boundaries upstream.
 
-        if not self.model.casefold().startswith("qwen3.8"):
-            return False
-        rms = calc_rms(pcm_bytes)
-        duration_sec = max(0.001, len(pcm_bytes) / (SAMPLE_RATE * 2))
-        with self._audio_energy_lock:
-            if rms >= AUTO_COMMIT_LOW_ENERGY_RMS:
-                self._turn_has_speech = True
-                self._silence_sec = 0.0
-                self._continuous_speech_sec += duration_sec
-            elif self._turn_has_speech:
-                self._silence_sec += duration_sec
-                self._continuous_speech_sec += duration_sec
-            else:
-                self._silence_sec += duration_sec
-                if self._silence_sec >= AUTO_COMMIT_MAX_SEC - 1e-6:
-                    self._silence_sec = 0.0
-                    self._continuous_speech_sec = 0.0
-            should_commit = (
-                self._turn_has_speech
-                and (
-                    self._continuous_speech_sec >= AUTO_COMMIT_MAX_SEC - 1e-6
-                    or self._silence_sec >= AUTO_COMMIT_PAUSE_SEC - 1e-6
-                    or (
-                        self._silence_sec > 0.0
-                        and self._continuous_speech_sec
-                        >= AUTO_COMMIT_PAUSE_SEC - 1e-6
-                    )
-                )
-            )
-            if should_commit:
-                self._continuous_speech_sec = 0.0
-                self._silence_sec = 0.0
-                self._turn_has_speech = False
-            return should_commit
+        The realtime service finalizes utterances after its own inactivity
+        detection. Sending a client-side ``input_audio_buffer.commit`` after
+        local energy/silence heuristics produces
+        ``no active inference`` on the live endpoint and forces reconnects.
+        """
+
+        del pcm_bytes
+        return False
 
     def commit_turn(self) -> bool:
+        if self.model.casefold().startswith("qwen3.8"):
+            return False
         if self.current_state != EngineState.READY:
             return False
         with self._socket_lock:
@@ -932,7 +898,7 @@ class QwenRealtimeAdapter(RealtimeTranslatorEngine):
                 return False
             try:
                 socket.send(json.dumps({"type": "input_audio_buffer.commit"}))
-                with self._audio_energy_lock:
+                with self._state_lock:
                     self._commit_turn_count += 1
                 return True
             except Exception:

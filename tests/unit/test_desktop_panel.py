@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +85,7 @@ class DesktopPanelContractTests(unittest.TestCase):
                 "RUSTUP_TOOLCHAIN",
                 "stable-x86_64-pc-windows-msvc",
             )
+            environment.setdefault("SEMA_TEST_PYTHON", sys.executable)
         result = subprocess.run(
             [
                 "cargo",
@@ -97,11 +99,17 @@ class DesktopPanelContractTests(unittest.TestCase):
             cwd=ROOT,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=environment,
             timeout=180,
             check=False,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
+        self.assertEqual(
+            result.returncode,
+            0,
+            (result.stdout or "") + "\n" + (result.stderr or ""),
+        )
 
 
 if __name__ == "__main__":
