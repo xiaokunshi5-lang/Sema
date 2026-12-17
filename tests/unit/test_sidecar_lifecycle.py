@@ -13,7 +13,7 @@ from pathlib import Path
 
 from app.main import bind_server_socket, write_runtime_port, write_runtime_state
 from app.secure_io import windows_private_acl
-from tests.sidecar_support import read_sidecar_ready
+from tests.sidecar_support import read_sidecar_ready, stop_sidecar
 
 ROOT = Path(__file__).resolve().parents[2]
 PLACEHOLDER = "sk-your-dashscope-api-key-here"
@@ -295,6 +295,84 @@ class SidecarLifecycleTests(unittest.TestCase):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=5)
+
+    def test_second_sidecar_serves_without_taking_over_live_runtime_state(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "config").mkdir()
+            (root / ".env.example").write_text(
+                f"DASHSCOPE_API_KEY={PLACEHOLDER}\nWORKSPACE_ID=\n",
+                encoding="utf-8",
+            )
+            runtime_file = root / ".agents" / "runtime_port"
+            env = os.environ.copy()
+            env["HARRY_BUILD_EDITION"] = "local_key"
+            env["DASHSCOPE_API_KEY"] = PLACEHOLDER
+
+            def start_sidecar() -> tuple[subprocess.Popen[str], dict]:
+                process = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-m",
+                        "app.main",
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        "0",
+                        "--runtime-port-file",
+                        str(runtime_file),
+                        "--project-root",
+                        str(root),
+                        "--watch-stdin",
+                        "--no-audio-capture",
+                    ],
+                    cwd=ROOT,
+                    env=env,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                return process, read_sidecar_ready(process)
+
+            first, first_ready = start_sidecar()
+            second = None
+            try:
+                self.assertTrue(first_ready.get("runtime_state_published", True))
+                second, second_ready = start_sidecar()
+                self.assertFalse(second_ready.get("runtime_state_published", True))
+                self.assertNotEqual(first_ready["port"], second_ready["port"])
+                self.assertEqual(
+                    runtime_file.read_text(encoding="utf-8").strip(),
+                    str(first_ready["port"]),
+                )
+
+                with LOCAL_OPENER.open(
+                    f"http://127.0.0.1:{second_ready['port']}/api/health?fast=true",
+                    timeout=3,
+                ) as response:
+                    health = json.loads(response.read())
+                self.assertEqual(response.status, 200)
+                self.assertEqual(health["status"], "ok")
+                self.assertEqual(health["pid"], second_ready["pid"])
+                self.assertEqual(health["build_edition"], "local_key")
+
+                stop_sidecar(second)
+                second = None
+                self.assertTrue(runtime_file.is_file())
+                with LOCAL_OPENER.open(
+                    f"http://127.0.0.1:{first_ready['port']}/api/health?fast=true",
+                    timeout=3,
+                ) as response:
+                    first_health = json.loads(response.read())
+                self.assertEqual(first_health["status"], "ok")
+                self.assertEqual(first_health["pid"], first_ready["pid"])
+            finally:
+                if second is not None and second.poll() is None:
+                    stop_sidecar(second)
+                if first.poll() is None:
+                    stop_sidecar(first)
+            self.assertFalse(runtime_file.exists())
 
     def test_zero_non_persistent_data_store_and_zero_pywebview_across_active_code(self) -> None:
         scan_dirs = [ROOT / "app", ROOT / "frontend" / "src", ROOT / "src-tauri" / "src"]

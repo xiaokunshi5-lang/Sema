@@ -139,7 +139,12 @@ class FrontendStructureTests(unittest.TestCase):
         self.assertIn('shapeRendering="geometricPrecision"', chrome)
         self.assertIn('preserveAspectRatio="xMidYMid meet"', chrome)
         self.assertIn('stroke="currentColor"', chrome)
-        self.assertIn("<BrandMark compact />", chrome)
+        self.assertIn("export function BrandMark", chrome)
+        windows_titlebar = chrome.split(
+            "export function WindowsTitlebarControls", maxsplit=1
+        )[1]
+        self.assertNotIn("<BrandMark compact />", windows_titlebar)
+        self.assertNotIn("<span>Sema</span>", windows_titlebar)
 
         settings = (FRONTEND / "src" / "screens" / "SettingsView.tsx").read_text(
             encoding="utf-8"

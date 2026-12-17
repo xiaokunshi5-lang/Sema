@@ -5229,15 +5229,18 @@ async def run_server(arguments: argparse.Namespace) -> int:
             instance_token=instance_token,
         )
         if not state_published:
+            # A second desktop edition (for example account followed by
+            # local_key) may share the same project root. Tauri receives this
+            # sidecar's port from the stdout handshake and does not require
+            # ownership of the global runtime files. Keep serving without
+            # taking over the other live instance's state or port file.
             print(
-                "runtime_state.json 仍属于另一个存活实例，拒绝覆盖。",
+                "runtime_state.json 属于另一个存活实例；本实例仅在独立端口运行，不接管全局状态文件。",
                 file=sys.stderr,
                 flush=True,
             )
-            request_shutdown()
-            await serve_task
-            return 1
-        write_runtime_port(runtime_port_file, actual_port)
+        else:
+            write_runtime_port(runtime_port_file, actual_port)
         ready = {
             "event": "sidecar_ready",
             "type": "sidecar_ready",
@@ -5245,6 +5248,7 @@ async def run_server(arguments: argparse.Namespace) -> int:
             "pid": os.getpid(),
             "needs_setup": store.needs_setup,
             "build_edition": store.build_edition,
+            "runtime_state_published": state_published,
         }
         print(json.dumps(ready, ensure_ascii=False), flush=True)
         await serve_task
