@@ -12,6 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from build_sidecar import pyinstaller_command  # noqa: E402
 from verify_package_smoke import (  # noqa: E402
     classify_signature_details,
     inspect_signature,
@@ -54,6 +55,11 @@ class PackageContractTests(unittest.TestCase):
         ):
             path = ROOT / relative
             self.assertTrue(path.is_file(), relative)
+
+    def test_pyinstaller_collects_certifi_ca_bundle(self) -> None:
+        command = pyinstaller_command("macos")
+        flag_index = command.index("--collect-data")
+        self.assertEqual(command[flag_index + 1], "certifi")
 
     @unittest.skipUnless(sys.platform == "darwin", "the sidecar check requires Apple Silicon macOS")
     def test_sidecar_build_check_passes(self) -> None:

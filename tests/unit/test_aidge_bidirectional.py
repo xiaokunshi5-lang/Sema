@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 import json
+import ssl
 import threading
 import time
 import unittest
+from pathlib import Path
 from typing import Any
+from unittest import mock
+
+import certifi
+from alibabacloud_tea_openapi import client as openapi_client
+from darabonba.websocket import DefaultWebSocketClient
 
 from app.config_store import DEFAULT_SETTINGS, ConfigStore
 from app.engines.aidge_bidirectional import AidgeBidirectionalAdapter
@@ -1017,6 +1024,38 @@ class AidgeBidirectionalTests(unittest.TestCase):
         self.assertNotIn("InputAudioBufferAppend", frame_types[finish_index + 1 :])
         time.sleep(0.15)
         self.assertEqual(len(sockets), 1)
+
+    def test_sdk_uses_certifi_ca_and_keeps_tls_verification_enabled(self) -> None:
+        captured_runtime: dict[str, Any] = {}
+
+        def fake_connect(_request: Any, runtime: dict[str, Any]) -> tuple[Any, Any]:
+            captured_runtime.update(runtime)
+            return mock.Mock(), mock.Mock()
+
+        engine = AidgeBidirectionalAdapter(
+            access_key_id="x",
+            access_key_secret="y",
+            event_callback=None,
+        )
+        with mock.patch.object(
+            openapi_client,
+            "new_websocket_client_and_connect",
+            fake_connect,
+        ):
+            result = engine._sdk_connect(mock.sentinel.handler)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(captured_runtime["ca"], certifi.where())
+        self.assertTrue(Path(captured_runtime["ca"]).is_file())
+        self.assertIs(captured_runtime["ignoreSSL"], False)
+
+        sslopt = DefaultWebSocketClient(mock.Mock()).configure_tls(
+            captured_runtime,
+            "wss",
+        )
+        self.assertEqual(sslopt["cert_reqs"], ssl.CERT_REQUIRED)
+        self.assertEqual(sslopt["ca_certs"], certifi.where())
+        self.assertTrue(sslopt.get("check_hostname", True))
 
     def test_realtime_error_handling_clears_residual_audio_on_reconnect(self) -> None:
         sockets: list[FakeSocket] = []

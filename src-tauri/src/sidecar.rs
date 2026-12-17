@@ -30,7 +30,8 @@ type ManagedChild = crate::windows_job::OwnedChild;
 #[cfg(not(windows))]
 type ManagedChild = std::process::Child;
 
-const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
+// Packaged Python sidecars can take longer than 10 seconds to cold-start.
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(60);
 const FAST_HEALTH_INTERVAL: Duration = Duration::from_millis(25);
 // The Windows one-file Sidecar must drain Uvicorn and finish its bootloader
 // cleanup before the host closes the job and terminates remaining processes.
@@ -870,6 +871,15 @@ mod tests {
         let source = include_str!("sidecar.rs");
         assert!(source.contains("/api/health?fast=1"));
         assert!(source.contains("Duration::from_millis(25)"));
+    }
+
+    #[test]
+    fn health_timeout_reports_sixty_seconds_for_slow_sidecar_startup() {
+        assert_eq!(HEALTH_TIMEOUT, Duration::from_secs(60));
+        assert_eq!(
+            SidecarError::HealthTimeout(HEALTH_TIMEOUT).to_string(),
+            "sidecar did not become healthy within 60s"
+        );
     }
 
     #[test]

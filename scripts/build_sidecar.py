@@ -168,6 +168,8 @@ def pyinstaller_command(
         "sema-sidecar",
         "--paths",
         str(ROOT),
+        "--collect-data",
+        "certifi",
         "--collect-submodules",
         "sounddevice",
         "--add-data",

@@ -3,7 +3,7 @@
 >
 > - 编号：`HT-DOC-20261213-073`
 > - 状态：`现行`
-> - 修改日期：`2026-12-14`
+> - 修改日期：`2026-12-17`
 > - 基线锚点：`fd11ef0`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
 > - 主题：Sema Baseline Index
@@ -19,7 +19,7 @@ or historical material only when provenance is required.
 
 | Field | Value |
 | --- | --- |
-| Repository | `xiaokunshi5-lang/harry-translate-v2` |
+| Repository | `xiaokunshi5-lang/Sema` (renamed from `harry-translate-v2`) |
 | Integration/release branch | `main` |
 | Original audit baseline commit | `cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7` |
 | Original baseline commit subject | `docs: reconcile Stage 1 acceptance status (#12)` |

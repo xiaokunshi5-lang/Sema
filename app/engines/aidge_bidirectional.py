@@ -15,6 +15,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any
 
+import certifi
 from alibabacloud_aidge20260428.client import Client
 from alibabacloud_aidge20260428.models import RealtimeSpeechTranslationRequest
 from alibabacloud_tea_openapi.utils_models import Config
@@ -530,12 +531,14 @@ class AidgeBidirectionalAdapter(RealtimeTranslatorEngine):
                 access_key_id=self.access_key_id,
                 access_key_secret=self.access_key_secret,
                 endpoint="aidge.cn-beijing.aliyuncs.com",
+                ca=certifi.where(),
             )
         )
         runtime = RuntimeOptions(
             web_socket_handler=handler,
             web_socket_handshake_timeout=15000,
             web_socket_enable_reconnect=False,
+            ignore_ssl=False,
             autoretry=False,
             max_attempts=1,
         )

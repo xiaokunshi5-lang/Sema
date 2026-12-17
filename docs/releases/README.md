@@ -3,7 +3,7 @@
 >
 > - 编号：`HT-DOC-20261213-087`
 > - 状态：`现行`
-> - 修改日期：`2026-12-13`
+> - 修改日期：`2026-12-17`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
 > - 主题：Release Records
@@ -12,6 +12,11 @@
 # Release Records
 
 ## Current State
+
+The [v2.1.4 conference build](https://github.com/xiaokunshi5-lang/Sema/releases/tag/v2.1.4-conference-20261217)
+includes macOS and Windows artifacts. Windows device verification and user acceptance
+remain pending. The sidecar startup and Aidge TLS fixes in this branch are source
+changes only. The original conference assets remain unchanged.
 
 - Accepted macOS release: `v2.0-r18.1-ready`, application version `0.2.1`.
 - Windows: implementation and acceptance are governed only by R01-R17 in seven
@@ -31,7 +36,7 @@
 | 6 | R13-R15 | Created at stage closeout | Not started |
 | 7 | R16-R17 | Created at stage closeout | Not started |
 
-Stage 1 implementation is present on `main` through [PR #10](https://github.com/xiaokunshi5-lang/harry-translate-v2/pull/10), merged on 2026-12-12. The recorded Frontend, Hygiene, macOS Python/Rust, Windows stage-contract and Windows package checks passed; the merge did not record physical Windows verification or user acceptance. The stage remains open until those acceptance records are added.
+Stage 1 implementation is present on `main` through [PR #10](https://github.com/xiaokunshi5-lang/Sema/pull/10), merged on 2026-12-12. The recorded Frontend, Hygiene, macOS Python/Rust, Windows stage-contract and Windows package checks passed; the merge did not record physical Windows verification or user acceptance. The stage remains open until those acceptance records are added.
 
 Stage reports must distinguish implemented, automatically verified,
 physical-device verified, user accepted and deferred states. A candidate branch,

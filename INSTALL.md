@@ -8,13 +8,13 @@
 GitHub 上的 R18.1 包是旧品牌历史归档；当前源码构建产物为 `Sema.app` 和
 `Sema_0.2.1_aarch64.dmg`。如需直接体验历史归档，可按下面四步：
 
-1. 从 [R18.1 Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18.1-ready)
+1. 从 [R18.1 Release](https://github.com/xiaokunshi5-lang/Sema/releases/tag/v2.0-r18.1-ready)
    下载 `HARRY.Translate_0.2.1_aarch64.dmg`（历史归档文件名）。
 2. 双击 DMG，将 `HARRY Translate.app` 拖入「应用程序」。
 3. 从「应用程序」启动，在设置页填写自己的 DashScope API Key。
 4. 打开实时翻译开关。未开启时，应用不会采集音频或向云端推流。
 
-[直接下载 DMG](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)。
+[直接下载 DMG](https://github.com/xiaokunshi5-lang/Sema/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)。
 文件大小为 `22,221,655` 字节，SHA-256：
 
 ```text
@@ -66,8 +66,10 @@ xattr -dr com.apple.quarantine "/Applications/HARRY Translate.app"
 需要自行构建时，从公开源码获取：
 
 ```bash
-git clone https://github.com/xiaokunshi5-lang/harry-translate-v2-mac.git
-cd harry-translate-v2-mac
+git clone https://github.com/xiaokunshi5-lang/Sema.git
+cd Sema
+# 构建含账号服务启动和同传证书修复的 v2.1.4 分支
+git switch fix/v2.1.4-sema-startup-ca
 ```
 
 不要从旧下载目录或历史归档中构建，始终使用这份干净的公开克隆。

@@ -1,6 +1,6 @@
 # Sema
 
-[![macOS Release](https://img.shields.io/github/v/release/xiaokunshi5-lang/harry-translate-v2?label=macOS)](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases)
+[![macOS Release](https://img.shields.io/github/v/release/xiaokunshi5-lang/Sema?label=macOS)](https://github.com/xiaokunshi5-lang/Sema/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20arm64%20%7C%20Windows%20in%20development-lightgrey)](./docs/MULTIPLATFORM_RELEASE.md)
 
@@ -10,32 +10,32 @@ macOS 版本已经发布并在用，Windows 版本正在同一个源码树里开
 
 ## 当前状态
 
+本分支基于 [v2.1.4 会议版](https://github.com/xiaokunshi5-lang/Sema/releases/tag/v2.1.4-conference-20261217)。
+它将本地账号服务的启动等待上限延长到 60 秒，并让阿里云双向同传使用随包提供的 CA 证书校验连接。
+这两项修复仅保存在源码分支中，原 Release 的安装包保持不变。构建修复版请参阅[安装与构建](./INSTALL.md)。
+
 | 平台 | 状态 | 说明 |
 | :--- | :--- | :--- |
 | macOS 13+ / Apple Silicon | 已发布 `v2.0-r18.1-ready`（应用版本 `0.2.1`） | 有可下载的 DMG，已完成人工验收 |
-| Windows 10/11 x64 | 开发中，未发布 | 没有安装包，也没有真机验收 |
+| Windows 10/11 x64 | 仍在验证 | 会议版提供了测试构建，尚待真机验证和用户验收 |
 
 macOS 上已经可用的部分：实时同传主链、全屏可用的原生字幕浮窗、原生设置窗口、250 条精选热词、静默纠错、默认关闭的重点总结、菜单栏恢复入口。
 
-Windows 端已有部分前端与原生宿主代码，并配置了 Windows x64 CI 检查；这些实现仍在开发和验证中。Windows 安装包尚未完成，也没有 Windows 10/11 真机验收。阶段候选分支、CI 通过或 Mock 结果都不等于 Windows 交付。
+Windows 10/11 x64 的正式支持仍需完成真机验证和用户验收。
 
 当前源码树、打包元数据和安装产物使用 **Sema** 品牌。GitHub 上已发布的
 `v2.0-r18.1-ready` 仍是旧品牌的 R18.1 历史归档；从当前源码重新打包会生成
-`Sema.app` 与 `Sema_0.2.1_aarch64.dmg`。旧的 `harry-translate-v2-mac` 仓库
-地址保留为历史镜像，历史 W1-W6 文档只作归档保留，不作为计划或验收依据。
+`Sema.app` 与 `Sema_0.2.1_aarch64.dmg`。GitHub 仓库现名为
+`xiaokunshi5-lang/Sema`，旧仓库地址会重定向到新名称。历史 W1-W6 文档仅作归档。
 为保留既有安装的签名、权限与覆盖升级关系，底层 bundle identifier
 `com.harry.translate.mac` / `com.harry.translate.windows` 有意保持不变；
 用户可见的产品名、窗口、安装包与数据目录均已切换为 Sema，并在首次启动时迁移
 旧数据目录。
 
-> 仓库改名待办：当前 GitHub 远程仍为 `xiaokunshi5-lang/harry-translate-v2`，
-> 需要仓库管理员将其改名为 `sema` 后再更新 `origin` 与文档链接；GitHub 会对
-> 旧地址保留自动重定向，发布工作流已使用 `github.repository` 动态读取当前仓名。
+## 历史归档下载与安装（macOS）
 
-## 下载与安装（macOS）
-
-- Release 页面：<https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/tag/v2.0-r18.1-ready>
-- 历史归档包：[R18.1 DMG](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)（22,221,655 字节，仍为旧品牌文件名）
+- Release 页面：<https://github.com/xiaokunshi5-lang/Sema/releases/tag/v2.0-r18.1-ready>
+- 历史归档包：[R18.1 DMG](https://github.com/xiaokunshi5-lang/Sema/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)（22,221,655 字节，仍为旧品牌文件名）
 - SHA-256：`d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a`
 
 下载后先校验，再安装：
