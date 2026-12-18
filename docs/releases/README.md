@@ -3,7 +3,7 @@
 >
 > - 编号：`HT-DOC-20261213-087`
 > - 状态：`现行`
-> - 修改日期：`2026-12-13`
+> - 修改日期：`2026-12-18`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
 > - 主题：Release Records
@@ -31,7 +31,7 @@
 | 6 | R13-R15 | Created at stage closeout | Not started |
 | 7 | R16-R17 | Created at stage closeout | Not started |
 
-Stage 1 implementation is present on `main` through [PR #10](https://github.com/xiaokunshi5-lang/harry-translate-v2/pull/10), merged on 2026-12-12. The recorded Frontend, Hygiene, macOS Python/Rust, Windows stage-contract and Windows package checks passed; the merge did not record physical Windows verification or user acceptance. The stage remains open until those acceptance records are added.
+Stage 1 implementation is present on `main` through [PR #10](https://github.com/xiaokunshi5-lang/Sema/pull/10), merged on 2026-12-12. The recorded Frontend, Hygiene, macOS Python/Rust, Windows stage-contract and Windows package checks passed; the merge did not record physical Windows verification or user acceptance. The stage remains open until those acceptance records are added.
 
 Stage reports must distinguish implemented, automatically verified,
 physical-device verified, user accepted and deferred states. A candidate branch,

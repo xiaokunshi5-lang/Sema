@@ -3,7 +3,7 @@
 >
 > - 编号：`HT-DOC-20261213-095`
 > - 状态：`现行`
-> - 修改日期：`2026-12-13`
+> - 修改日期：`2026-12-18`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
 > - 主题：Windows Stage 1 record (R01-R02)
@@ -12,7 +12,7 @@
 # Windows Stage 1 record (R01-R02)
 
 > **Current status (2026-12-13):** Stage 1 candidate code was integrated into
-> `main` by [PR #10](https://github.com/xiaokunshi5-lang/harry-translate-v2/pull/10)
+> `main` by [PR #10](https://github.com/xiaokunshi5-lang/Sema/pull/10)
 > on 2026-12-12 (`b3ec37011af83c22bb741b8cb0f153346418c12`). Recorded hosted
 > checks passed. Physical Windows 10/11 verification and explicit user
 > acceptance remain pending, so Stage 1 is not closed and Windows is not

@@ -3,7 +3,7 @@
 >
 > - 编号：`HT-DOC-20261213-075`
 > - 状态：`现行`
-> - 修改日期：`2026-12-14`
+> - 修改日期：`2026-12-18`
 > - 基线锚点：`cb6adcf9fb013cc770f8a8cb6d9534d7158bdda7`
 > - 关系：当前仓库现行文档；基线事实以 `docs/BASELINE_INDEX.md` 为准
 > - 主题：Documentation Inventory
@@ -105,9 +105,9 @@ The table is maintained by `scripts/check_document_baseline.py --inventory`.
 | 计划 | 计划文档目录/计划文档-文档基线与工作流迁移-Codex执行.md | HT-DOC-20261213-071 | Sema 文档基线与工作流迁移计划文档（Codex 执行） | 已旧 | 2026-12-13 | 由 `计划文档-基线与工作流先行-Codex执行.md` 取代 |
 | 计划 | 计划文档目录/跨平台一致性设计规范.md | HT-DOC-20261213-072 | Sema 跨平台一致性设计规范（Mac 基准 × Windows 强绑定） | 已旧 | 2026-12-13 | 由 `docs/CROSS_PLATFORM_CONSISTENCY.md` 取代 |
 | 计划 | 计划文档目录/问题报告-后端测试失败-2026-12-13.md | HT-2026.12.13-108 | 问题报告：全量测试中的旧 UI 门禁失败（2026-12-13） | 现行（最新版） | 2026-12-13 | — |
-| 仓库 | docs/BASELINE_INDEX.md | HT-DOC-20261213-073 | Sema Baseline Index | 现行（最新版） | 2026-12-14 | — |
+| 仓库 | docs/BASELINE_INDEX.md | HT-DOC-20261213-073 | Sema Baseline Index | 现行（最新版） | 2026-12-18 | — |
 | 仓库 | docs/CROSS_PLATFORM_CONSISTENCY.md | HT-DOC-20261213-074 | Code-Derived Cross-Platform Consistency Specification | 现行（最新版） | 2026-12-13 | — |
-| 仓库 | docs/DOCUMENT_INVENTORY.md | HT-DOC-20261213-075 | Documentation Inventory | 现行（最新版） | 2026-12-14 | — |
+| 仓库 | docs/DOCUMENT_INVENTORY.md | HT-DOC-20261213-075 | Documentation Inventory | 现行（最新版） | 2026-12-18 | — |
 | 仓库 | docs/DOCUMENT_NUMBERING_POLICY.md | HT-2026.12.13-105 | Document Numbering Policy | 现行（最新版） | 2026-12-14 | — |
 | 仓库 | docs/MAC_EXECUTION_PLAN.md | HT-DOC-20261213-076 | Sema 实施边界 | 历史归档 | 2026-12-13 | 历史 Mac 验收证据；当前状态以 `docs/BASELINE_INDEX.md` 为准 |
 | 仓库 | docs/MULTIPLATFORM_RELEASE.md | HT-DOC-20261213-077 | Multi-Platform Development And Release | 现行（最新版） | 2026-12-13 | — |
@@ -120,7 +120,7 @@ The table is maintained by `scripts/check_document_baseline.py --inventory`.
 | 仓库 | docs/WINDOWS_INSTALLER.md | HT-DOC-20261213-084 | Windows Installer Contract | 现行（最新版） | 2026-12-13 | — |
 | 仓库 | docs/fixes/ISSUE-OVERLAY-RESIZE.md | HT-DOC-20261213-085 | 悬浮窗口无法调整大小修复记录 | 历史归档 | 2026-12-13 | 历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明 |
 | 仓库 | docs/releases/DUAL_PLATFORM_v2.0.md | HT-DOC-20261213-086 | Sema Dual-Platform Release | 现行（最新版） | 2026-12-13 | — |
-| 仓库 | docs/releases/README.md | HT-DOC-20261213-087 | Release Records | 现行（最新版） | 2026-12-13 | — |
+| 仓库 | docs/releases/README.md | HT-DOC-20261213-087 | Release Records | 现行（最新版） | 2026-12-18 | — |
 | 仓库 | docs/releases/archive/windows-w1-w6/DUAL_PLATFORM_v2.0-retired-template.md | HT-DOC-20261213-088 | Sema 双平台发布（`v2.0-dual-platform-ready`） | 历史归档 | 2026-12-13 | 历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明 |
 | 仓库 | docs/releases/archive/windows-w1-w6/W1.md | HT-DOC-20261213-089 | Windows W1 交付报告 | 历史归档 | 2026-12-13 | 历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明 |
 | 仓库 | docs/releases/archive/windows-w1-w6/W2.md | HT-DOC-20261213-090 | Windows W2 交付报告 | 历史归档 | 2026-12-13 | 历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明 |
@@ -128,7 +128,7 @@ The table is maintained by `scripts/check_document_baseline.py --inventory`.
 | 仓库 | docs/releases/archive/windows-w1-w6/W4.md | HT-DOC-20261213-092 | Windows W4 交付报告 | 历史归档 | 2026-12-13 | 历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明 |
 | 仓库 | docs/releases/archive/windows-w1-w6/W5.md | HT-DOC-20261213-093 | Windows W5 交付报告 | 历史归档 | 2026-12-13 | 历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明 |
 | 仓库 | docs/releases/archive/windows-w1-w6/W6.md | HT-DOC-20261213-094 | Windows W6 交付报告 | 历史归档 | 2026-12-13 | 历史归档；仅用于追溯和验收证据，不作为当前计划或交付声明 |
-| 仓库 | docs/releases/windows/STAGE-1-R01-R02.md | HT-DOC-20261213-095 | Windows Stage 1 record (R01-R02) | 现行（最新版） | 2026-12-13 | — |
+| 仓库 | docs/releases/windows/STAGE-1-R01-R02.md | HT-DOC-20261213-095 | Windows Stage 1 record (R01-R02) | 现行（最新版） | 2026-12-18 | — |
 | 仓库 | docs/workflows/README.md | HT-DOC-20261213-096 | 开设项目时直接拖动 | 已旧 | 2026-12-13 | 由第 3 步安装的 `项目工作流/` v2 入口取代 |
 | 仓库 | docs/workflows/UI审美与开源组件借鉴工作流.md | HT-DOC-20261213-097 | 通用工业级 UI 审美、微交互与开源组件借鉴工作流规范 (UI Aesthetics, Motion & Harvest Constitution) | 已旧 | 2026-12-13 | 由第 3 步安装的 `项目工作流/` v2 入口取代 |
 | 仓库 | docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md | HT-DOC-20261213-098 | Windows 分阶段真机验证与协作工作流 | 现行（最新版） | 2026-12-13 | — |
